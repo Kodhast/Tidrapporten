@@ -11,7 +11,7 @@ import {
 	freeDaysPath,
 	watchCollection
 } from '../../data/installningar.ts';
-import { addEntries, saveEntry } from '../../data/skrivning.ts';
+import { addEntries } from '../../data/skrivning.ts';
 import { watchReportsFrom } from '../../data/timer.ts';
 import { dayRows, daySum, entryName, firstOverlap, isOnDay } from '../../domain/dag.ts';
 import { freeDaysByDate } from '../../domain/helgdagar.ts';
@@ -33,22 +33,13 @@ import type {
 import { useCodes } from '../lyssnare.ts';
 import { replaceRoute } from '../rutter.ts';
 import { DagVy } from './DagVy';
-import { IntervallArk } from './IntervallArk';
+import { useIntervallArk } from './useIntervallArk';
 
 export interface DagRuttProps {
 	db: Firestore;
 	uid: Id;
 	date: IsoDate;
 	online: boolean;
-}
-
-interface Sheet {
-	entry: Entry | null;
-	span: Span | null;
-	choice: CodeChoice | null;
-	newId: Id;
-	/** A new key for each opening, so the form starts over. */
-	key: number;
 }
 
 export function DagRutt({ db, uid, date, online }: DagRuttProps) {
@@ -58,7 +49,6 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 	const [absenceTypes, setAbsenceTypes] = useState<AbsenceType[]>([]);
 	const [freeDays, setFreeDays] = useState<FreeDay[] | null>(null);
 	const [reports, setReports] = useState<{ week: IsoWeek; values: Report[] } | null>(null);
-	const [sheet, setSheet] = useState<Sheet | null>(null);
 	const [today] = useState(() => dateOf(Date.now()));
 	const [problem, setProblem] = useState<'read' | 'save' | null>(null);
 	const fail = () => setProblem('read');
@@ -100,17 +90,9 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 	const paused = pause?.date === date && pause.paused;
 
 	const groups = timerCodeGroups(assignments ?? [], codes, date);
-	const sheetGroups = (entry: Entry | null) => {
-		// An entry on an ended or archived assignment can still be corrected.
-		const own = entry && (assignments ?? []).find((a) => a.id === entry.assignmentId);
-		if (!own || groups.some((g) => g.assignment.id === own.id)) return groups;
-		return [...groups, { assignment: own, codes: codes[own.id] ?? [] }];
-	};
 	const assignmentName = (id: Id) => (assignments ?? []).find((a) => a.id === id)?.name ?? '';
 	const describe = (entry: Entry) => entryName(entry, assignments ?? [], codes, absenceTypes);
 
-	const open = (entry: Entry | null, span: Span | null, choice: CodeChoice | null) =>
-		setSheet({ entry, span, choice, newId: newEntryId(db, uid), key: Date.now() });
 	// A new interval takes the code of the one before it, else the start's choice.
 	const choiceBefore = (at: number | null): CodeChoice | null =>
 		startChoice(
@@ -122,6 +104,17 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 		setProblem(null);
 		save().catch(() => setProblem('save'));
 	};
+	const sheet = useIntervallArk({
+		db,
+		uid,
+		assignments: assignments ?? [],
+		codes,
+		absenceTypes,
+		entries: day?.date === date ? day.entries : [],
+		reports: knownReports ?? [],
+		online,
+		write
+	});
 
 	// The standard day as intervals, with their ids set when they are added.
 	const suggested =
@@ -162,27 +155,6 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 			)
 		);
 
-	const sheetData = sheet && (
-		<IntervallArk
-			key={sheet.key}
-			isOpen
-			onOpenChange={(isOpen) => !isOpen && setSheet(null)}
-			date={date}
-			entry={sheet.entry}
-			newId={sheet.newId}
-			span={sheet.span}
-			choice={sheet.choice}
-			groups={sheetGroups(sheet.entry)}
-			absenceTypes={absenceTypes.filter((t) => !t.archived).sort((a, b) => a.order - b.order)}
-			entries={day?.date === date ? day.entries : []}
-			reports={knownReports ?? []}
-			online={online}
-			onSave={(before, after, reason) =>
-				write(() => saveEntry(db, uid, before, after, knownReports ?? [], reason))
-			}
-		/>
-	);
-
 	return (
 		<DagVy
 			date={date}
@@ -199,12 +171,12 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 			previous={addDays(date, -1)}
 			next={addDays(date, 1)}
 			onDay={(other) => replaceRoute({ view: 'dag', date: other })}
-			onOpen={(entry) => open(entry, null, null)}
-			onFill={(gap) => open(null, gap, choiceBefore(gap.start))}
+			onOpen={(entry) => sheet.open(date, entry)}
+			onFill={(gap) => sheet.open(date, null, gap, choiceBefore(gap.start))}
 			onPause={(on) => write(() => setPause(db, uid, date, on))}
-			onAdd={() => open(null, null, choiceBefore(null))}
+			onAdd={() => sheet.open(date, null, null, choiceBefore(null))}
 			addDisabled={loading || groups.length === 0}
-			sheet={sheetData}
+			sheet={sheet.sheet}
 			suggestion={suggestion}
 			onAcceptSuggestion={acceptSuggestion}
 		/>

@@ -3,6 +3,11 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 1.16.0
+
+- Underlaget går att rätta rad för rad: en rad under Dag för dag öppnar samma ark som i dagvyn.
+  I en skickad vecka krävs ett skäl, och ändringen loggas som i dagvyn.
+
 ## 1.15.0
 
 - Omfattning per period: uppdraget och arbetsgivaren har en lista med perioder, var och en med

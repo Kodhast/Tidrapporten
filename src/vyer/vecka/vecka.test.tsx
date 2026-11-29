@@ -6,7 +6,15 @@ import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Firestore } from 'firebase/firestore';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { absenceTypes, assignment, at, code, receiver, work } from '../../domain/testdata.ts';
+import {
+	absenceTypes,
+	absentAllDay,
+	assignment,
+	at,
+	code,
+	receiver,
+	work
+} from '../../domain/testdata.ts';
 import type { ChangeLogEntry, Entry, Report } from '../../domain/types.ts';
 import { UnderlagRutt } from './UnderlagRutt';
 import { RapportRutt, VeckaRutt } from './VeckaRutt';
@@ -14,11 +22,13 @@ import { RapportRutt, VeckaRutt } from './VeckaRutt';
 const feeds = vi.hoisted(() => ({
 	entries: (() => {}) as (entries: Entry[]) => void,
 	reports: (() => {}) as (reports: Report[]) => void,
+	reportsFrom: null as { week: string; on: (reports: Report[]) => void } | null,
 	log: (() => {}) as (log: ChangeLogEntry[]) => void,
 	collections: new Map<string, (values: unknown[]) => void>()
 }));
 
 vi.mock('../../data/dag.ts', () => ({
+	newEntryId: () => 'ny-1',
 	watchEntriesIn: (...args: unknown[]) => {
 		feeds.entries = args[4] as typeof feeds.entries;
 		return () => {};
@@ -38,6 +48,16 @@ const writes = vi.hoisted(() => ({
 	}
 }));
 vi.mock('../../data/reports.ts', () => writes);
+
+vi.mock('../../data/timer.ts', () => ({
+	watchReportsFrom: (_db: unknown, _uid: unknown, week: string, on: (r: Report[]) => void) => {
+		feeds.reportsFrom = { week, on };
+		return () => {};
+	}
+}));
+
+const entryWrites = vi.hoisted(() => ({ saveEntry: vi.fn() }));
+vi.mock('../../data/skrivning.ts', () => entryWrites);
 
 vi.mock('../../data/installningar.ts', () => ({
 	assignmentsPath: 'assignments',
@@ -76,6 +96,8 @@ beforeEach(() => {
 	vi.spyOn(Date, 'now').mockReturnValue(NOW);
 	writes.sendReport.mockReset().mockResolvedValue(undefined);
 	writes.unlockReport.mockReset().mockResolvedValue(undefined);
+	entryWrites.saveEntry.mockReset().mockResolvedValue(undefined);
+	feeds.reportsFrom = null;
 	feeds.collections.clear();
 });
 
@@ -290,7 +312,7 @@ describe('RapportRutt', () => {
 describe('UnderlagRutt', () => {
 	it('shows actual against reported, the days and the week’s changes, and prints', async () => {
 		const print = vi.spyOn(window, 'print').mockImplementation(() => {});
-		render(<UnderlagRutt db={{} as Firestore} uid="testperson-1" week={WEEK} />);
+		render(<UnderlagRutt db={{} as Firestore} uid="testperson-1" week={WEEK} online />);
 		feed([sentToCustomer]);
 		// The entry's change as stored: Timestamps for the times, as Firestore gives them.
 		const stamp = (iso: string) => ({ toMillis: () => Date.parse(iso) });
@@ -347,5 +369,100 @@ describe('UnderlagRutt', () => {
 
 		await userEvent.click(screen.getByRole('button', { name: 'Skriv ut' }));
 		expect(print).toHaveBeenCalledOnce();
+	});
+
+	const underlag = (reports: Report[], online = true) => {
+		render(<UnderlagRutt db={{} as Firestore} uid="testperson-1" week={WEEK} online={online} />);
+		feed(reports);
+		act(() => feeds.reportsFrom?.on(reports));
+	};
+	const row = (time: string) => screen.getByText(time).closest('.kh-row') as HTMLElement;
+
+	it('reads the reports from the week before, for an interval over Sunday midnight', () => {
+		underlag([]);
+		expect(feeds.reportsFrom?.week).toBe('2026-W46');
+	});
+
+	it('opens a row in an open week in the day view’s sheet and saves without a reason', async () => {
+		underlag([]);
+		await userEvent.click(row('08:00–16:30'));
+		const dialog = screen.getByRole('dialog');
+		expect(within(dialog).getByText('Ändra intervall')).toBeTruthy();
+		expect(within(dialog).queryByText('Veckan är skickad')).toBeNull();
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Radera' }));
+		expect(entryWrites.saveEntry).toHaveBeenCalledWith(
+			expect.anything(),
+			'testperson-1',
+			entries[0],
+			null,
+			[],
+			''
+		);
+	});
+
+	it('asks for a reason for a row in a week sent for its assignment', async () => {
+		underlag([sentToCustomer]);
+		await userEvent.click(row('08:00–14:00'));
+		const dialog = screen.getByRole('dialog');
+		expect(within(dialog).getByText('Veckan är skickad')).toBeTruthy();
+		const remove = within(dialog).getByRole('button', { name: 'Radera' }) as HTMLButtonElement;
+		expect(remove.disabled).toBe(true);
+		await userEvent.type(within(dialog).getByLabelText('Skäl'), 'Fel dag');
+		await userEvent.click(remove);
+		expect(entryWrites.saveEntry).toHaveBeenCalledWith(
+			expect.anything(),
+			'testperson-1',
+			entries[1],
+			null,
+			[sentToCustomer],
+			'Fel dag'
+		);
+	});
+
+	it('asks for a reason for a Sunday evening row that runs into a sent week', async () => {
+		const late = work('2026-11-22', '22:00', '01:00', 'c1', '2026-11-23');
+		const nextWeekSent: Report = { ...sentToCustomer, id: 'a1_r2_2026-W48', week: '2026-W48' };
+		underlag([nextWeekSent]);
+		act(() => feeds.entries([late]));
+		await userEvent.click(screen.getByText(/^22:00–/).closest('.kh-row') as HTMLElement);
+		const dialog = screen.getByRole('dialog');
+		expect(within(dialog).getByText('Veckan är skickad')).toBeTruthy();
+		await userEvent.type(within(dialog).getByLabelText('Skäl'), 'Fel kväll');
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Radera' }));
+		expect(entryWrites.saveEntry).toHaveBeenCalledWith(
+			expect.anything(),
+			'testperson-1',
+			late,
+			null,
+			[nextWeekSent],
+			'Fel kväll'
+		);
+	});
+
+	it('opens a whole-day row too', async () => {
+		const vacation = absentAllDay('2026-11-18', 'semester');
+		underlag([]);
+		act(() => feeds.entries([vacation]));
+		await userEvent.click(screen.getByText('Hela dagen').closest('.kh-row') as HTMLElement);
+		const dialog = screen.getByRole('dialog');
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Radera' }));
+		expect(entryWrites.saveEntry.mock.calls[0]![2]).toEqual(vacation);
+	});
+
+	it('says when a save fails', async () => {
+		entryWrites.saveEntry.mockRejectedValue(new Error('permission-denied'));
+		underlag([]);
+		await userEvent.click(row('14:00–16:00'));
+		await userEvent.click(
+			within(screen.getByRole('dialog')).getByRole('button', { name: 'Radera' })
+		);
+		expect(await screen.findByText('Det gick inte att spara')).toBeTruthy();
+	});
+
+	it('only reads the rows until the reports are known', async () => {
+		render(<UnderlagRutt db={{} as Firestore} uid="testperson-1" week={WEEK} online />);
+		feed([]);
+		await userEvent.click(screen.getByText('08:00–16:30'));
+		expect(screen.queryByRole('dialog')).toBeNull();
 	});
 });

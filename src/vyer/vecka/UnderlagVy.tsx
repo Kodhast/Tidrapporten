@@ -1,10 +1,11 @@
 // The basis for a week (mockup "Underlag för veckan", issue 25): actual against reported time per
 // receiver, the intervals day by day and the week's changes, shown on screen and printed through
-// the browser. Gets plain values; UnderlagRutt connects it to Firestore.
+// the browser. Each row day by day opens the day view's sheet (issue 102). Gets plain values;
+// UnderlagRutt connects it to Firestore.
 import { Button, Notice, PeriodPicker, Pill, Row, TopBar } from '@kodhast/web-ui-react';
 import { dayName, minutesLabel, spanLabel } from '../../domain/dag.ts';
 import { flexLabel } from '../../domain/oversikt.ts';
-import type { ChangeLogEntry, Entry, IsoWeek } from '../../domain/types.ts';
+import type { ChangeLogEntry, Entry, IsoDate, IsoWeek } from '../../domain/types.ts';
 import {
 	changeLabel,
 	dayBasis,
@@ -14,6 +15,7 @@ import {
 	type ReceiverBasis
 } from '../../domain/underlag.ts';
 import { hoursLabel, sentLabel, type WeekView } from '../../domain/vecka.ts';
+import type { ReactNode } from 'react';
 import { WarningIcon } from '../ikoner';
 import { href } from '../rutter.ts';
 
@@ -34,6 +36,12 @@ export interface UnderlagVyProps {
 	/** The week's change log; null while it loads. */
 	changes: readonly Change[] | null;
 	failed: boolean;
+	/** A save failed. */
+	saveFailed?: boolean;
+	/** Opens a row's entry in the interval sheet; without it the rows are only read. */
+	onOpen?: (entry: Entry, date: IsoDate) => void;
+	/** The interval sheet, when open. */
+	sheet?: ReactNode;
 	describe: (entry: Entry) => string;
 	onWeek: (step: -1 | 1) => void;
 	onPrint: () => void;
@@ -80,11 +88,11 @@ export function UnderlagVy(props: UnderlagVyProps) {
 					/>
 				</div>
 				<h2 className="kh-text-section-title utskrift">{`Underlag · ${props.label}`}</h2>
-				{props.failed && (
+				{(props.failed || props.saveFailed) && (
 					<Notice
 						tone="ton-fel"
 						icon={<WarningIcon />}
-						title="Det gick inte att läsa veckan"
+						title={props.saveFailed ? 'Det gick inte att spara' : 'Det gick inte att läsa veckan'}
 						detail="Det som visas är det senaste kända läget."
 					/>
 				)}
@@ -130,6 +138,9 @@ export function UnderlagVy(props: UnderlagVyProps) {
 										{d.rows.map((row) => (
 											<Row
 												key={row.entry.id}
+												{...(props.onOpen && {
+													onPress: () => props.onOpen!(row.entry, d.date)
+												})}
 												title={
 													<span className="tabular">
 														{row.kind === 'allDay' ? 'Hela dagen' : spanLabel(row)}
@@ -174,6 +185,7 @@ export function UnderlagVy(props: UnderlagVyProps) {
 					</>
 				)}
 			</div>
+			{props.sheet}
 		</>
 	);
 }
