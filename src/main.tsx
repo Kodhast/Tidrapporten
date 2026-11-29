@@ -107,7 +107,7 @@ function Root() {
 					) : route.view === 'vecka' ? (
 						<VeckaRutt db={db} uid={shownUid} week={route.week} />
 					) : route.view === 'underlag' ? (
-						<UnderlagRutt db={db} uid={shownUid} week={route.week} />
+						<UnderlagRutt db={db} uid={shownUid} week={route.week} online={online} />
 					) : route.view === 'rapport' ? (
 						// One key per report, so that a change stays from the report to its transcript.
 						<RapportRutt
