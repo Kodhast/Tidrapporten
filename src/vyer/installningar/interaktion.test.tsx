@@ -324,6 +324,47 @@ describe('UppdragVy', () => {
 		const [, after] = onSave.mock.calls[0]!;
 		expect(after.standardDay).toEqual([{ start: '08:00', end: '12:00', codeId: 'c1' }]);
 	});
+
+	it('adds a pause within a pass, and holds the save while a pause is outside (issue 104)', async () => {
+		const user = userEvent.setup();
+		const onSave = vi.fn().mockResolvedValue(undefined);
+		const saved = assignment({
+			name: 'Uppdrag A',
+			employerId: 'g1',
+			standardDay: [{ start: '08:00', end: '17:00', codeId: 'c1' }]
+		});
+		render(<UppdragVy {...base} codes={codes} assignment={saved} onSave={onSave} />);
+		const klar = () => within(sheet()).getByRole('button', { name: 'Klar' }) as HTMLButtonElement;
+
+		await user.click(screen.getByRole('button', { name: 'Lägg till paus' }));
+		expect(within(sheet()).queryByText('TIDKOD')).toBeNull();
+		await pickTime(user, 'Start', '17:00');
+		await pickTime(user, 'Slut', '17:30');
+		expect(within(sheet()).getByText('Pausen ska ligga inom ett pass')).toBeTruthy();
+		expect(klar().disabled).toBe(true);
+		await pickTime(user, 'Start', '12:00');
+		await pickTime(user, 'Slut', '12:30');
+		await user.click(klar());
+		expect(screen.getByText('12:00–12:30')).toBeTruthy();
+		expect(screen.getByText('Paus')).toBeTruthy();
+
+		// The pass shrinks past the pause: the row says so and the assignment cannot be saved.
+		await user.click(screen.getByRole('button', { name: /08:00–17:00/ }));
+		await pickTime(user, 'Slut', '11:00');
+		await user.click(klar());
+		expect(screen.getByText('Pausen ska ligga inom ett pass')).toBeTruthy();
+		expect((spara() as HTMLButtonElement).disabled).toBe(true);
+		await user.click(screen.getByRole('button', { name: /08:00–11:00/ }));
+		await pickTime(user, 'Slut', '17:00');
+		await user.click(klar());
+
+		await user.click(spara());
+		const [, after] = onSave.mock.calls[0]!;
+		expect(after.standardDay).toEqual([
+			{ start: '08:00', end: '17:00', codeId: 'c1' },
+			{ start: '12:00', end: '12:30', codeId: '', kind: 'pause' }
+		]);
+	});
 });
 
 describe('PartVy', () => {

@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 import { dayName, minutesLabel, spanLabel, type DayRow, type DaySum } from '../../domain/dag.ts';
 import type { Span } from '../../domain/intervall.ts';
 import type { Entry, IsoDate } from '../../domain/types.ts';
-import { OfflineIcon, WarningIcon } from '../ikoner';
+import { OfflineIcon, PauseIcon, WarningIcon } from '../ikoner';
 import { href } from '../rutter.ts';
 import { DagRader } from './DagRader';
 
@@ -38,8 +38,11 @@ export interface DagVyProps {
 	addDisabled?: boolean;
 	/** The interval sheet, when open. */
 	sheet?: ReactNode;
-	/** The standard day offered for an empty workday (issue 24), as rows and their sum. */
-	suggestion?: { rows: { span: Span; name: string }[]; sum: number } | null;
+	/**
+	 * The standard day offered for an empty workday (issue 24), as rows and their sum. A row without
+	 * a name is a pause between the intervals (issue 104).
+	 */
+	suggestion?: { rows: { span: Span; name: string | null }[]; sum: number } | null;
 	onAcceptSuggestion?: () => void;
 }
 
@@ -140,9 +143,11 @@ function Forslag({
 			<div className="radlista">
 				{suggestion.rows.map(({ span, name }) => (
 					<Row
-						key={span.start}
+						key={`${span.start}-${name === null ? 'paus' : 'tid'}`}
 						title={<span className="tabular">{spanLabel(span)}</span>}
-						subtitle={name}
+						subtitle={name ?? 'Paus'}
+						leading={name === null ? <PauseIcon className="kh-icon" /> : undefined}
+						inactive={name === null}
 						trailing={
 							<span className="kh-text-item-subtitle tabular">
 								{minutesLabel((span.end - span.start) / 60_000)}

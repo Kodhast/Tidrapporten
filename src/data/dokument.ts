@@ -63,9 +63,12 @@ const terms = (value: unknown): AssignmentTerms => {
 	};
 };
 
+// A slot without kind is a pass, as all slots were before issue 104.
 const slot = (value: unknown): StandardDaySlot => {
 	const s = asRecord(value);
-	return { start: str(s.start), end: str(s.end), codeId: str(s.codeId) };
+	return s.kind === 'pause'
+		? { start: str(s.start), end: str(s.end), codeId: '', kind: 'pause' }
+		: { start: str(s.start), end: str(s.end), codeId: str(s.codeId) };
 };
 
 export const assignmentCodec: Codec<Assignment> = {

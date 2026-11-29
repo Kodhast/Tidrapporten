@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { freeDaysByDate } from './helgdagar.ts';
-import { slotProblem, standardDaySuggestion, type SuggestionInput } from './standarddag.ts';
+import {
+	slotProblem,
+	slotProblems,
+	sortedSlots,
+	standardDayPauses,
+	standardDaySuggestion,
+	type SuggestionInput
+} from './standarddag.ts';
 import { absentAllDay, assignment, at, code, report, work } from './testdata.ts';
 
 // Made-up days. Monday 23 November 2026 is an ordinary workday; "today" is Wednesday 25 November.
@@ -108,6 +115,83 @@ describe('standardDaySuggestion', () => {
 	});
 });
 
+describe('standardDaySuggestion with pauses (issue 104)', () => {
+	const pause = (start: string, end: string) => ({
+		start,
+		end,
+		codeId: '',
+		kind: 'pause' as const
+	});
+	const pass = { start: '08:00', end: '17:00', codeId: 'c1' };
+	const spans = (a: ReturnType<typeof assignment>[]) =>
+		standardDaySuggestion(input({ assignments: a })).map((s) => [
+			s.assignmentId,
+			new Date(s.start).toISOString().slice(11, 16),
+			new Date(s.end).toISOString().slice(11, 16)
+		]);
+
+	it('cuts the lunch out of the pass: 08:00–17:00 with 12:00–12:30 is 4 h + 4,5 h', () => {
+		// Monday 23 November is winter time: 08:00 is 07:00 UTC.
+		const a = assignment({ standardDay: [pass, pause('12:00', '12:30')] });
+		expect(spans([a])).toEqual([
+			['a1', '07:00', '11:00'],
+			['a1', '11:30', '16:00']
+		]);
+		const [first, second] = standardDaySuggestion(input({ assignments: [a] }));
+		expect((first!.end - first!.start + second!.end - second!.start) / 60_000).toBe(510);
+	});
+
+	it('cuts two pauses, and a pause at the start leaves one part', () => {
+		const two = assignment({
+			standardDay: [pause('15:00', '15:15'), pass, pause('12:00', '12:30')]
+		});
+		expect(spans([two])).toEqual([
+			['a1', '07:00', '11:00'],
+			['a1', '11:30', '14:00'],
+			['a1', '14:15', '16:00']
+		]);
+		const atStart = assignment({ standardDay: [pass, pause('08:00', '08:30')] });
+		expect(spans([atStart])).toEqual([['a1', '07:30', '16:00']]);
+	});
+
+	it('cuts only its own assignment’s passes', () => {
+		const a = assignment({ standardDay: [pass, pause('12:00', '12:30')] });
+		const b = assignment({
+			id: 'a2',
+			order: 1,
+			standardDay: [{ start: '17:00', end: '18:00', codeId: 'k1' }]
+		});
+		const result = standardDaySuggestion(
+			input({
+				assignments: [a, b],
+				codes: { ...codes, a2: [code('k1', { assignmentId: 'a2' })] }
+			})
+		);
+		expect(result.map((s) => s.assignmentId)).toEqual(['a1', 'a1', 'a2']);
+	});
+
+	it('gives the pauses, also at the edge of a pass, but not one on an archived code’s pass', () => {
+		const a = assignment({ standardDay: [pass, pause('16:30', '17:00'), pause('12:00', '12:30')] });
+		expect(standardDayPauses(input({ assignments: [a] }))).toEqual([
+			{ start: at(MONDAY, '12:00'), end: at(MONDAY, '12:30') },
+			{ start: at(MONDAY, '16:30'), end: at(MONDAY, '17:00') }
+		]);
+		expect(spans([a])).toEqual([
+			['a1', '07:00', '11:00'],
+			['a1', '11:30', '15:30']
+		]);
+		const archived = { a1: [code('c1', { archived: true })] };
+		expect(standardDayPauses(input({ assignments: [a], codes: archived }))).toEqual([]);
+		expect(standardDayPauses(input({ assignments: [a], paused: true }))).toEqual([]);
+	});
+
+	it('places the pause in Swedish summer time', () => {
+		const a = assignment({ standardDay: [pass, pause('12:00', '12:30')] });
+		const [first] = standardDaySuggestion(input({ date: '2026-06-15', assignments: [a] }));
+		expect(new Date(first!.end).toISOString()).toBe('2026-06-15T10:00:00.000Z');
+	});
+});
+
 describe('slotProblem', () => {
 	const lunch = [{ start: '08:00', end: '12:00', codeId: 'c1' }];
 	it('wants the end after the start', () => {
@@ -118,5 +202,41 @@ describe('slotProblem', () => {
 	it('refuses an overlap but allows slots that meet', () => {
 		expect(slotProblem({ start: '11:30', end: '13:00', codeId: 'c1' }, lunch)).toBe('overlap');
 		expect(slotProblem({ start: '12:00', end: '13:00', codeId: 'c1' }, lunch)).toBeNull();
+	});
+
+	const pause = (start: string, end: string) => ({
+		start,
+		end,
+		codeId: '',
+		kind: 'pause' as const
+	});
+
+	it('wants a pause within a pass, and a pass may hold it', () => {
+		expect(slotProblem(pause('10:00', '10:30'), lunch)).toBeNull();
+		expect(slotProblem(pause('08:00', '12:00'), lunch)).toBeNull();
+		expect(slotProblem(pause('11:45', '12:15'), lunch)).toBe('outside');
+		expect(slotProblem(pause('12:00', '12:30'), lunch)).toBe('outside');
+		expect(slotProblem(lunch[0]!, [pause('10:00', '10:30')])).toBeNull();
+	});
+
+	it('refuses a pause that overlaps another pause', () => {
+		expect(slotProblem(pause('10:15', '10:45'), [...lunch, pause('10:00', '10:30')])).toBe(
+			'overlap'
+		);
+		expect(slotProblem(pause('10:30', '11:00'), [...lunch, pause('10:00', '10:30')])).toBeNull();
+	});
+
+	it('finds the pause left outside when its pass shrinks', () => {
+		expect(
+			slotProblems([{ start: '08:00', end: '11:00', codeId: 'c1' }, pause('11:30', '12:00')])
+		).toEqual([null, 'outside']);
+	});
+});
+
+describe('sortedSlots', () => {
+	it('takes a pass before a pause with the same start', () => {
+		const p = { start: '08:00', end: '08:30', codeId: '', kind: 'pause' as const };
+		const w = { start: '08:00', end: '12:00', codeId: 'c1' };
+		expect(sortedSlots([p, w])).toEqual([w, p]);
 	});
 });

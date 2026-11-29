@@ -49,10 +49,12 @@ export interface AssignmentTerms {
 	workdayMinutes: Minutes; // full-time workday, 480 by default
 }
 
+/** A slot of the standard day: a pass on a code, or a pause in a pass (issue 104, codeId ''). */
 export interface StandardDaySlot {
 	start: ClockTime;
 	end: ClockTime;
 	codeId: Id;
+	kind?: 'pause';
 }
 
 export interface TimeCode {

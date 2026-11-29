@@ -60,7 +60,10 @@ export const roundTrips: [string, Codec<never>, unknown, string, string?][] = [
 		assignmentCodec as Codec<never>,
 		assignment({
 			endDate: '2026-12-31',
-			standardDay: [{ start: '08:00', end: '17:00', codeId: 'c1' }],
+			standardDay: [
+				{ start: '08:00', end: '17:00', codeId: 'c1' },
+				{ start: '12:00', end: '12:30', codeId: '', kind: 'pause' }
+			],
 			employerId: 'g1',
 			customerId: 'k1'
 		}),
