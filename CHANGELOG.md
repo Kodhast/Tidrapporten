@@ -7,6 +7,9 @@ Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör �
 
 - Underlaget går att rätta rad för rad: en rad under Dag för dag öppnar samma ark som i dagvyn.
   I en skickad vecka krävs ett skäl, och ändringen loggas som i dagvyn.
+- Standarddagen kan ha pauser, till exempel lunch: en paus delar passet den ligger i, visas i
+  förslaget i dagvyn och markerar dagen med paus när den läggs in. En lucka mellan två pass
+  markeras också som paus (#104).
 
 ## 1.15.0
 

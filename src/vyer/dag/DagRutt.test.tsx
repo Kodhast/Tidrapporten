@@ -122,17 +122,77 @@ describe('DagRutt', () => {
 		);
 		expect(screen.getByText('Uppdrag A · Möten')).toBeTruthy();
 		await userEvent.click(screen.getByRole('button', { name: 'Lägg in' }));
-		expect(writes.addEntries).toHaveBeenCalledWith({}, 'testperson-1', [
-			expect.objectContaining({
-				id: 'ny-1',
-				subject: { kind: 'code', codeId: 'c1' },
-				time: { kind: 'interval', start: at(DAY, '08:00'), end: at(DAY, '12:00') }
-			}),
-			expect.objectContaining({
-				subject: { kind: 'code', codeId: 'c2' },
-				time: { kind: 'interval', start: at(DAY, '13:00'), end: at(DAY, '17:00') }
-			})
-		]);
+		expect(writes.addEntries).toHaveBeenCalledWith(
+			{},
+			'testperson-1',
+			[
+				expect.objectContaining({
+					id: 'ny-1',
+					subject: { kind: 'code', codeId: 'c1' },
+					time: { kind: 'interval', start: at(DAY, '08:00'), end: at(DAY, '12:00') }
+				}),
+				expect.objectContaining({
+					subject: { kind: 'code', codeId: 'c2' },
+					time: { kind: 'interval', start: at(DAY, '13:00'), end: at(DAY, '17:00') }
+				})
+			],
+			DAY
+		);
+	});
+
+	it('cuts the standard day’s pause out of the pass, shows it and marks the day (issue 104)', async () => {
+		harness();
+		feed(
+			[],
+			[],
+			[
+				{ start: '08:00', end: '17:00', codeId: 'c1' },
+				{ start: '12:00', end: '12:30', codeId: '', kind: 'pause' }
+			]
+		);
+		expect(screen.getByText('Paus')).toBeTruthy();
+		expect(screen.getByText('Summa 8 h 30 min')).toBeTruthy();
+		await userEvent.click(screen.getByRole('button', { name: 'Lägg in' }));
+		expect(writes.addEntries).toHaveBeenCalledWith(
+			{},
+			'testperson-1',
+			[
+				expect.objectContaining({
+					time: { kind: 'interval', start: at(DAY, '08:00'), end: at(DAY, '12:00') }
+				}),
+				expect.objectContaining({
+					time: { kind: 'interval', start: at(DAY, '12:30'), end: at(DAY, '17:00') }
+				})
+			],
+			DAY
+		);
+	});
+
+	it('shows and marks a pause at the end of the pass', async () => {
+		harness();
+		feed(
+			[],
+			[],
+			[
+				{ start: '08:00', end: '17:00', codeId: 'c1' },
+				{ start: '16:30', end: '17:00', codeId: '', kind: 'pause' }
+			]
+		);
+		expect(screen.getByText('Paus')).toBeTruthy();
+		await userEvent.click(screen.getByRole('button', { name: 'Lägg in' }));
+		expect(writes.addEntries).toHaveBeenCalledWith({}, 'testperson-1', [expect.anything()], DAY);
+	});
+
+	it('does not mark a day whose standard day is one pass', async () => {
+		harness();
+		feed([], [], [{ start: '08:00', end: '16:00', codeId: 'c1' }]);
+		await userEvent.click(screen.getByRole('button', { name: 'Lägg in' }));
+		expect(writes.addEntries).toHaveBeenCalledWith(
+			{},
+			'testperson-1',
+			[expect.anything()],
+			undefined
+		);
 	});
 
 	it('shows the day with names once everything has come', () => {

@@ -87,7 +87,8 @@ interface AssignmentTerms {
 interface StandardDaySlot {
 	start: ClockTime;
 	end: ClockTime;
-	codeId: Id;
+	codeId: Id; // '' for a pause
+	kind?: 'pause'; // issue 104: a pause within a pass; missing = a pass
 }
 
 interface TimeCode {

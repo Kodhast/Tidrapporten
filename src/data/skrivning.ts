@@ -19,6 +19,7 @@ import type {
 	ChangeAction,
 	Entry,
 	Id,
+	IsoDate,
 	IsoWeek,
 	Report,
 	Timer,
@@ -166,7 +167,9 @@ export const saveEntry = async (
 export const addEntries = async (
 	db: Firestore,
 	uid: Id,
-	entries: readonly Entry[]
+	entries: readonly Entry[],
+	/** A day to mark as paused in the same batch (issue 104: the standard day's pauses). */
+	pauseDate?: IsoDate
 ): Promise<void> => {
 	const batch = writeBatch(db);
 	for (const entry of entries) {
@@ -175,6 +178,7 @@ export const addEntries = async (
 			...createMeta()
 		});
 	}
+	if (pauseDate) batch.set(userDoc(db, uid, userPath('pauses', pauseDate)), createMeta());
 	await batch.commit();
 };
 

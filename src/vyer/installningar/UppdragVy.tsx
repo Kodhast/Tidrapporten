@@ -24,6 +24,7 @@ import {
 } from '../../domain/installningar.ts';
 import { DEFAULT_WORKDAY_MINUTES } from '../../domain/norm.ts';
 import { termsIn, type Periods } from '../../domain/perioder.ts';
+import { slotProblems } from '../../domain/standarddag.ts';
 import type {
 	Assignment,
 	Id,
@@ -169,7 +170,9 @@ export function UppdragVy({
 	const periodsChanged = JSON.stringify(periods) !== JSON.stringify(initialPeriods);
 	const dirty =
 		!sameForm(form, initialForm) || changedCodes.length > 0 || slotsChanged || periodsChanged;
-	const canSave = online && read.values !== null && dirty && !save.pending;
+	// A pause left outside its pass when the pass changed is put right before saving (issue 104).
+	const slotsValid = slotProblems(slots).every((p) => p === null);
+	const canSave = online && read.values !== null && dirty && slotsValid && !save.pending;
 	const set = (field: keyof AssignmentForm) => (value: string) =>
 		setForm((f) => ({ ...f, [field]: value }));
 	// Errors show once a field differs from where it started, so a new form is not all red.

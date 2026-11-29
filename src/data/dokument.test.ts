@@ -106,6 +106,20 @@ describe('tolerant reading', () => {
 		expect(() => codec.fromData('x', {}, 'a1')).not.toThrow();
 	});
 
+	it('keeps a pause in the standard day, and reads a slot without kind as a pass (issue 104)', () => {
+		const standardDay = [
+			{ start: '08:00', end: '17:00', codeId: 'c1' },
+			{ start: '12:00', end: '12:30', codeId: '', kind: 'pause' as const }
+		];
+		const data = assignmentCodec.toData(assignment({ standardDay }));
+		expect(assignmentCodec.fromData('a1', data).standardDay).toEqual(standardDay);
+		const odd = {
+			...data,
+			standardDay: [{ start: '08:00', end: '17:00', codeId: 'c1', kind: 'x' }]
+		};
+		expect(assignmentCodec.fromData('a1', odd).standardDay).toEqual([standardDay[0]]);
+	});
+
 	it('reads documents from 1.0 without employer, customer or party as null (ADR 0019)', () => {
 		const old = without(assignmentCodec.toData(assignment()), 'employerId', 'customerId');
 		expect(assignmentCodec.fromData('a1', old)).toMatchObject({

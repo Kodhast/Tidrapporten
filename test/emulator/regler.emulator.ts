@@ -218,6 +218,16 @@ describe('only the owner', () => {
 		);
 	});
 
+	it('takes an assignment whose standard day has a pause (issue 104)', async () => {
+		const standardDay = [
+			{ start: '08:00', end: '17:00', codeId: 'c1' },
+			{ start: '12:00', end: '12:30', codeId: '', kind: 'pause' as const }
+		];
+		await allowed(
+			createAny(owner(), 'assignments/a1', assignmentCodec.toData(assignment({ standardDay })))
+		);
+	});
+
 	it('still takes an assignment and a receiver from a 1.0 client without the new fields', async () => {
 		const old = without(assignmentCodec.toData(assignment()), 'employerId', 'customerId');
 		await allowed(createAny(owner(), 'assignments/a1', old));
@@ -835,6 +845,17 @@ describe('the data layer’s writes pass the rules', () => {
 		const entries = await getDocs(collection(db, 'users', OWNER, 'entries'));
 		expect(entries.docs.map((d) => d.id).sort()).toEqual(['std-1', 'std-2']);
 		expect((await getDocs(collection(db, 'users', OWNER, 'changeLog'))).size).toBe(0);
+	});
+
+	it('addEntries marks the day as paused in the same batch (issue 104)', async () => {
+		const db = owner();
+		const day = [
+			{ ...work('2026-11-23', '08:00', '12:00'), id: 'std-1' },
+			{ ...work('2026-11-23', '12:30', '17:00'), id: 'std-2' }
+		];
+		await addEntries(db, OWNER, day, '2026-11-23');
+		expect((await getDoc(at(db, 'pauses/2026-11-23'))).exists()).toBe(true);
+		expect((await getDocs(collection(db, 'users', OWNER, 'entries'))).size).toBe(2);
 	});
 
 	it('stopTimer writes one entry and empties the timer; a second stop is refused', async () => {

@@ -16,8 +16,8 @@ import { watchReportsFrom } from '../../data/timer.ts';
 import { dayRows, daySum, entryName, firstOverlap, isOnDay } from '../../domain/dag.ts';
 import { freeDaysByDate } from '../../domain/helgdagar.ts';
 import { codeColour } from '../../domain/hjul.ts';
-import type { Span } from '../../domain/intervall.ts';
-import { standardDaySuggestion } from '../../domain/standarddag.ts';
+import { gapsOnDay, type Span } from '../../domain/intervall.ts';
+import { standardDayPauses, standardDaySuggestion } from '../../domain/standarddag.ts';
 import { addDays, dateOf, isoWeekOf } from '../../domain/tid.ts';
 import { startChoice, timerCodeGroups, type CodeChoice } from '../../domain/timer.ts';
 import type {
@@ -117,10 +117,10 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 	});
 
 	// The standard day as intervals, with their ids set when they are added.
-	const suggested =
+	const suggestionInput =
 		loading || freeDays === null || pause?.date !== date
-			? []
-			: standardDaySuggestion({
+			? null
+			: {
 					date,
 					today,
 					assignments,
@@ -129,20 +129,31 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 					paused,
 					freeDays: freeDaysByDate(freeDays),
 					reports: knownReports
-				}).map((s, i): Entry => ({
-					id: `forslag-${i}`,
-					assignmentId: s.assignmentId,
-					subject: { kind: 'code', codeId: s.codeId },
-					time: { kind: 'interval', start: s.start, end: s.end },
-					note: ''
-				}));
+				};
+	const suggested = !suggestionInput
+		? []
+		: standardDaySuggestion(suggestionInput).map((s, i): Entry => ({
+				id: `forslag-${i}`,
+				assignmentId: s.assignmentId,
+				subject: { kind: 'code', codeId: s.codeId },
+				time: { kind: 'interval', start: s.start, end: s.end },
+				note: ''
+			}));
+	// The standard day's pauses, and the gaps between passes, mark the day once added (issue 104).
+	const pauses = suggestionInput ? standardDayPauses(suggestionInput) : [];
+	const suggestedPauses = [
+		...pauses,
+		...gapsOnDay(suggested, date).filter(
+			(g) => !pauses.some((p) => p.start < g.end && g.start < p.end)
+		)
+	];
 	const suggestion =
 		suggested.length > 0
 			? {
-					rows: suggested.map((e) => ({
-						span: e.time as Span,
-						name: describe(e)
-					})),
+					rows: [
+						...suggested.map((e) => ({ span: e.time as Span, name: describe(e) })),
+						...suggestedPauses.map((span) => ({ span, name: null }))
+					].sort((a, b) => a.span.start - b.span.start),
 					sum: daySum(suggested, date).total
 				}
 			: null;
@@ -151,7 +162,8 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 			addEntries(
 				db,
 				uid,
-				suggested.map((e) => ({ ...e, id: newEntryId(db, uid) }))
+				suggested.map((e) => ({ ...e, id: newEntryId(db, uid) })),
+				suggestedPauses.length > 0 ? date : undefined
 			)
 		);
 

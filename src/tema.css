@@ -214,6 +214,11 @@ body {
 	color: var(--kh-error);
 }
 
+/* A problem in a row's subtitle: a pause left outside its pass (issue 104). */
+.fel {
+	color: var(--kh-error);
+}
+
 /* Buttons side by side, wrapping on a narrow screen (the data section, issue 57). */
 .knapprad {
 	display: flex;
