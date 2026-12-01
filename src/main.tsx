@@ -1,5 +1,5 @@
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
-import type { AccountInfo } from '@kodhast/web-ui-react';
+import { useAppUpdate, type AccountInfo } from '@kodhast/web-ui-react';
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@kodhast/web-ui/tokens.css';
@@ -14,7 +14,7 @@ import type { Id } from './domain/types';
 import { startFirebase } from './firebase/app';
 import { finishSignIn } from './firebase/auth';
 import { DagRutt } from './vyer/dag/DagRutt';
-import { KontoProvider } from './vyer/konto';
+import { APP_VERSION, KontoProvider, NyVersion } from './vyer/konto';
 import { InstallningarRutt } from './vyer/installningar/InstallningarRutt';
 import { PaminnelserRutt } from './vyer/installningar/PaminnelserRutt';
 import { KomIgangRutt } from './vyer/kom-igang/KomIgangRutt';
@@ -77,6 +77,7 @@ function Root() {
 	useEffect(() => {
 		if (uid) ensureDefaultAbsenceTypes(db, uid).catch(() => {});
 	}, [uid]);
+	const update = useAppUpdate({ url: '/version.json', version: APP_VERSION });
 	const route = useRoute();
 	useEffect(() => {
 		void signInError.then((message) => {
@@ -88,11 +89,12 @@ function Root() {
 	}, []);
 	const shownUid = signingIn ? undefined : uid;
 	const props: AppProps = { uid: shownUid, error, budget, route };
-	const konto = { account: shownUid ? account : null, online, onSignOut };
+	const konto = { account: shownUid ? account : null, online, onSignOut, update };
 	if (!shownUid)
 		return (
 			<KontoProvider value={konto}>
 				<App {...props} />
+				<NyVersion />
 			</KontoProvider>
 		);
 	return (
@@ -142,6 +144,7 @@ function Root() {
 					) : null
 				}
 			/>
+			<NyVersion />
 		</KontoProvider>
 	);
 }

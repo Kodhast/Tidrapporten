@@ -1,5 +1,6 @@
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
+import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import pkg from './package.json' with { type: 'json' };
 
@@ -8,11 +9,24 @@ import pkg from './package.json' with { type: 'json' };
 const background = '#fbf4ef';
 const shortcutIcon = { src: '/icon-192.png', sizes: '192x192', type: 'image/png' };
 
+/** The build writes version.json next to the app: useAppUpdate asks it which version is out. */
+export const versionJson = (version: string): Plugin => ({
+	name: 'version-json',
+	generateBundle() {
+		this.emitFile({
+			type: 'asset',
+			fileName: 'version.json',
+			source: JSON.stringify({ version })
+		});
+	}
+});
+
 export default defineConfig({
 	// The version in the header and Om Tidrapporten (issue 66).
 	define: { __APP_VERSION__: JSON.stringify(pkg.version) },
 	plugins: [
 		react(),
+		versionJson(pkg.version),
 		VitePWA({
 			registerType: 'autoUpdate',
 			injectRegister: 'script-defer',
