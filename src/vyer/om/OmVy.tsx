@@ -1,11 +1,13 @@
 // Om Tidrapporten (issue 66): reached from the account menu, with a back arrow to Idag.
-import { Card, Row, TopBar } from '@kodhast/web-ui-react';
-import { APP_NAME, APP_VERSION, AppIcon } from '../konto';
+import { reloadApp } from '../laddaom';
+import { Button, Card, Row, TopBar } from '@kodhast/web-ui-react';
+import { APP_NAME, APP_VERSION, AppIcon, useKonto } from '../konto';
 import { href } from '../rutter.ts';
 
 const SOURCE = 'https://github.com/Kodhast/Tidrapporten';
 
 export function OmVy() {
+	const { update } = useKonto();
 	return (
 		<>
 			<TopBar title={`Om ${APP_NAME}`} backHref={href({ view: 'idag' })} />
@@ -15,6 +17,11 @@ export function OmVy() {
 						<AppIcon className="om-ikon" />
 						<h2 className="kh-text-section-title">{APP_NAME}</h2>
 						<p className="kh-text-item-subtitle dampad">{`Version ${APP_VERSION}`}</p>
+						{update && (
+							<Button variant="tonal" onPress={() => void reloadApp()}>
+								{`Ladda om till ${update}`}
+							</Button>
+						)}
 						<p className="kh-text-body">
 							Faktisk tid med timer, veckorapporter per mottagare och flex, för en IT-konsult.
 						</p>

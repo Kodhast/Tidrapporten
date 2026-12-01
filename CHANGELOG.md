@@ -3,6 +3,12 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 1.17.0
+
+- Ny version syns: kontomenyn och sidhuvudet visar att en nyare version finns (appen frågar version.json högst en
+  gång i timmen), en ruta "Ny version X finns" med Ladda om visas en gång per version, och Om Tidrapporten har
+  en knapp Ladda om. Kontots ring syns grå utan anslutning.
+
 ## 1.16.0
 
 - Underlaget går att rätta rad för rad: en rad under Dag för dag öppnar samma ark som i dagvyn.

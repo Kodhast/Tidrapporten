@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 // Kodhäst's header and account (issue 66) with a made-up account.
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
-import { KontoProvider, Sidhuvud, type Konto } from './konto';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { KontoProvider, NyVersion, Sidhuvud, type Konto } from './konto';
+import { OmVy } from './om/OmVy';
 
 const konto = (change: Partial<Konto> = {}): Konto => ({
 	account: {
@@ -48,5 +49,86 @@ describe('Sidhuvud', () => {
 		]);
 		expect(container.querySelector('.kh-menu')?.textContent).toContain('Logga ut');
 		screen.getByRole('button', { name: 'Konto och inställningar, utan anslutning' });
+	});
+});
+
+describe('Without a connection', () => {
+	it('shows the avatar’s grey ring', () => {
+		const { container } = render(
+			<KontoProvider value={konto({ online: false })}>
+				<Sidhuvud title="Idag" />
+			</KontoProvider>
+		);
+		expect(container.querySelector('.kh-avatar--offline')).not.toBeNull();
+	});
+});
+
+describe('A newer version', () => {
+	afterEach(() => {
+		localStorage.clear();
+		vi.unstubAllGlobals();
+	});
+
+	it('is told in the header’s dot and under Om in the menu, and not without one', () => {
+		const { container, unmount } = render(
+			<KontoProvider value={konto({ update: '1.99.0' })}>
+				<Sidhuvud title="Idag" />
+			</KontoProvider>
+		);
+		expect(container.querySelector('.kh-header__version')?.hasAttribute('data-update')).toBe(true);
+		expect(container.querySelector('.kh-menu')?.textContent).toContain('Ny version 1.99.0 finns');
+		unmount();
+		const none = render(
+			<KontoProvider value={konto({ update: null })}>
+				<Sidhuvud title="Idag" />
+			</KontoProvider>
+		);
+		expect(none.container.querySelector('.kh-menu')?.textContent).not.toContain('Ny version');
+	});
+
+	it('shows the notice once per version, with a button that reloads', async () => {
+		const reload = vi.fn();
+		vi.stubGlobal('location', { ...window.location, reload });
+		vi.stubGlobal('navigator', {});
+		const first = render(
+			<KontoProvider value={konto({ update: '1.99.0' })}>
+				<NyVersion />
+			</KontoProvider>
+		);
+		expect(first.container.querySelector('.kh-snackbar-host .kh-snackbar__text')?.textContent).toBe(
+			'Ny version 1.99.0 finns'
+		);
+		fireEvent.click(screen.getByRole('button', { name: 'Ladda om' }));
+		await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+		first.unmount();
+		const again = render(
+			<KontoProvider value={konto({ update: '1.99.0' })}>
+				<NyVersion />
+			</KontoProvider>
+		);
+		expect(again.container.textContent).toBe('');
+		again.unmount();
+		const next = render(
+			<KontoProvider value={konto({ update: '2.0.0' })}>
+				<NyVersion />
+			</KontoProvider>
+		);
+		expect(next.container.textContent).toContain('Ny version 2.0.0 finns');
+	});
+
+	it('gives Om Tidrapporten a reload button only when there is one', () => {
+		const { container, unmount } = render(
+			<KontoProvider value={konto({ update: '1.99.0' })}>
+				<OmVy />
+			</KontoProvider>
+		);
+		expect(container.textContent).toContain('Ladda om till 1.99.0');
+		unmount();
+		const none = render(
+			<KontoProvider value={konto()}>
+				<OmVy />
+			</KontoProvider>
+		);
+		expect(none.container.textContent).not.toContain('Ladda om');
 	});
 });
