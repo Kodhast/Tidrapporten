@@ -3,6 +3,11 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 1.18.0
+
+- Skärmbyten och tillbakapil: Inställningar och Om glider in från Idag och Veckan och tillbaka. Tillbakapilen går
+  bakåt i historiken (alltså till Veckan om du kom därifrån), annars till Idag. Efter Logga ut visas "Du är utloggad."
+
 ## 1.17.0
 
 - Ny version syns: kontomenyn och sidhuvudet visar att en nyare version finns (appen frågar version.json högst en

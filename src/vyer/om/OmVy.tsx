@@ -2,7 +2,7 @@
 import { reloadApp } from '../laddaom';
 import { Button, Card, Row, TopBar } from '@kodhast/web-ui-react';
 import { APP_NAME, APP_VERSION, AppIcon, useKonto } from '../konto';
-import { href } from '../rutter.ts';
+import { goBackOrHome } from '../rutter.ts';
 
 const SOURCE = 'https://github.com/Kodhast/Tidrapporten';
 
@@ -10,7 +10,7 @@ export function OmVy() {
 	const { update } = useKonto();
 	return (
 		<>
-			<TopBar title={`Om ${APP_NAME}`} backHref={href({ view: 'idag' })} />
+			<TopBar title={`Om ${APP_NAME}`} onBack={goBackOrHome} />
 			<div className="innehall">
 				<Card>
 					<div className="om">

@@ -1,6 +1,7 @@
 // The app's views live in the address after `#`, so Pages serves index.html for every view
 // without a rewrite and the service worker needs no navigation rules.
-import { useEffect, useState } from 'react';
+import { changeView } from '@kodhast/web-ui-react';
+import { useEffect, useRef, useState } from 'react';
 import { isoWeekOf, mondayOf } from '../domain/tid.ts';
 import type { Id, IsoDate, IsoWeek } from '../domain/types.ts';
 
@@ -110,11 +111,50 @@ export const href = (route: Route): string => {
 /** Replaces the address without a new history entry, e.g. a new item's own address after save. */
 export const replaceRoute = (route: Route) => location.replace(href(route));
 
+/** Idag and Veckan are the tabs; Inställningar and Om are opened from them and slide in over them. */
+const isTab = (route: Route) => route.view === 'idag' || route.view === 'vecka';
+const isSettingsLevel = (route: Route) => route.view === 'installningar' || route.view === 'om';
+
+/** The view transition type for a change from one view to another, or null for a plain change. */
+export const transitionType = (from: Route, to: Route): 'kh-forward' | 'kh-back' | null => {
+	if (isTab(from) && isSettingsLevel(to)) return 'kh-forward';
+	if (isSettingsLevel(from) && isTab(to)) return 'kh-back';
+	return null;
+};
+
+/** Whether the entry before this one is a page of the app, so that Back stays in the app. */
+export const canGoBackInApp = (): boolean => {
+	const nav = (
+		window as {
+			navigation?: {
+				currentEntry: NavigationHistoryEntry | null;
+				entries(): NavigationHistoryEntry[];
+			};
+		}
+	).navigation;
+	if (!nav?.currentEntry) return false;
+	const previous = nav.entries()[nav.currentEntry.index - 1];
+	return Boolean(previous?.url && new URL(previous.url).origin === location.origin);
+};
+
+/** The back arrow of Inställningar and Om: back in the history when the app was the previous page, otherwise Idag without a new entry. */
+export const goBackOrHome = () => {
+	if (canGoBackInApp()) history.back();
+	else location.replace(href({ view: 'idag' }));
+};
+
 /** The current view, following the address. */
 export const useRoute = (): Route => {
 	const [route, setRoute] = useState(() => parseRoute(location.hash));
+	const current = useRef(route);
 	useEffect(() => {
-		const update = () => setRoute(parseRoute(location.hash));
+		const update = () => {
+			const next = parseRoute(location.hash);
+			const type = transitionType(current.current, next);
+			current.current = next;
+			if (type) changeView(type, () => setRoute(next));
+			else setRoute(next);
+		};
 		window.addEventListener('hashchange', update);
 		return () => window.removeEventListener('hashchange', update);
 	}, []);

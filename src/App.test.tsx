@@ -84,7 +84,7 @@ describe('App and the views', () => {
 			const markup = renderToStaticMarkup(<App uid={uid} route={{ view: 'om' }} />);
 			expect(markup).toContain('Om Tidrapporten');
 			expect(markup).toContain(`Version ${__APP_VERSION__}`);
-			expect(markup).toContain('href="#/"');
+			expect(markup).toContain('aria-label="Tillbaka"');
 		}
 	});
 
