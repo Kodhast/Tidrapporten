@@ -5,7 +5,7 @@ import { AccountRow, buttonClass, Row, TopBar } from '@kodhast/web-ui-react';
 import { plural } from '../../domain/installningar.ts';
 import type { Assignment, Customer, Employer, Id } from '../../domain/types.ts';
 import { useKonto } from '../konto';
-import { href } from '../rutter.ts';
+import { goBackOrHome, href } from '../rutter.ts';
 import { OfflineNotice } from './delar';
 import { Export, type RestoreResult } from './Export';
 import type { ExportFile } from '../../data/exportformat.ts';
@@ -76,7 +76,7 @@ export function InstallningarVy({
 
 	return (
 		<>
-			<TopBar title="Inställningar" backHref={href({ view: 'idag' })} />
+			<TopBar title="Inställningar" onBack={goBackOrHome} />
 			<div className="innehall">
 				<OfflineNotice online={online} />
 				{account && (

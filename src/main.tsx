@@ -14,7 +14,7 @@ import type { Id } from './domain/types';
 import { startFirebase } from './firebase/app';
 import { finishSignIn } from './firebase/auth';
 import { DagRutt } from './vyer/dag/DagRutt';
-import { APP_VERSION, KontoProvider, NyVersion } from './vyer/konto';
+import { APP_VERSION, KontoProvider, NyVersion, Snackbar } from './vyer/konto';
 import { InstallningarRutt } from './vyer/installningar/InstallningarRutt';
 import { PaminnelserRutt } from './vyer/installningar/PaminnelserRutt';
 import { KomIgangRutt } from './vyer/kom-igang/KomIgangRutt';
@@ -40,7 +40,7 @@ const accountOf = (user: User | null): AccountInfo | null =>
 	user && { name: user.displayName, email: user.email, photoUrl: user.photoURL };
 
 /** A running timer goes on in Firestore; the next sign-in goes through Access as before. */
-const onSignOut = () => void signOut(auth);
+const signOutOf = () => signOut(auth);
 
 function Root() {
 	const [uid, setUid] = useState<string | null | undefined>(undefined);
@@ -50,10 +50,13 @@ function Root() {
 	const [signingIn, setSigningIn] = useState(true);
 	const [error, setError] = useState<string | null>(null);
 	const [budget, setBudget] = useState<BudgetStatus | null>(null);
+	const [signedOut, setSignedOut] = useState(false);
+	const onSignOut = () => void signOutOf().then(() => setSignedOut(true));
 	useEffect(
 		() =>
 			onAuthStateChanged(auth, (user) => {
 				setUid(user?.uid ?? null);
+				if (user) setSignedOut(false);
 				setAccount(accountOf(user));
 			}),
 		[]
@@ -95,6 +98,7 @@ function Root() {
 			<KontoProvider value={konto}>
 				<App {...props} />
 				<NyVersion />
+				{signedOut && <Snackbar text="Du är utloggad." />}
 			</KontoProvider>
 		);
 	return (

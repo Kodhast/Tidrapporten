@@ -29,7 +29,7 @@ test('the avatar opens Kodhäst’s menu under it, which leads to the settings a
 	await page.getByRole('menuitem', { name: 'Inställningar' }).click();
 	await expect(page.getByRole('heading', { level: 1, name: 'Inställningar' })).toBeVisible();
 	await expect(page.locator('kh-toolbar')).toHaveCount(0);
-	await page.getByRole('link', { name: 'Tillbaka' }).click();
+	await page.getByRole('button', { name: 'Tillbaka' }).click();
 	await expect(page.getByRole('heading', { level: 1, name: 'Idag' })).toBeVisible();
 });
 
@@ -39,7 +39,7 @@ test('Om Tidrapporten shows the version, and Logga ut asks first', async ({ page
 	await page.getByRole('button', { name: /^Konto och inställningar/ }).click();
 	await page.getByRole('menuitem', { name: 'Om Tidrapporten' }).click();
 	await expect(page.getByText(`Version ${pkg.version}`)).toBeVisible();
-	await page.getByRole('link', { name: 'Tillbaka' }).click();
+	await page.getByRole('button', { name: 'Tillbaka' }).click();
 
 	await page.getByRole('button', { name: /^Konto och inställningar/ }).click();
 	await page.getByRole('menuitem', { name: 'Logga ut' }).click();
@@ -51,6 +51,20 @@ test('Om Tidrapporten shows the version, and Logga ut asks first', async ({ page
 	await page.getByRole('menuitem', { name: 'Logga ut' }).click();
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Logga ut' }).click();
 	await expect(page.getByRole('button', { name: 'Logga in' })).toBeVisible();
+	await expect(page.getByRole('status')).toHaveText('Du är utloggad.');
+});
+
+test('the back arrow of Inställningar goes back to Veckan when that is where it was opened from', async ({
+	page
+}) => {
+	await signIn(page, uid('konto-tillbaka'));
+	await page.goto('/#/vecka');
+	await expect(page.getByRole('heading', { level: 1, name: 'Veckan' })).toBeVisible();
+	await page.getByRole('button', { name: /^Konto och inställningar/ }).click();
+	await page.getByRole('menuitem', { name: 'Inställningar' }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Inställningar' })).toBeVisible();
+	await page.getByRole('button', { name: 'Tillbaka' }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Veckan' })).toBeVisible();
 });
 
 test('a newer version shows the snackbar above the tab row, once, and the menu and Om tell it', async ({

@@ -105,12 +105,33 @@ export function NyVersion() {
 	}, [shown]);
 	if (!shown) return null;
 	return (
+		<Snackbar
+			text={`Ny version ${shown} finns`}
+			action="Ladda om"
+			onAction={() => void reloadApp()}
+		/>
+	);
+}
+
+/** The snackbar of the app (kh-snackbar), with an action or without. */
+export function Snackbar({
+	text,
+	action,
+	onAction
+}: {
+	text: string;
+	action?: string;
+	onAction?: () => void;
+}) {
+	return (
 		<div className="kh-snackbar-host">
 			<div className="kh-snackbar" role="status">
-				<span className="kh-snackbar__text">{`Ny version ${shown} finns`}</span>
-				<button type="button" className="kh-snackbar__action" onClick={() => void reloadApp()}>
-					Ladda om
-				</button>
+				<span className="kh-snackbar__text">{text}</span>
+				{action && (
+					<button type="button" className="kh-snackbar__action" onClick={onAction}>
+						{action}
+					</button>
+				)}
 			</div>
 		</div>
 	);
