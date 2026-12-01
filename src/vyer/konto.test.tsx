@@ -95,7 +95,9 @@ describe('A newer version', () => {
 				<NyVersion />
 			</KontoProvider>
 		);
-		expect(first.container.textContent).toContain('Ny version 1.99.0 finns');
+		expect(first.container.querySelector('.kh-snackbar-host .kh-snackbar__text')?.textContent).toBe(
+			'Ny version 1.99.0 finns'
+		);
 		fireEvent.click(screen.getByRole('button', { name: 'Ladda om' }));
 		await waitFor(() => expect(reload).toHaveBeenCalledOnce());
 		first.unmount();

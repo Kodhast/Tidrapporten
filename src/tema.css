@@ -322,14 +322,6 @@ body {
 	gap: var(--kh-space-xs);
 }
 
-.ny-version {
-	position: fixed;
-	inset-inline: var(--kh-space-l);
-	/* Above the tab row. */
-	bottom: calc(var(--kh-space-xl) + 5rem);
-	z-index: 10;
-}
-
 .dag-fot {
 	position: fixed;
 	inset-inline: var(--kh-space-l);

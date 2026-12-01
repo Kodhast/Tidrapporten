@@ -2,7 +2,7 @@
 // the app's icon, the name and version, and the account's avatar with its menu at the end. The
 // account comes from the Firebase user's profile through a context, so that every view's header
 // shows the same without passing it down.
-import { AccountMenu, Button, Header, Notice, type AccountInfo } from '@kodhast/web-ui-react';
+import { AccountMenu, Header, type AccountInfo } from '@kodhast/web-ui-react';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { reloadApp } from './laddaom';
 import { href } from './rutter.ts';
@@ -105,15 +105,13 @@ export function NyVersion() {
 	}, [shown]);
 	if (!shown) return null;
 	return (
-		<div className="ny-version">
-			<Notice
-				title={`Ny version ${shown} finns`}
-				action={
-					<Button variant="text" onPress={() => void reloadApp()}>
-						Ladda om
-					</Button>
-				}
-			/>
+		<div className="kh-snackbar-host">
+			<div className="kh-snackbar" role="status">
+				<span className="kh-snackbar__text">{`Ny version ${shown} finns`}</span>
+				<button type="button" className="kh-snackbar__action" onClick={() => void reloadApp()}>
+					Ladda om
+				</button>
+			</div>
 		</div>
 	);
 }

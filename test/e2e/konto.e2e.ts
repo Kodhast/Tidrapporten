@@ -52,3 +52,21 @@ test('Om Tidrapporten shows the version, and Logga ut asks first', async ({ page
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Logga ut' }).click();
 	await expect(page.getByRole('button', { name: 'Logga in' })).toBeVisible();
 });
+
+test('a newer version shows the snackbar above the tab row, once, and the menu and Om tell it', async ({
+	page
+}) => {
+	await page.route('**/version.json', (route) => route.fulfill({ json: { version: '99.0.0' } }));
+	await signIn(page, uid('konto'));
+	const snackbar = page.locator('.kh-snackbar');
+	await expect(snackbar).toContainText('Ny version 99.0.0 finns');
+	const [s, t] = [await snackbar.boundingBox(), await page.locator('kh-toolbar').boundingBox()];
+	expect(s!.y + s!.height).toBeLessThanOrEqual(t!.y);
+	await expect(page.locator('.kh-header__version')).toHaveAttribute('data-update', '');
+	await page.getByRole('button', { name: /^Konto och inställningar/ }).click();
+	await expect(page.getByRole('menuitem', { name: /Om Tidrapporten/ })).toContainText(
+		'Ny version 99.0.0 finns'
+	);
+	await page.getByRole('menuitem', { name: /Om Tidrapporten/ }).click();
+	await expect(page.getByRole('button', { name: 'Ladda om till 99.0.0' })).toBeVisible();
+});
