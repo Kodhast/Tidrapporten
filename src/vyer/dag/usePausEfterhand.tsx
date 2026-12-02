@@ -23,10 +23,14 @@ export interface PausEfterhandInput {
 	timer?: Timer | null;
 	/** Runs a save, so that the caller can say when it fails. */
 	write: (save: () => Promise<void>) => void;
+	/** Fills the pause's gap with an interval of its own. */
+	onFill?: (gap: Span) => void;
+	/** Takes away the day's mark. */
+	onUnmark?: () => void;
 }
 
 export function usePausEfterhand(input: PausEfterhandInput) {
-	const { db, uid, reports, online, timer = null, write } = input;
+	const { db, uid, reports, online, timer = null, write, onFill, onUnmark } = input;
 	const [pause, setPause] = useState<{ before: Interval; after: Interval; key: number } | null>(
 		null
 	);
@@ -65,6 +69,10 @@ export function usePausEfterhand(input: PausEfterhandInput) {
 					)
 				)
 			}
+			onFill={
+				onFill && (() => onFill({ start: pause.before.time.end, end: pause.after.time.start }))
+			}
+			onUnmark={onUnmark}
 			onClose={() => setPause(null)}
 		/>
 	);
