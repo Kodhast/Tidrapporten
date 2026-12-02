@@ -1,7 +1,8 @@
 // The sheet for a pause that has been (issue 115, mockup "Pausen i efterhand"): when it began and
 // ended, which moves the interval before it and the one after. Radera pausen lets the interval
 // before run up to the one after, so the time counts as worked. In a sent week the change needs a
-// reason and is logged, as for an interval (ADR 0012).
+// reason and is logged, as for an interval (ADR 0012). Fyll i gives the gap an interval of its own,
+// and Ingen paus i dag takes away the day's mark, as the gap rows' buttons did before.
 import { BottomSheet, Button, Notice, TextField, TimeField } from '@kodhast/web-ui-react';
 import { useState } from 'react';
 import {
@@ -28,6 +29,10 @@ export interface PausEfterhandProps {
 	needsNetwork?: boolean;
 	onSave: (from: UtcMillis, until: UtcMillis, reason: string) => void;
 	onDelete: (reason: string) => void;
+	/** Fills the gap with an interval of its own. */
+	onFill?: () => void;
+	/** Takes away the day's mark, so that its gaps are gaps again. */
+	onUnmark?: () => void;
 	onClose: () => void;
 }
 
@@ -44,6 +49,8 @@ export function PausEfterhand({
 	needsNetwork = false,
 	onSave,
 	onDelete,
+	onFill,
+	onUnmark,
 	onClose
 }: PausEfterhandProps) {
 	const [start, setStart] = useState(() => clockOf(before.time.end));
@@ -113,6 +120,34 @@ export function PausEfterhand({
 					errorMessage={fieldError('end')}
 				/>
 			</div>
+			{(onFill || onUnmark) && (
+				<div className="ark-fot">
+					{onFill ? (
+						<Button
+							variant="text"
+							onPress={() => {
+								onClose();
+								onFill();
+							}}
+						>
+							Fyll i
+						</Button>
+					) : (
+						<span />
+					)}
+					{onUnmark && (
+						<Button
+							variant="text"
+							onPress={() => {
+								onUnmark();
+								onClose();
+							}}
+						>
+							Ingen paus i dag
+						</Button>
+					)}
+				</div>
+			)}
 			{locked && (
 				<>
 					<Notice

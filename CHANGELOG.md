@@ -9,6 +9,11 @@ Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör �
   och Lägg in N dagar lägger en heldag på var och en. Helger, helgdagar, dina lediga dagar och dagar som redan har
   tid hoppas över. En dag i en skickad vecka kräver skäl och loggas.
 
+## 1.19.1
+
+- Pausarket har Fyll i, som ger luckan ett eget intervall, och Ingen paus i dag, som tar bort dagens
+  pausmarkering. Knapparna fanns på pausraden före 1.19.0.
+
 ## 1.19.0
 
 - Lunch och Ärende startar med ett tryck: pausen börjar nu och räknar upp tills du trycker Tillbaka nu. Ett slut går
