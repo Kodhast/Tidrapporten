@@ -49,6 +49,7 @@ import {
 import {
 	addEntries,
 	LockedChangeError,
+	saveEntries,
 	saveEntry,
 	saveReport,
 	pauseTimer,
@@ -862,6 +863,45 @@ describe('the data layer’s writes pass the rules', () => {
 		const logs = await getDocs(collection(db, 'users', OWNER, 'changeLog'));
 		expect(logs.docs.map((d) => d.data().action).sort()).toEqual(['create', 'delete', 'update']);
 		expect(logs.docs.every((d) => d.data().path === 'entries/e-sent')).toBe(true);
+	});
+
+	it('saveEntries splits an interval in a sent week in one batch, each part logged (issue 117)', async () => {
+		const db = owner();
+		const reports = [sent()];
+		const other = { ...work('2026-11-25', '08:00', '17:00'), id: 'e-other' };
+		await saveEntry(db, OWNER, null, other, reports, 'Glömt');
+		const added = { ...work('2026-11-25', '10:00', '11:00', 'c2'), id: 'e-new' };
+		const first = {
+			...other,
+			time: { ...other.time, end: added.time.kind === 'interval' ? added.time.start : 0 }
+		};
+		const second = {
+			...other,
+			id: 'e-split',
+			time: { ...other.time, start: added.time.kind === 'interval' ? added.time.end : 0 }
+		};
+		await saveEntries(
+			db,
+			OWNER,
+			[
+				[null, added],
+				[other, first],
+				[null, second]
+			],
+			reports,
+			'Möte'
+		);
+		const entries = await getDocs(collection(db, 'users', OWNER, 'entries'));
+		expect(entries.docs.map((d) => d.id).sort()).toEqual(['e-new', 'e-other', 'e-split']);
+		const logs = (await getDocs(collection(db, 'users', OWNER, 'changeLog'))).docs.map((d) =>
+			d.data()
+		);
+		expect(
+			logs
+				.filter((l) => l.reason === 'Möte')
+				.map((l) => `${l.action} ${l.path}`)
+				.sort()
+		).toEqual(['create entries/e-new', 'create entries/e-split', 'update entries/e-other']);
 	});
 
 	it('addEntries writes the standard day in one batch without a log', async () => {

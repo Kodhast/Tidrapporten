@@ -81,7 +81,8 @@ export const seedAssignment = async (
 	user: string,
 	codes: string[],
 	id = 'a1',
-	name = 'Exempeluppdraget'
+	name = 'Exempeluppdraget',
+	standardDay: Record<string, string>[] = []
 ) => {
 	await seed(request, user, `assignments/${id}`, {
 		name,
@@ -89,7 +90,7 @@ export const seedAssignment = async (
 		endDate: null,
 		terms: [{ from: '2026-01-01', scopePercent: 100, workdayMinutes: 480 }],
 		openingFlex: 0,
-		standardDay: [],
+		standardDay,
 		archived: false,
 		order: 0,
 		lastChangeId: null,

@@ -16,6 +16,7 @@ import {
 	ACTUAL_TIME_STEP,
 	dayName,
 	endWheelStart,
+	overlapFix,
 	overlapping,
 	parseSpan,
 	spanLabel
@@ -45,7 +46,17 @@ export interface IntervallArkProps {
 	entries: readonly Entry[];
 	reports: readonly Report[];
 	online: boolean;
-	onSave: (before: Entry | null, after: Entry | null, reason: string) => void;
+	/** The id the second part of a split interval gets (issue 117). */
+	splitId?: Id;
+	/** The running timer's entry among `entries`, which an overlap cannot change. */
+	runningId?: Id | null;
+	/** The change, and the changes of the other interval an overlap's button made (issue 117). */
+	onSave: (
+		before: Entry | null,
+		after: Entry | null,
+		reason: string,
+		others: [Entry | null, Entry][]
+	) => void;
 }
 
 /** The longest note the rules take (ADR 0012). */
@@ -112,6 +123,14 @@ export function IntervallArk(props: IntervallArkProps) {
 			? parsed.error.message
 			: undefined;
 	const overlap = span && overlapping(entries, span, entry?.id ?? null);
+	// The button in the overlap's notice makes room in the other interval when saved (issue 117).
+	// The interval the button was pressed for: times moved onto another need a new press.
+	const [fixing, setFixing] = useState<Id | null>(null);
+	const fix =
+		span && props.splitId
+			? overlapFix(entries, span, entry?.id ?? null, props.splitId, props.runningId ?? null)
+			: null;
+	const fixes = fix && fixing === fix.other.id ? fix.changes : [];
 
 	const after: Entry | null =
 		group && subjectId && (allDay || span)
@@ -129,12 +148,15 @@ export function IntervallArk(props: IntervallArkProps) {
 	const logged = (target: Entry | null) => entryChange(entry, target, props.reports).logged;
 	// A change in a sent week is logged with a reason, and needs the network so that the log goes
 	// with it (the batch would otherwise be queued without anyone knowing).
-	const locked = logged(after) || (entry !== null && logged(null));
+	const locked =
+		logged(after) ||
+		(entry !== null && logged(null)) ||
+		fixes.some(([before, target]) => entryChange(before, target, props.reports).logged);
 	const blocked = locked && !props.online;
 	const reasonMissing = locked && form.reason.trim() === '';
 
 	const save = (target: Entry | null) => {
-		props.onSave(entry, target, form.reason.trim());
+		props.onSave(entry, target, form.reason.trim(), target ? fixes : []);
 		onOpenChange(false);
 	};
 
@@ -183,7 +205,8 @@ export function IntervallArk(props: IntervallArkProps) {
 						value={form.start}
 						onChange={(v) => set('start', v)}
 						errorMessage={
-							fieldError('start') ?? (overlap ? `Överlappar ${spanLabel(overlap)}` : undefined)
+							fieldError('start') ??
+							(overlap && !fix ? `Överlappar ${spanLabel(overlap)}` : undefined)
 						}
 					/>
 					<TimeField
@@ -195,6 +218,29 @@ export function IntervallArk(props: IntervallArkProps) {
 						errorMessage={fieldError('end')}
 					/>
 				</div>
+			)}
+			{fix && (
+				<Notice
+					tone="ton-fel"
+					icon={<WarningIcon />}
+					title={`Överlappar ${spanLabel(fix.other.time as Span)}`}
+					detail={
+						fixes.length > 0
+							? `Det blir ${fix.changes.map(([, part]) => spanLabel(part.time as Span)).join(' och ')} när du sparar.`
+							: fix.kind === 'split'
+								? 'Dela det i två runt det här intervallet.'
+								: 'Korta det så att det slutar där det här börjar, eller börjar där det slutar.'
+					}
+					action={
+						<Button
+							compact
+							variant={fixes.length > 0 ? 'text' : 'outlined'}
+							onPress={() => setFixing(fixes.length > 0 ? null : fix.other.id)}
+						>
+							{fixes.length > 0 ? 'Ångra' : fix.kind === 'split' ? 'Dela det' : 'Korta det'}
+						</Button>
+					}
+				/>
 			)}
 			{groups.length > 1 && (
 				<section className="sektion">

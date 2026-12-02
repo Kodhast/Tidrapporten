@@ -1,9 +1,10 @@
 // The standard day (issue 24, ADR 0004 and 0012): an assignment's usual intervals, offered in the
 // day view as a suggestion for a workday that has no time yet.
 import { type FreeDays, isDayOff } from './helgdagar.ts';
+import { gapsOnDay, intervalSpans, splitByDay, type Span } from './intervall.ts';
 import { weekStatus } from './lasning.ts';
 import { isWithinAssignment } from './norm.ts';
-import { atLocalTime, clockToMinutes, isoWeekOf } from './tid.ts';
+import { addDays, atLocalTime, clockToMinutes, isoWeekOf } from './tid.ts';
 import type {
 	Assignment,
 	Entry,
@@ -15,6 +16,8 @@ import type {
 	TimeCode,
 	UtcMillis
 } from './types.ts';
+
+const MINUTE = 60_000;
 
 export interface SuggestedInterval {
 	assignmentId: Id;
@@ -37,10 +40,14 @@ export interface SuggestionInput {
 	reports: readonly Report[];
 }
 
-/** The passes that count on the date, by assignment in their order (see standardDaySuggestion). */
-const passesOnDate = (input: SuggestionInput) => {
+/**
+ * The passes that count on the date, by assignment in their order (see standardDaySuggestion). For
+ * the rest of a begun day (issue 117) the day's entries and mark do not stop them.
+ */
+const passesOnDate = (input: SuggestionInput, rest = false) => {
 	const { date } = input;
-	if (date > input.today || input.paused || input.entries.length > 0) return [];
+	if (date > input.today) return [];
+	if (!rest && (input.paused || input.entries.length > 0)) return [];
 	if (isDayOff(date, input.freeDays)) return [];
 	const week = isoWeekOf(date);
 	return input.assignments
@@ -63,8 +70,8 @@ const passesOnDate = (input: SuggestionInput) => {
  * An assignment whose week is sent or unlocked is left out, and so is a slot on an archived code.
  * An assignment's pauses are cut out of its passes (issue 104).
  */
-export const standardDaySuggestion = (input: SuggestionInput): SuggestedInterval[] =>
-	passesOnDate(input).flatMap(({ assignment, passes, pauses }) =>
+export const standardDaySuggestion = (input: SuggestionInput, rest = false): SuggestedInterval[] =>
+	passesOnDate(input, rest).flatMap(({ assignment, passes, pauses }) =>
 		passes.flatMap((pass) =>
 			cutOut(pass, pauses).map((part) => ({
 				assignmentId: assignment.id,
@@ -73,6 +80,57 @@ export const standardDaySuggestion = (input: SuggestionInput): SuggestedInterval
 				end: atLocalTime(input.date, part.end)
 			}))
 		)
+	);
+
+/** The shortest part of the standard day that the rest suggests (issue 117). */
+export const SHORTEST_REST: Minutes = 15;
+
+/**
+ * What is left of the standard day on a begun day (issue 117): its passes, with their pauses cut
+ * out as for an empty day, without the time the day's intervals already cover and, on a day marked
+ * as paused, its gaps, which are pauses. Parts shorter than 15 minutes are left out. Empty for an
+ * empty day (standardDaySuggestion offers the whole day), a day with whole-day absence, a day
+ * whose time is already the standard day's or more, a day the running timer has reached (it may
+ * be yesterday's, forgotten overnight), and the cases
+ * standardDaySuggestion leaves out (free day, later than today, sent week, archived code).
+ */
+export const standardDayRest = (
+	input: SuggestionInput & {
+		/** The running timer's start; null when none runs. Its time is not on the day yet. */
+		timerStart: UtcMillis | null;
+	}
+): SuggestedInterval[] => {
+	const { date, entries } = input;
+	if (entries.length === 0 || entries.some((e) => e.time.kind === 'allDay')) return [];
+	if (input.timerStart !== null && input.timerStart < atLocalTime(addDays(date, 1), 0)) return [];
+	const whole = standardDaySuggestion(input, true);
+	const length = (spans: readonly Span[]) =>
+		spans.reduce((sum, s) => sum + (s.end - s.start) / MINUTE, 0);
+	const worked = intervalSpans(entries).flatMap((s) =>
+		splitByDay(s).filter((p) => p.date === date)
+	);
+	if (length(worked) >= length(whole)) return [];
+	const taken = [...worked, ...(input.paused ? gapsOnDay(entries, date) : [])];
+	return whole.flatMap((part) =>
+		subtract(part, taken)
+			.filter((s) => s.end - s.start >= SHORTEST_REST * MINUTE)
+			.map((s) => ({ ...part, start: s.start, end: s.end }))
+	);
+};
+
+/** The parts of the span the others do not cover. */
+const subtract = (span: Span, others: readonly Span[]): Span[] =>
+	others.reduce<Span[]>(
+		(parts, other) =>
+			parts.flatMap((part) =>
+				other.end <= part.start || part.end <= other.start
+					? [part]
+					: [
+							{ start: part.start, end: other.start },
+							{ start: other.end, end: part.end }
+						].filter((p) => p.end > p.start)
+			),
+		[span]
 	);
 
 /**

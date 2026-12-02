@@ -3,6 +3,13 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 1.21.0
+
+- En påbörjad dag föreslår resten av standarddagen: det som saknas visas under dagens intervall, och
+  Lägg in resten sparar det. Luckor som blir kvar räknas som paus.
+- När ett intervall överlappar ett annat erbjuder varningen Dela det eller Korta det, som rättar det
+  andra intervallet när du sparar. I en skickad vecka loggas också den ändringen.
+
 ## 1.20.0
 
 - Efter ett stopp visas beskedet Timern stoppad med Ändra sluttid, som öppnar intervallet direkt.

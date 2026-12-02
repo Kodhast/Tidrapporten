@@ -401,7 +401,8 @@ export function useStart(
 		assignments,
 		codes,
 		absenceTypes: absenceTypes ?? [],
-		entries: todays
+		entries: todays,
+		runningId: runningEntry?.id ?? null
 	});
 	const fill = (gap: Span) =>
 		intervalSheet.open(

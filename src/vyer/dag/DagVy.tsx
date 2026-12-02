@@ -47,7 +47,13 @@ export interface DagVyProps {
 	 * The standard day offered for an empty workday (issue 24), as rows and their sum. A row without
 	 * a name is a pause between the intervals (issue 104).
 	 */
-	suggestion?: { rows: { span: Span; name: string | null }[]; sum: number } | null;
+	suggestion?: {
+		rows: { span: Span; name: string | null }[];
+		/** The day's time once it is added. */
+		sum: number;
+		/** What is left of the standard day on a begun day (issue 117). */
+		rest?: boolean;
+	} | null;
 	onAcceptSuggestion?: () => void;
 }
 
@@ -108,6 +114,9 @@ export function DagVy(props: DagVyProps) {
 							onOpenPause={props.onOpenPause}
 							onDelete={props.onDelete}
 						/>
+						{props.suggestion?.rest && (
+							<Forslag suggestion={props.suggestion} onAccept={props.onAcceptSuggestion} />
+						)}
 						{sum.total > 0 && (
 							<div className="kh-card summa">
 								<span className="kh-text-caption dampad">SUMMA</span>
@@ -143,9 +152,13 @@ function Forslag({
 }) {
 	return (
 		<div className="kh-card forslag">
-			<span className="kh-text-caption dampad">FÖRSLAG · STANDARDDAG</span>
+			<span className="kh-text-caption dampad">
+				{suggestion.rest ? 'FÖRSLAG · RESTEN AV STANDARDDAGEN' : 'FÖRSLAG · STANDARDDAG'}
+			</span>
 			<span className="kh-text-body">
-				Ingen tid den här dagen. Lägg in din standarddag och rätta det som skilde sig.
+				{suggestion.rest
+					? 'Det som saknas av din standarddag. Det du redan lagt in står kvar.'
+					: 'Ingen tid den här dagen. Lägg in din standarddag och rätta det som skilde sig.'}
 			</span>
 			<div className="radlista">
 				{suggestion.rows.map(({ span, name }) => (
@@ -164,9 +177,11 @@ function Forslag({
 				))}
 			</div>
 			<div className="forslag-fot">
-				<span className="kh-text-item-subtitle">{`Summa ${minutesLabel(suggestion.sum)}`}</span>
+				<span className="kh-text-item-subtitle">
+					{`${suggestion.rest ? 'Dagen blir' : 'Summa'} ${minutesLabel(suggestion.sum)}`}
+				</span>
 				<Button compact isDisabled={!onAccept} onPress={onAccept}>
-					Lägg in
+					{suggestion.rest ? 'Lägg in resten' : 'Lägg in'}
 				</Button>
 			</div>
 		</div>

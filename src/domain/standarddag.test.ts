@@ -5,6 +5,7 @@ import {
 	slotProblems,
 	sortedSlots,
 	standardDayPauses,
+	standardDayRest,
 	standardDaySuggestion,
 	type SuggestionInput
 } from './standarddag.ts';
@@ -238,5 +239,79 @@ describe('sortedSlots', () => {
 		const p = { start: '08:00', end: '08:30', codeId: '', kind: 'pause' as const };
 		const w = { start: '08:00', end: '12:00', codeId: 'c1' };
 		expect(sortedSlots([p, w])).toEqual([w, p]);
+	});
+});
+
+describe('standardDayRest (issue 117)', () => {
+	const withLunch = assignment({
+		standardDay: [
+			{ start: '08:00', end: '17:00', codeId: 'c1' },
+			{ kind: 'pause', start: '12:00', end: '12:30', codeId: '' }
+		]
+	});
+	const rest = (overrides: Partial<SuggestionInput> = {}, timerStart: number | null = null) =>
+		standardDayRest({ ...input({ assignments: [withLunch], ...overrides }), timerStart }).map(
+			(s) => [s.start, s.end]
+		);
+	const span = (start: string, end: string) => [at(MONDAY, start), at(MONDAY, end)];
+
+	it('cuts the day’s time and the standard pause out of the passes', () => {
+		expect(rest({ entries: [work(MONDAY, '09:00', '10:30')] })).toEqual([
+			span('08:00', '09:00'),
+			span('10:30', '12:00'),
+			span('12:30', '17:00')
+		]);
+	});
+
+	it('over the pause: what is on both sides of it is left', () => {
+		expect(rest({ entries: [work(MONDAY, '11:00', '13:00')] })).toEqual([
+			span('08:00', '11:00'),
+			span('13:00', '17:00')
+		]);
+	});
+
+	it('leaves out a part under 15 minutes, and a pass that is covered whole', () => {
+		expect(rest({ entries: [work(MONDAY, '08:10', '12:00')] })).toEqual([span('12:30', '17:00')]);
+		expect(
+			rest({ entries: [work(MONDAY, '08:00', '12:00'), work(MONDAY, '12:30', '16:50')] })
+		).toEqual([]);
+	});
+
+	it('nothing when the day already has the standard day’s time, at other hours', () => {
+		expect(rest({ entries: [work(MONDAY, '10:00', '18:30')] })).toEqual([]);
+	});
+
+	it('on a day marked as paused, its gaps are pauses and are not filled', () => {
+		const entries = [work(MONDAY, '09:00', '10:00'), work(MONDAY, '11:00', '12:00')];
+		expect(rest({ entries, paused: true })).toEqual([
+			span('08:00', '09:00'),
+			span('12:30', '17:00')
+		]);
+		expect(rest({ entries })).toEqual([
+			span('08:00', '09:00'),
+			span('10:00', '11:00'),
+			span('12:30', '17:00')
+		]);
+	});
+
+	it('nothing for an empty day, whole-day absence, a sent week, or today while the timer runs', () => {
+		expect(rest()).toEqual([]);
+		expect(
+			rest({ entries: [work(MONDAY, '09:00', '10:00'), absentAllDay(MONDAY, 'semester')] })
+		).toEqual([]);
+		expect(
+			rest({
+				entries: [work(MONDAY, '09:00', '10:00')],
+				reports: [report('2026-W48', 'sent', [0, 0, 0, 0, 0, 0, 0])]
+			})
+		).toEqual([]);
+		const today = { date: MONDAY, today: MONDAY, entries: [work(MONDAY, '09:00', '10:00')] };
+		expect(rest(today, at(MONDAY, '10:15'))).toEqual([]);
+		expect(rest(today)).toHaveLength(3);
+		// A timer from the evening before still runs over the day: its time is not stored yet.
+		const tuesday = { ...today, today: '2026-11-24' };
+		expect(rest(tuesday, at('2026-11-22', '18:00'))).toEqual([]);
+		// One started the next day has nothing to do with it.
+		expect(rest(tuesday, at('2026-11-24', '08:00'))).toHaveLength(3);
 	});
 });
