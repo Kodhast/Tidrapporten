@@ -153,10 +153,12 @@ export function reminderNotice(
 				dateOf(start) === today
 					? clockOf(start)
 					: `${dayName(dateOf(start)).toLowerCase()} ${clockOf(start)}`;
+			// An open pause (issue 115) waits for the owner, so it is reminded of too.
+			const open = data.timer.pausedSince != null;
 			return {
 				kind: check.kind,
-				title: 'Timern går fortfarande',
-				body: `Startad ${when}.`,
+				title: open ? 'Pausen pågår fortfarande' : 'Timern går fortfarande',
+				body: open ? `Sedan ${when}. Arbetad tid är sparad.` : `Startad ${when}.`,
 				url: '/?gor=stoppa',
 				action: 'Stoppa'
 			};

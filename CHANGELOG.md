@@ -3,6 +3,16 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 1.19.0
+
+- Lunch och Ärende startar med ett tryck: pausen börjar nu och räknar upp tills du trycker Tillbaka nu. Ett slut går
+  att ange i Ändra pausen men behövs inte. Lunch utanför 10:30–14:00 öppnar arket med början och slut, för en lunch
+  som redan varit.
+- Pauser går att ändra och radera: Ändra pausen flyttar början och slutet, och Radera pausen låter timern gå vidare som
+  om pausen aldrig startats. En pausrad i efterhand öppnar ett ark med Började och Slutade, där intervallen före och
+  efter följer med.
+- Ett tryck på ett intervall på Idag öppnar arket direkt, i stället för dagvyn.
+
 ## 1.18.1
 
 - Korten ser ut som i de andra apparna: 16 mellan kort som står under varandra, kortets egen luft kring raderna,

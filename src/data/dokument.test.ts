@@ -19,7 +19,7 @@ import {
 	settingsCodec,
 	timerCodec
 } from './dokument.ts';
-import { logEntry, roundTrips, sent, stored } from './fixturer.ts';
+import { logEntry, pausedTimer, roundTrips, sent, stored, timer } from './fixturer.ts';
 import { createMeta, updateMeta, without } from './kodning.ts';
 
 describe('round trip domain → document → domain', () => {
@@ -118,6 +118,14 @@ describe('tolerant reading', () => {
 			standardDay: [{ start: '08:00', end: '17:00', codeId: 'c1', kind: 'x' }]
 		};
 		expect(assignmentCodec.fromData('a1', odd).standardDay).toEqual([standardDay[0]]);
+	});
+
+	it('reads a timer from before the open pause as running, and writes no pause for it (issue 115)', () => {
+		const old = without(timerCodec.toData(timer), 'pausedSince', 'pauseKind');
+		expect(timerCodec.fromData('timer', old)).toEqual(timer);
+		expect(timerCodec.toData(timer)).toMatchObject({ pausedSince: null, pauseKind: null });
+		const odd = { ...timerCodec.toData(pausedTimer), pauseKind: 'fika' };
+		expect(timerCodec.fromData('timer', odd)).toEqual({ ...pausedTimer, pauseKind: null });
 	});
 
 	it('reads documents from 1.0 without employer, customer or party as null (ADR 0019)', () => {

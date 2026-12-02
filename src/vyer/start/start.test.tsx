@@ -95,7 +95,14 @@ describe('StartVy', () => {
 		const onResume = vi.fn();
 		const onChange = vi.fn();
 		const inPause: Timer = { ...running, start: at('2026-11-25', '12:22') };
-		const pause = { until: inPause.start, shown: '3 h 37', arc: null, onResume, onChange };
+		const pause = {
+			label: 'Paus till 12:22',
+			shown: '3 h 37',
+			counting: false,
+			arc: null,
+			onResume,
+			onChange
+		};
 		const { rerender } = render(
 			<StartVy
 				{...props({

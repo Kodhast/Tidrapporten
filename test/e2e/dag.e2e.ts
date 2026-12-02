@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { atLocalTime } from '../../src/domain/tid.ts';
-import { pickTime, seed, seedAssignment, signIn, stored, uid } from './hjalp.ts';
+import { pickTime, seed, seedAssignment, signIn, stored, swipeLeft, uid } from './hjalp.ts';
 
 // The day view against the emulators (issue 29): an interval is corrected, a gap becomes a pause,
 // an overlap warns, and a correction in a sent week needs a reason and is logged. A fixed day in
@@ -64,6 +64,68 @@ test('an interval is corrected and a gap marked as a pause', async ({ page, requ
 	await expect
 		.poll(async () => (await stored(request, user, 'pauses')).map((p) => p.id))
 		.toEqual([DAY]);
+});
+
+test('a pause is moved and deleted from its own sheet (issue 115)', async ({ page, request }) => {
+	const user = uid('paus-efterhand');
+	await seedAssignment(request, user, ['Utveckling']);
+	await seedEntry(request, user, 'e1', '08:00', '12:00');
+	await seedEntry(request, user, 'e2', '12:40', '17:00');
+	await seed(request, user, `pauses/${DAY}`, {
+		schemaVersion: 1,
+		createdAt: new Date(),
+		updatedAt: new Date()
+	});
+	await signIn(page, user);
+	await openDay(page);
+
+	await page.getByRole('button', { name: /Paus 12:00–12:40/ }).click();
+	const sheet = page.getByRole('dialog', { name: 'Paus' });
+	await pickTime(page, sheet, 'Slutade', '12:30');
+	await sheet.getByRole('button', { name: 'Spara' }).click();
+	await expect(sheet).toBeHidden();
+	await expect(page.getByRole('button', { name: /Paus 12:00–12:30/ })).toBeVisible();
+	await expect(page.getByRole('button', { name: /12:30–17:00/ })).toBeVisible();
+
+	await page.getByRole('button', { name: /Paus 12:00–12:30/ }).click();
+	await page
+		.getByRole('dialog', { name: 'Paus' })
+		.getByRole('button', { name: 'Radera pausen' })
+		.click();
+	await expect(page.getByText(/^Paus/)).toBeHidden();
+	await expect(page.getByRole('button', { name: /08:00–12:30/ })).toBeVisible();
+	await expect.poll(() => endOnServer(request, user, 'e1')).toBe(atLocalTime(DAY, '12:30'));
+});
+
+test('a swipe to the left on the phone, or Radera in the sheet, deletes an interval (issue 115)', async ({
+	page,
+	request
+}) => {
+	// The swipe takes a finger, never the mouse; on the computer Radera is in the sheet.
+	const touch = test.info().project.use.hasTouch === true;
+	const user = uid('svep');
+	await seedAssignment(request, user, ['Utveckling']);
+	await seedEntry(request, user, 'e1', '08:00', '12:00');
+	await seedEntry(request, user, 'e2', '13:00', '17:00');
+	await signIn(page, user);
+	await openDay(page);
+
+	const row = page.getByRole('button', { name: /13:00–17:00/ });
+	if (touch) {
+		await swipeLeft(page, row);
+		const dialog = page.getByRole('alertdialog', { name: 'Radera intervallet?' });
+		await dialog.getByRole('button', { name: 'Radera' }).click();
+	} else {
+		await row.click();
+		await page
+			.getByRole('dialog', { name: 'Ändra intervall' })
+			.getByRole('button', { name: 'Radera' })
+			.click();
+	}
+	await expect(page.getByRole('button', { name: /13:00–17:00/ })).toBeHidden();
+	await expect
+		.poll(async () => (await stored(request, user, 'entries')).map((e) => e.id))
+		.toEqual(['e1']);
 });
 
 test('two overlapping intervals warn but are saved', async ({ page, request }) => {

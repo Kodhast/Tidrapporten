@@ -6,8 +6,16 @@ import {
 	durationLabel,
 	elapsedLabel,
 	entryBefore,
+	pauseSplit,
+	isLunchTime,
+	isOpenPause,
 	isPaused,
+	openPauseFrom,
 	parseEnd,
+	parsePauseStart,
+	pauseName,
+	pausesAtOnce,
+	stopsWithoutEntry,
 	parsePause,
 	pauseMinutes,
 	parseStart,
@@ -163,6 +171,12 @@ describe('stopBlockedOffline', () => {
 		expect(stopBlockedOffline(timer(sunday), at('2026-11-29', '23:30'), reports, false)).toBe(
 			false
 		);
+	});
+
+	it('never blocks a stop in an open pause, which writes no entry (issue 115)', () => {
+		const reports = [report('2026-W48', 'sent', [480, 480, 480, 480, 480, 0, 0])];
+		const open = { ...timer(start), pausedSince: start };
+		expect(stopBlockedOffline(open, end, reports, false)).toBe(false);
 	});
 
 	it('ignores another assignment’s sent week', () => {
@@ -379,9 +393,101 @@ describe('a pause on the timer (issue 95)', () => {
 		expect(entryBefore(inPause, [])).toBeNull();
 	});
 
+	it('gives a deleted pause back only the interval it split, with the timer’s code', () => {
+		const split = work('2026-11-25', '08:15', '11:52');
+		const begins = at('2026-11-25', '11:52');
+		const open: Timer = { ...timer(begins), pausedSince: begins, pauseKind: 'lunch' };
+		expect(pauseSplit(open, [split])).toBe(split);
+		expect(pauseSplit(timer(at('2026-11-25', '12:22')), [split])).toBe(split);
+		// The code changed in the pause: a deletion would move 08:15–11:52 to c2.
+		expect(pauseSplit({ ...open, subject: { kind: 'code', codeId: 'c2' } }, [split])).toBeNull();
+		// The interval was edited to end earlier than the pause began: another one is not taken.
+		const earlier = work('2026-11-25', '08:15', '11:40');
+		expect(pauseSplit(open, [earlier])).toBeNull();
+		expect(pauseSplit(open, [])).toBeNull();
+	});
+
 	it('never blocks the stop of a timer in a pause, which writes no interval', () => {
 		const reports = [report('2026-W48', 'sent', [0, 0, 0, 0, 0, 0, 0])];
 		const inPause = timer(at('2026-11-25', '12:22'));
 		expect(stopBlockedOffline(inPause, at('2026-11-25', '12:00'), reports, false)).toBe(false);
+	});
+});
+
+describe('an open pause (issue 115)', () => {
+	const lunch = at('2026-12-02', '11:52');
+	const open: Timer = { ...timer(lunch), pausedSince: lunch, pauseKind: 'lunch' };
+
+	it('starts with one press for lunch 10:30–14:00, both ends included, and for an errand always', () => {
+		expect(isLunchTime(at('2026-12-02', '10:29'))).toBe(false);
+		expect(isLunchTime(at('2026-12-02', '10:30'))).toBe(true);
+		expect(isLunchTime(at('2026-12-02', '14:00'))).toBe(true);
+		expect(isLunchTime(at('2026-12-02', '14:01'))).toBe(false);
+		// Local time in summer too: 12:00 in July is 10:00 UTC.
+		expect(isLunchTime(at('2026-07-15', '12:00'))).toBe(true);
+		expect(pausesAtOnce('lunch', at('2026-12-02', '15:30'))).toBe(false);
+		expect(pausesAtOnce('errand', at('2026-12-02', '15:30'))).toBe(true);
+		expect(pausesAtOnce('errand', at('2026-12-02', '07:10'))).toBe(true);
+	});
+
+	it('is a pause that counts nothing, also long after it began', () => {
+		expect(isOpenPause(open)).toBe(true);
+		expect(isOpenPause(timer(lunch))).toBe(false);
+		expect(isOpenPause({ ...timer(lunch), pausedSince: null })).toBe(false);
+		const later = lunch + 40 * MINUTE;
+		expect(isPaused(open, later)).toBe(true);
+		expect(runningEntry(open, later)).toBeNull();
+		expect(stopsWithoutEntry(open, later)).toBe(true);
+		expect(stopsWithoutEntry(timer(lunch), later)).toBe(false);
+		// A pause with an end: the start is still ahead.
+		expect(stopsWithoutEntry(timer(later), lunch)).toBe(true);
+	});
+
+	it('begins at the press, but not within the timer’s first minute', () => {
+		const start = at('2026-12-02', '08:00');
+		expect(openPauseFrom(timer(start), at('2026-12-02', '11:52'))).toBe(at('2026-12-02', '11:52'));
+		expect(openPauseFrom(timer(start), start + 20_000)).toBe(start + MINUTE);
+	});
+
+	it('is named by its kind', () => {
+		expect(pauseName(open)).toBe('Lunch');
+		expect(pauseName({ ...open, pauseKind: 'errand' })).toBe('Ärende');
+		expect(pauseName({ ...open, pauseKind: null })).toBe('Paus');
+	});
+
+	describe('parsePauseStart', () => {
+		const before = work('2026-12-02', '08:15', '11:52');
+		const now = at('2026-12-02', '12:10');
+
+		it('moves the beginning to a time between the interval’s start and now', () => {
+			expect(parsePauseStart('11:40', open, before, now)).toEqual({
+				start: at('2026-12-02', '11:40')
+			});
+			expect(parsePauseStart('12:10', open, before, now)).toEqual({ start: now });
+		});
+
+		it('keeps a minute of the interval before', () => {
+			expect(parsePauseStart('08:15', open, before, now)).toEqual({
+				error: 'Pausen kan börja tidigast 08:16'
+			});
+			expect(parsePauseStart('08:16', open, before, now)).toEqual({
+				start: at('2026-12-02', '08:16')
+			});
+		});
+
+		it('refuses later than now, and what is no time', () => {
+			expect(parsePauseStart('12:11', open, before, now)).toEqual({
+				error: 'Pausen kan inte börja senare än nu'
+			});
+			expect(parsePauseStart('lunch', open, before, now)).toEqual({
+				error: 'Skriv en tid som 16:05'
+			});
+		});
+
+		it('without an interval before, any time up to now', () => {
+			expect(parsePauseStart('07:00', open, null, now)).toEqual({
+				start: at('2026-12-02', '07:00')
+			});
+		});
 	});
 });

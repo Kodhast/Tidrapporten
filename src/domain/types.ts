@@ -121,10 +121,20 @@ export interface Entry {
 	note: string; // at most 500 characters
 }
 
+/** A pause on the timer (issue 95): what the owner pressed. */
+export type PauseKind = 'lunch' | 'errand';
+
 export interface Timer {
 	assignmentId: Id;
 	subject: EntrySubject;
 	start: UtcMillis;
+	/**
+	 * An open pause (issue 115): set to `start`, where the pause began, while the timer is in a
+	 * pause without an end. Missing or null when the timer runs or its pause has an end.
+	 */
+	pausedSince?: UtcMillis | null;
+	/** What the open pause is; null for a pause without a kind. */
+	pauseKind?: PauseKind | null;
 }
 
 export interface PauseMark {

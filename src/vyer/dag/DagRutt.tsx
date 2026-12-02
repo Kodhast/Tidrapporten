@@ -34,6 +34,8 @@ import { useCodes } from '../lyssnare.ts';
 import { replaceRoute } from '../rutter.ts';
 import { DagVy } from './DagVy';
 import { useIntervallArk } from './useIntervallArk';
+import { usePausEfterhand } from './usePausEfterhand';
+import { useRadera } from './useRadera';
 
 export interface DagRuttProps {
 	db: Firestore;
@@ -116,6 +118,10 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 		write
 	});
 
+	const pauseSheet = usePausEfterhand({ db, uid, reports: knownReports ?? [], online, write });
+	const radera = useRadera({ db, uid, reports: knownReports ?? [], online, describe, write });
+	const rows = dayRows(shown, date);
+
 	// The standard day as intervals, with their ids set when they are added.
 	const suggestionInput =
 		loading || freeDays === null || pause?.date !== date
@@ -170,7 +176,7 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 	return (
 		<DagVy
 			date={date}
-			rows={dayRows(shown, date)}
+			rows={rows}
 			describe={describe}
 			accent={(entry) => `accent-kod-${codeColour(entry, codes)}`}
 			assignmentName={assignmentName}
@@ -186,9 +192,11 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 			onOpen={(entry) => sheet.open(date, entry)}
 			onFill={(gap) => sheet.open(date, null, gap, choiceBefore(gap.start))}
 			onPause={(on) => write(() => setPause(db, uid, date, on))}
+			onOpenPause={(gap) => pauseSheet.open(rows, gap)}
+			onDelete={radera.ask}
 			onAdd={() => sheet.open(date, null, null, choiceBefore(null))}
 			addDisabled={loading || groups.length === 0}
-			sheet={sheet.sheet}
+			sheet={radera.dialog ?? sheet.sheet ?? pauseSheet.sheet}
 			suggestion={suggestion}
 			onAcceptSuggestion={acceptSuggestion}
 		/>

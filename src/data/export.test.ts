@@ -56,6 +56,7 @@ const collectionOf: Record<string, string> = {
 	'interval entry': 'entries',
 	'whole-day entry': 'entries',
 	timer: 'state',
+	'paused timer': 'state',
 	pause: 'pauses',
 	'draft report': 'reports',
 	'sent report': 'reports',
@@ -65,7 +66,7 @@ const collectionOf: Record<string, string> = {
 
 /** The draft and the sent report share an id; the draft is stored under another path. */
 const pathOf = (name: string, id: string) =>
-	`${collectionOf[name]}/${name === 'draft report' ? 'utkast' : id}`;
+	`${collectionOf[name]}/${name === 'draft report' ? 'utkast' : name === 'paused timer' ? 'pausad' : id}`;
 
 /** Writes the file as text and reads it back, as a download and a later restore would. */
 const throughText = (file: ExportFile): ExportFile => JSON.parse(JSON.stringify(file, null, 2));

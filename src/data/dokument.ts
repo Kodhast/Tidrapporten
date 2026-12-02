@@ -204,17 +204,29 @@ export const entryCodec: Codec<Entry> = {
 	})
 };
 
+// An open pause (issue 115) is written as two fields that are null while the timer runs. A timer
+// stored before them, or written by an older app, has neither and reads as running.
 export const timerCodec: Codec<Timer> = {
 	toData: (t) => ({
 		assignmentId: t.assignmentId,
 		subject: subjectToData(t.subject),
-		start: timestamp(t.start)
+		start: timestamp(t.start),
+		pausedSince: t.pausedSince == null ? null : timestamp(t.pausedSince),
+		pauseKind: t.pausedSince == null ? null : (t.pauseKind ?? null)
 	}),
-	fromData: (_id, d) => ({
-		assignmentId: str(d.assignmentId),
-		subject: subjectFromData(d.subject),
-		start: millis(d.start)
-	})
+	fromData: (_id, d) => {
+		const timer: Timer = {
+			assignmentId: str(d.assignmentId),
+			subject: subjectFromData(d.subject),
+			start: millis(d.start)
+		};
+		if (d.pausedSince == null) return timer;
+		return {
+			...timer,
+			pausedSince: millis(d.pausedSince),
+			pauseKind: d.pauseKind === 'lunch' || d.pauseKind === 'errand' ? d.pauseKind : null
+		};
+	}
 };
 
 export const pauseCodec: Codec<PauseMark> = {

@@ -9,6 +9,7 @@ import type { Entry, IsoDate } from '../../domain/types.ts';
 import { OfflineIcon, PauseIcon, WarningIcon } from '../ikoner';
 import { href } from '../rutter.ts';
 import { DagRader } from './DagRader';
+import type { DeleteTarget } from './useRadera';
 
 export interface DagVyProps {
 	date: IsoDate;
@@ -33,6 +34,10 @@ export interface DagVyProps {
 	onOpen: (entry: Entry) => void;
 	onFill: (gap: Span) => void;
 	onPause: (paused: boolean) => void;
+	/** A press on a pause opens its sheet (issue 115). */
+	onOpenPause?: (gap: Span) => void;
+	/** A swipe on an interval or a pause: the question before it is deleted (issue 115). */
+	onDelete?: (target: DeleteTarget) => void;
 	onAdd: () => void;
 	/** Nothing to add with yet: the day is loading, or there is no assignment with codes. */
 	addDisabled?: boolean;
@@ -100,6 +105,8 @@ export function DagVy(props: DagVyProps) {
 							open={(entry) => ({ onPress: () => props.onOpen(entry) })}
 							onFill={props.onFill}
 							onPause={props.onPause}
+							onOpenPause={props.onOpenPause}
+							onDelete={props.onDelete}
 						/>
 						{sum.total > 0 && (
 							<div className="kh-card summa">

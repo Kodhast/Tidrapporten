@@ -80,7 +80,11 @@ const writes = vi.hoisted(() => ({
 	switchTimer: vi.fn(),
 	pauseTimer: vi.fn(),
 	moveTimerStart: vi.fn(),
-	saveEntry: vi.fn()
+	saveEntry: vi.fn(),
+	startOpenPause: vi.fn(),
+	savePause: vi.fn(),
+	deleteTimerPause: vi.fn(),
+	movePause: vi.fn()
 }));
 
 vi.mock('../../data/skrivning.ts', () => writes);
@@ -242,8 +246,8 @@ describe('useStart', () => {
 			render(<Harness />);
 			feed({ timer: running(at('2026-11-25', '08:05')) });
 			act(() => listeners.pause(true));
-			await u.click(screen.getByRole('button', { name: 'Ärende' }));
-			await u.click(screen.getByRole('button', { name: 'Ärende 09:47–10:17' }));
+			await u.click(screen.getByRole('button', { name: 'Lunch' }));
+			await u.click(screen.getByRole('button', { name: 'Lunch 09:47–10:17' }));
 			expect(writes.pauseTimer.mock.calls[0]![5]).toBe(true);
 		});
 
@@ -259,12 +263,15 @@ describe('useStart', () => {
 			expect(writes.moveTimerStart).toHaveBeenCalledWith({}, 'testperson-1', timer, NOW);
 			await u.click(screen.getByRole('button', { name: 'Ändra pausen' }));
 			await u.click(screen.getByRole('radio', { name: '1 h' }));
-			await u.click(screen.getByRole('button', { name: 'Paus 09:45–10:45' }));
-			expect(writes.moveTimerStart).toHaveBeenLastCalledWith(
+			await u.click(screen.getByRole('button', { name: 'Spara' }));
+			expect(writes.savePause).toHaveBeenLastCalledWith(
 				{},
 				'testperson-1',
 				timer,
-				at('2026-11-25', '10:45')
+				{ ...work('2026-11-25', '08:05', '09:45'), id: 'timer-1' },
+				at('2026-11-25', '09:45'),
+				at('2026-11-25', '10:45'),
+				[]
 			);
 			await u.click(screen.getByRole('button', { name: 'Stoppa timern' }));
 			expect(writes.stopPausedTimer).toHaveBeenCalledWith({}, 'testperson-1');
@@ -283,6 +290,157 @@ describe('useStart', () => {
 			feed({ timer });
 			expect(writes.stopPausedTimer).toHaveBeenCalledTimes(2);
 			expect(writes.stopTimer).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('an open pause (issue 115)', () => {
+		const lunchTime = at('2026-11-25', '11:52');
+
+		it('starts a lunch with one press inside lunchtime, and an errand always', async () => {
+			vi.setSystemTime(lunchTime);
+			const u = user();
+			render(<Harness />);
+			const timer = running(at('2026-11-25', '08:05'));
+			feed({ timer });
+			await u.click(screen.getByRole('button', { name: 'Lunch' }));
+			expect(screen.queryByRole('dialog')).toBeNull();
+			expect(writes.startOpenPause).toHaveBeenCalledWith(
+				{},
+				'testperson-1',
+				timer,
+				'lunch',
+				lunchTime,
+				[],
+				false
+			);
+			vi.setSystemTime(at('2026-11-25', '15:10'));
+			await u.click(screen.getByRole('button', { name: 'Ärende' }));
+			expect(writes.startOpenPause.mock.calls[1]![3]).toBe('errand');
+		});
+
+		it('blocks the press into a sent week offline', async () => {
+			vi.setSystemTime(lunchTime);
+			render(<Harness online={false} />);
+			feed({ timer: running(at('2026-11-25', '08:05')) });
+			act(() => listeners.reports([report('2026-W48', 'sent', [0, 0, 0, 0, 0, 0, 0])]));
+			await user().click(screen.getByRole('button', { name: 'Ärende' }));
+			expect(writes.startOpenPause).not.toHaveBeenCalled();
+			expect(screen.getByText('Veckan är skickad')).toBeTruthy();
+		});
+
+		it('counts the pause, comes back now, changes, deletes and stops it', async () => {
+			vi.setSystemTime(at('2026-11-25', '12:10'));
+			const u = user();
+			render(<Harness />);
+			const open: Timer = {
+				...running(lunchTime),
+				pausedSince: lunchTime,
+				pauseKind: 'lunch'
+			};
+			const before = { ...work('2026-11-25', '08:15', '11:52'), id: 'timer-1' };
+			feed({ timer: open, entries: [before] });
+			expect(screen.getByText('Lunch sedan 11:52')).toBeTruthy();
+			expect(screen.getByText('18 min')).toBeTruthy();
+			expect(screen.getByText('11:52–')).toBeTruthy();
+			expect(screen.queryByRole('button', { name: 'Lunch' })).toBeNull();
+			await u.click(screen.getByRole('button', { name: 'Tillbaka nu' }));
+			expect(writes.moveTimerStart).toHaveBeenCalledWith(
+				{},
+				'testperson-1',
+				open,
+				at('2026-11-25', '12:10')
+			);
+			// The pause's row opens the same sheet as Ändra pausen.
+			await u.click(screen.getByRole('button', { name: /^11:52–/ }));
+			// Radera pausen asks first, as a swipe does.
+			await u.click(screen.getByRole('button', { name: 'Radera pausen' }));
+			const question = screen.getByRole('alertdialog', { name: 'Radera pausen?' });
+			await u.click(within(question).getByRole('button', { name: 'Radera' }));
+			expect(writes.deleteTimerPause).toHaveBeenCalledWith(
+				{},
+				'testperson-1',
+				open,
+				before,
+				[],
+				''
+			);
+			await u.click(screen.getByRole('button', { name: 'Stoppa timern' }));
+			expect(writes.stopPausedTimer).toHaveBeenCalledWith({}, 'testperson-1');
+			expect(writes.stopTimer).not.toHaveBeenCalled();
+		});
+
+		it('changes the code in a pause without writing the pause as work', async () => {
+			vi.setSystemTime(at('2026-11-25', '12:10'));
+			const u = user();
+			render(<Harness />);
+			const open: Timer = { ...running(lunchTime), pausedSince: lunchTime, pauseKind: 'lunch' };
+			feed({ timer: open });
+			await u.click(screen.getByRole('button', { name: /^Byt tidkod/ }));
+			await u.click(screen.getByRole('button', { name: /^Möten/ }));
+			expect(writes.switchTimer.mock.calls[0]![2]).toBe(open);
+		});
+
+		it('asks a pause over ten hours when it ended, and comes back then', async () => {
+			const u = user();
+			render(<Harness />);
+			const since = at('2026-11-24', '22:05');
+			const open: Timer = { ...running(since), pausedSince: since, pauseKind: 'errand' };
+			feed({ timer: open });
+			const dialog = screen.getByRole('alertdialog', { name: 'Pausen har pågått i 11 h 42 min' });
+			expect(dialog.textContent).toContain('Ärende började 22:05. När slutade pausen?');
+			await u.click(screen.getByRole('button', { name: 'Tillbaka 22:35' }));
+			expect(writes.moveTimerStart).toHaveBeenCalledWith(
+				{},
+				'testperson-1',
+				open,
+				at('2026-11-24', '22:35')
+			);
+			// The stop writes nothing, so it does not ask first.
+			await u.click(screen.getByRole('button', { name: 'Stoppa timern' }));
+			expect(writes.stopPausedTimer).toHaveBeenCalled();
+		});
+
+		it('only empties the timer for a pause that ended more than a day ago', async () => {
+			const u = user();
+			render(<Harness />);
+			const since = at('2026-11-23', '12:00');
+			feed({ timer: { ...running(since), pausedSince: since, pauseKind: 'lunch' } });
+			await u.click(screen.getByRole('button', { name: 'Tillbaka 12:30' }));
+			expect(writes.moveTimerStart).not.toHaveBeenCalled();
+			expect(writes.stopPausedTimer).toHaveBeenCalledWith({}, 'testperson-1');
+		});
+	});
+
+	describe('today’s rows (issue 115)', () => {
+		it('opens an interval’s sheet with one press', async () => {
+			const u = user();
+			render(<Harness />);
+			feed({ entries: [work('2026-11-25', '07:00', '08:00')] });
+			await u.click(screen.getByRole('button', { name: /^07:00–08:00/ }));
+			expect(screen.getByRole('dialog', { name: 'Ändra intervall' })).toBeTruthy();
+		});
+
+		it('opens a pause on a paused day, and moves it', async () => {
+			const u = user();
+			render(<Harness />);
+			const first = { ...work('2026-11-25', '06:00', '07:00'), id: 'e1' };
+			const second = { ...work('2026-11-25', '07:30', '09:00'), id: 'e2' };
+			feed({ entries: [first, second] });
+			act(() => listeners.pause(true));
+			await u.click(screen.getByRole('button', { name: /^Paus 07:00–07:30/ }));
+			const sheet = screen.getByRole('dialog', { name: 'Paus' });
+			await u.click(within(sheet).getByRole('button', { name: 'Spara' }));
+			expect(writes.movePause).toHaveBeenCalledWith(
+				{},
+				'testperson-1',
+				first,
+				second,
+				at('2026-11-25', '07:00'),
+				at('2026-11-25', '07:30'),
+				[],
+				'',
+				null
+			);
 		});
 	});
 

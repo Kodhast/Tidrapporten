@@ -7,7 +7,9 @@ import {
 	minutesLabel,
 	overlapping,
 	endWheelStart,
+	gapNeighbours,
 	parseClock,
+	parsePauseSpan,
 	parseSpan,
 	spanLabel
 } from './dag.ts';
@@ -200,5 +202,43 @@ describe('overlapping', () => {
 		expect(overlapping(entries, span, null)).toBeNull();
 		const same = { start: at(DAY, '09:00'), end: at(DAY, '10:00') };
 		expect(overlapping(entries, same, entries[0]!.id)).toBeNull();
+	});
+});
+
+describe('a pause that has been (issue 115)', () => {
+	const before = { start: at(DAY, '08:00'), end: at(DAY, '12:00') };
+	const after = { start: at(DAY, '12:40'), end: at(DAY, '17:00') };
+
+	it('moves both edges within the intervals around it', () => {
+		expect(parsePauseSpan(DAY, '12:00', '12:30', before, after)).toEqual({
+			span: { start: at(DAY, '12:00'), end: at(DAY, '12:30') }
+		});
+		expect(parsePauseSpan(DAY, '08:01', '16:59', before, after)).toEqual({
+			span: { start: at(DAY, '08:01'), end: at(DAY, '16:59') }
+		});
+	});
+
+	it('keeps a minute of each interval', () => {
+		expect(parsePauseSpan(DAY, '08:00', '12:30', before, after)).toEqual({
+			error: { field: 'start', message: 'Pausen kan börja tidigast 08:01' }
+		});
+		expect(parsePauseSpan(DAY, '12:00', '17:00', before, after)).toEqual({
+			error: { field: 'end', message: 'Pausen kan sluta senast 16:59' }
+		});
+		// An end before the start reads as the next day, past the interval after.
+		expect(parsePauseSpan(DAY, '12:30', '12:00', before, after)).toMatchObject({
+			error: { field: 'end' }
+		});
+	});
+
+	it('finds the intervals a gap lies between', () => {
+		const first = work(DAY, '08:00', '12:00');
+		const second = work(DAY, '12:40', '17:00');
+		const rows = dayRows([second, first], DAY);
+		expect(gapNeighbours(rows, { start: at(DAY, '12:00'), end: at(DAY, '12:40') })).toEqual({
+			before: first,
+			after: second
+		});
+		expect(gapNeighbours(rows, { start: at(DAY, '12:10'), end: at(DAY, '12:40') })).toBeNull();
 	});
 });

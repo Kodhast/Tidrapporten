@@ -140,3 +140,25 @@ export async function pickTime(page: Page, scope: Locator, label: string, time: 
 	await expect(dialog).toBeHidden();
 	await expect(scope.getByRole('textbox', { name: label, exact: true })).toHaveValue(time);
 }
+
+/**
+ * Swipes the element to the left with a finger, as on the phone (issue 115): touch events through
+ * the DevTools protocol, since Playwright's touchscreen only taps. From the right edge, clear of the
+ * screen's back-gesture zone, over most of the width, in steps.
+ */
+export async function swipeLeft(page: Page, element: Locator) {
+	const box = (await element.boundingBox())!;
+	const y = box.y + box.height / 2;
+	const from = box.x + box.width - 40;
+	const to = box.x + 20;
+	const cdp = await page.context().newCDPSession(page);
+	const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number) =>
+		cdp.send('Input.dispatchTouchEvent', {
+			type,
+			touchPoints: type === 'touchEnd' ? [] : [{ x, y }]
+		});
+	await touch('touchStart', from);
+	for (let i = 1; i <= 10; i++) await touch('touchMove', from - ((from - to) * i) / 10);
+	await touch('touchEnd', to);
+	await cdp.detach();
+}

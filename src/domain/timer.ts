@@ -2,12 +2,13 @@
 // into a sent week offline, and the end the owner types for a forgotten timer.
 import { CLOCK_ERROR, parseClock } from './dag.ts';
 import { entryChange } from './lasning.ts';
-import { addDays, atLocalTime, clockOf, dateOf } from './tid.ts';
+import { addDays, atLocalTime, clockOf, clockToMinutes, dateOf } from './tid.ts';
 import type {
 	Assignment,
 	Entry,
 	Id,
 	IsoDate,
+	PauseKind,
 	Report,
 	TimeCode,
 	Timer,
@@ -112,7 +113,7 @@ export const timerEnd = (timer: Timer, end: UtcMillis): UtcMillis =>
  * Whether stopping the timer at `end` must wait for the network: offline, an entry in a week that
  * is sent or unlocked would be queued and could be written without its log entry once another
  * device has sent the week (ADR 0012). `reports` are the latest known, from the cache. A timer
- * in a pause (start ahead) writes no entry when it stops, so it is never blocked.
+ * in a pause writes no entry when it stops, so it is never blocked.
  */
 export const stopBlockedOffline = (
 	timer: Timer,
@@ -120,20 +121,38 @@ export const stopBlockedOffline = (
 	reports: readonly Report[],
 	online: boolean
 ): boolean =>
-	!online && timer.start <= end && entryChange(null, timerEntry(timer, end), reports).logged;
+	!online &&
+	!stopsWithoutEntry(timer, end) &&
+	entryChange(null, timerEntry(timer, end), reports).logged;
 
 /**
- * Whether the timer is in a pause (issue 95): a pause splits the timer, so its start is the pause's
- * end, which is still ahead. Nothing runs until then. A start less than a minute ahead is a timer
- * just started or brought back, seen with a clock that ticks once a minute, and counts as running.
+ * Whether the timer is in an open pause (issue 115): the pause began at `pausedSince`, which is the
+ * timer's start, and lasts until the owner comes back. The interval before it is written.
  */
-export const isPaused = (timer: Timer, now: UtcMillis): boolean => timer.start - now > MINUTE;
+export const isOpenPause = (timer: Timer): boolean =>
+	timer.pausedSince !== undefined && timer.pausedSince !== null;
+
+/**
+ * Whether the timer is in a pause: an open one (issue 115), or one with an end (issue 95), which
+ * splits the timer so that its start is the pause's end, still ahead. Nothing runs until then. A
+ * start less than a minute ahead is a timer just started or brought back, seen with a clock that
+ * ticks once a minute, and counts as running.
+ */
+export const isPaused = (timer: Timer, now: UtcMillis): boolean =>
+	isOpenPause(timer) || timer.start - now > MINUTE;
+
+/**
+ * Whether stopping the timer at `at` writes no entry: in a pause the interval before it is written
+ * already, so the stop only empties the timer.
+ */
+export const stopsWithoutEntry = (timer: Timer, at: UtcMillis): boolean =>
+	isOpenPause(timer) || timer.start > at;
 
 /** The running timer as an entry up to now; null without a timer or in a pause. */
 export const runningEntry = (timer: Timer | null, now: UtcMillis): Entry | null =>
 	timer && !isPaused(timer, now) ? timerEntry(timer, now) : null;
 
-export type PauseKind = 'lunch' | 'errand';
+export type { PauseKind };
 
 export const PAUSE_NAMES: Record<PauseKind, string> = { lunch: 'Lunch', errand: 'Ärende' };
 
@@ -145,6 +164,63 @@ export interface Pause {
 	from: UtcMillis;
 	until: UtcMillis;
 }
+
+/**
+ * Lunch starts with one press inside this window, local time and both ends included (issue 115:
+ * the owner's "10.30-14.00"). Outside it a lunch is one that has been, and the sheet asks when.
+ */
+export const LUNCH_WINDOW = { from: '10:30', until: '14:00' } as const;
+
+/** Whether a press on Lunch at `now` starts the pause at once (issue 115). */
+export const isLunchTime = (now: UtcMillis): boolean => {
+	const minutes = clockToMinutes(clockOf(now));
+	return (
+		minutes >= clockToMinutes(LUNCH_WINDOW.from) && minutes <= clockToMinutes(LUNCH_WINDOW.until)
+	);
+};
+
+/** Whether a press on the kind at `now` starts the pause at once rather than opening the sheet. */
+export const pausesAtOnce = (kind: PauseKind, now: UtcMillis): boolean =>
+	kind === 'errand' || isLunchTime(now);
+
+/**
+ * Where an open pause pressed at `at` begins: then, but not within the timer's first minute, since
+ * the interval before the pause is at least a minute (an entry's limit).
+ */
+export const openPauseFrom = (timer: Timer, at: UtcMillis): UtcMillis =>
+	Math.max(at, timer.start + MINUTE);
+
+/** The name of the pause the timer is in: "Lunch", "Ärende", or "Paus" without a kind. */
+export const pauseName = (timer: Timer): string =>
+	timer.pauseKind ? PAUSE_NAMES[timer.pauseKind] : 'Paus';
+
+/**
+ * The new beginning of the pause the timer is in, from what the owner typed (issue 115): a clock
+ * time as `parseStart` reads it, not later than now, and at least a minute after the start of the
+ * interval before the pause, which ends there. Without an interval before, any time up to now.
+ */
+export const parsePauseStart = (
+	text: string,
+	timer: Timer,
+	before: Entry | null,
+	now: UtcMillis
+): StartResult => {
+	const typed = parseStart(text, timer, now);
+	if ('error' in typed) {
+		return {
+			error: typed.error === CLOCK_ERROR ? CLOCK_ERROR : 'Pausen kan inte börja senare än nu'
+		};
+	}
+	if (before?.time.kind === 'interval') {
+		const earliest = before.time.start + MINUTE;
+		if (typed.start < earliest) {
+			return {
+				error: `Pausen kan börja tidigast ${clockOf(Math.ceil(earliest / MINUTE) * MINUTE)}`
+			};
+		}
+	}
+	return typed;
+};
 
 export type PauseResult = { pause: Pause } | { error: string };
 
@@ -254,6 +330,22 @@ export const entryBefore = (timer: Timer, entries: readonly Entry[]): Entry | nu
 		end = entry.time.end;
 	}
 	return before;
+};
+
+/**
+ * The interval the timer's pause split the timer at, which a deleted pause gives back to the timer
+ * (issue 115): the one before it, when it ends where an open pause began and has the timer's code.
+ * Null otherwise: after a code change in the pause, a deletion would move the earlier work to the
+ * new code.
+ */
+export const pauseSplit = (timer: Timer, entries: readonly Entry[]): Entry | null => {
+	const before = entryBefore(timer, entries);
+	if (before?.time.kind !== 'interval') return null;
+	if (isOpenPause(timer) && before.time.end !== timer.pausedSince) return null;
+	const sameCode =
+		before.assignmentId === timer.assignmentId &&
+		JSON.stringify(before.subject) === JSON.stringify(timer.subject);
+	return sameCode ? before : null;
 };
 
 /**
