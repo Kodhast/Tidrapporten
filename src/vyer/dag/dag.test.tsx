@@ -255,6 +255,25 @@ describe('IntervallArk', () => {
 		});
 	});
 
+	it('writes, changes and clears the note (issue 117)', async () => {
+		const user = userEvent.setup();
+		const onSave = vi.fn();
+		const entry = { ...work(DAY, '09:30', '10:15'), note: 'Gammal' };
+		render(<IntervallArk {...sheet({ entry, onSave })} />);
+		const note = screen.getByRole('textbox', { name: 'Anteckning' });
+		expect(note).toHaveProperty('value', 'Gammal');
+		await user.clear(note);
+		await user.type(note, '  Avstämning ');
+		await user.click(screen.getByRole('button', { name: 'Spara' }));
+		expect(onSave.mock.calls[0]![1]).toEqual({ ...entry, note: 'Avstämning' });
+
+		cleanup();
+		render(<IntervallArk {...sheet({ entry, onSave })} />);
+		await user.clear(screen.getByRole('textbox', { name: 'Anteckning' }));
+		await user.click(screen.getByRole('button', { name: 'Spara' }));
+		expect(onSave.mock.calls[1]![1]).toEqual({ ...entry, note: '' });
+	});
+
 	it('warns of an overlap but saves', () => {
 		const other = work(DAY, '09:00', '10:00');
 		render(

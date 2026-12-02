@@ -221,6 +221,12 @@ body {
 	gap: var(--kh-space-s);
 }
 
+/* Two buttons at either end of the row: Lägg till intervall and Visa dagen on Idag (issue 117). */
+.knapprad.isar {
+	justify-content: space-between;
+	align-items: center;
+}
+
 .falt-par {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));

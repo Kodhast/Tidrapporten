@@ -952,6 +952,41 @@ describe('the data layer’s writes pass the rules', () => {
 		);
 	});
 
+	it('switchTimer from an earlier time splits the timer there, only with its entry (issue 117)', async () => {
+		const db = owner();
+		const now = Math.floor(Date.now() / 60_000) * 60_000;
+		const timer = {
+			assignmentId: 'a1',
+			subject: { kind: 'code' as const, codeId: 'c1' },
+			start: now - 2 * 3_600_000
+		};
+		await startTimer(db, OWNER, timer);
+		// Without the entry the new start is refused.
+		await denied(
+			updateDoc(at(db, 'state/timer'), {
+				...timerCodec.toData({
+					...timer,
+					subject: { kind: 'code', codeId: 'c2' },
+					start: now - 20 * 60_000
+				}),
+				...updateMeta()
+			})
+		);
+		const next = await switchTimer(
+			db,
+			OWNER,
+			timer,
+			{ assignmentId: 'a1', subject: { kind: 'code', codeId: 'c2' } },
+			now - 20 * 60_000
+		);
+		expect(next.start).toBe(now - 20 * 60_000);
+		const entry = entryCodec.fromData(
+			`timer-${timer.start}`,
+			(await getDoc(at(db, `entries/timer-${timer.start}`))).data()!
+		);
+		expect(entry.time).toEqual({ kind: 'interval', start: timer.start, end: next.start });
+	});
+
 	it('a stop or change of an older timer cannot remove the one another device started', async () => {
 		const db = owner();
 		const code = (codeId: string) => ({ kind: 'code' as const, codeId });

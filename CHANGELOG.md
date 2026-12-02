@@ -3,6 +3,15 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 1.20.0
+
+- Efter ett stopp visas beskedet Timern stoppad med Ändra sluttid, som öppnar intervallet direkt.
+- Tidkoden går att byta från ett tidigare klockslag: kodlistan har fältet Från med förvalet nu.
+- Lägg till intervall finns också på Idag, och ett nytt intervall öppnas med tider ifyllda: där dagens förra
+  intervall slutade och nu, eller en timme senare.
+- Intervallet har fältet Anteckning, som syns i underlaget.
+- En egen pauslängd minns till nästa gång och blir en fjärde knapp bredvid 30, 45 och 60 minuter.
+
 ## 1.19.1
 
 - Pausarket har Fyll i, som ger luckan ett eget intervall, och Ingen paus i dag, som tar bort dagens

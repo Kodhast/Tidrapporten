@@ -100,8 +100,12 @@ describe('PausArk', () => {
 			from: at('2026-11-25', '11:52'),
 			until: at('2026-11-25', '12:40')
 		});
-		// A length that is not offered is not remembered.
-		expect(lastLength('errand')).toBe(30);
+		// A length of one's own is remembered too, and is a fourth button next time (issue 117).
+		expect(lastLength('errand')).toBe(48);
+		cleanup();
+		render(<PausArk {...props({ kind: 'errand' })} />);
+		expect(screen.getByRole('radio', { name: '48 min' }).getAttribute('aria-checked')).toBe('true');
+		expect(screen.getAllByRole('radio')).toHaveLength(4);
 
 		cleanup();
 		render(<PausArk {...props()} />);

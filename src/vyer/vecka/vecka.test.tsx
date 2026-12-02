@@ -123,7 +123,8 @@ const customer = receiver({
 const entries = [
 	work('2026-11-16', '08:00', '16:30', 'c1'),
 	work('2026-11-17', '08:00', '14:00', 'c1'),
-	work('2026-11-17', '14:00', '16:00', 'c2')
+	// A note shows in the basis (issue 117).
+	{ ...work('2026-11-17', '14:00', '16:00', 'c2'), note: 'Avstämning' }
 ];
 
 const sentToCustomer: Report = {
@@ -358,6 +359,7 @@ describe('UnderlagRutt', () => {
 		expect(screen.getByText('−2,0 h')).toBeTruthy();
 		expect(screen.getByText('Måndag 16 november · 8 h 30 min')).toBeTruthy();
 		expect(screen.getAllByText('Uppdrag A · Utveckling')).toHaveLength(2);
+		expect(screen.getByText('Uppdrag A · Möten · Avstämning')).toBeTruthy();
 		const changes = screen.getAllByText(/Rapport skickad|Tid ändrad/).map((e) => e.textContent);
 		expect(changes).toEqual([
 			'fre 20 nov 16:05 · Rapport skickad',
