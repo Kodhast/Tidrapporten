@@ -443,6 +443,30 @@ describe('useStart', () => {
 				null
 			);
 		});
+
+		it('fills a pause or takes the day’s mark away from its sheet', async () => {
+			const u = user();
+			render(<Harness />);
+			feed({
+				entries: [work('2026-11-25', '06:00', '07:00'), work('2026-11-25', '07:30', '09:00')]
+			});
+			act(() => listeners.pause(true));
+			await u.click(screen.getByRole('button', { name: /^Paus 07:00–07:30/ }));
+			await u.click(
+				within(screen.getByRole('dialog', { name: 'Paus' })).getByRole('button', {
+					name: 'Ingen paus i dag'
+				})
+			);
+			expect(pauses.setPause).toHaveBeenCalledWith({}, 'testperson-1', '2026-11-25', false);
+			expect(screen.queryByRole('dialog', { name: 'Paus' })).toBeNull();
+
+			await u.click(screen.getByRole('button', { name: /^Paus 07:00–07:30/ }));
+			await u.click(
+				within(screen.getByRole('dialog', { name: 'Paus' })).getByRole('button', { name: 'Fyll i' })
+			);
+			expect(screen.queryByRole('dialog', { name: 'Paus' })).toBeNull();
+			expect(screen.getByRole('dialog', { name: 'Nytt intervall' })).toBeTruthy();
+		});
 	});
 
 	it('changes the code of a running timer from now', async () => {

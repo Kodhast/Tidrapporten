@@ -12,6 +12,11 @@ Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör �
 - Intervallet har fältet Anteckning, som syns i underlaget.
 - En egen pauslängd minns till nästa gång och blir en fjärde knapp bredvid 30, 45 och 60 minuter.
 
+## 1.19.1
+
+- Pausarket har Fyll i, som ger luckan ett eget intervall, och Ingen paus i dag, som tar bort dagens
+  pausmarkering. Knapparna fanns på pausraden före 1.19.0.
+
 ## 1.19.0
 
 - Lunch och Ärende startar med ett tryck: pausen börjar nu och räknar upp tills du trycker Tillbaka nu. Ett slut går

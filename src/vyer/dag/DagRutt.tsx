@@ -125,7 +125,17 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 		write
 	});
 
-	const pauseSheet = usePausEfterhand({ db, uid, reports: knownReports ?? [], online, write });
+	const fill = (gap: Span) => sheet.open(date, null, gap, choiceBefore(gap.start));
+	const unmark = () => write(() => setPause(db, uid, date, false));
+	const pauseSheet = usePausEfterhand({
+		db,
+		uid,
+		reports: knownReports ?? [],
+		online,
+		write,
+		onFill: fill,
+		onUnmark: unmark
+	});
 	const radera = useRadera({ db, uid, reports: knownReports ?? [], online, describe, write });
 	const rows = dayRows(shown, date);
 
@@ -197,7 +207,7 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 			next={addDays(date, 1)}
 			onDay={(other) => replaceRoute({ view: 'dag', date: other })}
 			onOpen={(entry) => sheet.open(date, entry)}
-			onFill={(gap) => sheet.open(date, null, gap, choiceBefore(gap.start))}
+			onFill={fill}
 			onPause={(on) => write(() => setPause(db, uid, date, on))}
 			onOpenPause={(gap) => pauseSheet.open(rows, gap)}
 			onDelete={radera.ask}
