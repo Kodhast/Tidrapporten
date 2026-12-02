@@ -18,7 +18,8 @@ import {
 } from '../../domain/testdata.ts';
 import type { Assignment, Entry, Report, TimeCode, Timer } from '../../domain/types.ts';
 import { pendingShortcut, type PendingShortcut, type ShortcutAction } from '../genvagar';
-import { useStart } from './useStart';
+import { pickTime } from '../tidshjul.test-helper.ts';
+import { STOPPED_NOTICE, useStart } from './useStart';
 
 const listeners = vi.hoisted(() => ({
 	timer: (() => {}) as (timer: Timer | null) => void,
@@ -483,6 +484,75 @@ describe('useStart', () => {
 			{ assignmentId: 'a1', subject: { kind: 'code', codeId: 'c2' } },
 			NOW,
 			[]
+		);
+	});
+
+	it('changes the code from an earlier time (issue 117)', async () => {
+		const u = user();
+		render(<Harness />);
+		const timer = running(at('2026-11-25', '08:05'));
+		feed({ timer });
+		await u.click(screen.getByRole('button', { name: /^Byt tidkod/ }));
+		await pickTime(u, 'Från', '09:30');
+		await u.click(screen.getByRole('button', { name: /^Möten/ }));
+		expect(writes.switchTimer.mock.calls[0]![4]).toBe(at('2026-11-25', '09:30'));
+	});
+
+	it('after a stop offers to change the end, which opens the interval, for six seconds (issue 117)', async () => {
+		const u = user();
+		render(<Harness />);
+		const timer = running(at('2026-11-25', '08:05'));
+		feed({ timer });
+		await u.click(screen.getByRole('button', { name: 'Stoppa timern' }));
+		const written = { ...work('2026-11-25', '08:05', '09:47'), id: `timer-${timer.start}` };
+		act(() => {
+			listeners.timer(null);
+			listeners.entries([written]);
+		});
+		expect(screen.getByRole('status').textContent).toContain('Timern stoppad 09:47');
+		await u.click(screen.getByRole('button', { name: 'Ändra sluttid' }));
+		expect(screen.getByRole('dialog', { name: 'Ändra intervall' })).toBeTruthy();
+		expect(screen.queryByRole('status')).toBeNull();
+	});
+
+	it('takes the notice away when the stop is refused', async () => {
+		writes.stopTimer.mockRejectedValue(new Error('permission-denied'));
+		render(<Harness />);
+		feed({ timer: running(at('2026-11-25', '08:05')) });
+		await user().click(screen.getByRole('button', { name: 'Stoppa timern' }));
+		expect(await screen.findByText('Det gick inte att spara timern')).toBeTruthy();
+		expect(screen.queryByText('Timern stoppad 09:47')).toBeNull();
+	});
+
+	it('hides the notice after a stop by itself', async () => {
+		vi.useFakeTimers({ now: NOW });
+		render(<Harness />);
+		feed({ timer: running(at('2026-11-25', '08:05')) });
+		act(() => screen.getByRole('button', { name: 'Stoppa timern' }).click());
+		expect(screen.getByText('Timern stoppad 09:47')).toBeTruthy();
+		act(() => vi.advanceTimersByTime(STOPPED_NOTICE));
+		expect(screen.queryByText('Timern stoppad 09:47')).toBeNull();
+	});
+
+	it('adds an interval from Idag where the day’s last one ended (issue 117)', async () => {
+		const u = user();
+		render(<Harness />);
+		feed({ entries: [work('2026-11-25', '08:00', '09:00', 'c2')] });
+		await u.click(screen.getByRole('button', { name: 'Lägg till intervall' }));
+		const sheet = screen.getByRole('dialog', { name: 'Nytt intervall' });
+		await u.type(within(sheet).getByRole('textbox', { name: 'Anteckning' }), 'Avstämning');
+		await u.click(within(sheet).getByRole('button', { name: 'Spara' }));
+		expect(writes.saveEntry).toHaveBeenCalledWith(
+			{},
+			'testperson-1',
+			null,
+			expect.objectContaining({
+				subject: { kind: 'code', codeId: 'c2' },
+				time: { kind: 'interval', start: at('2026-11-25', '09:00'), end: NOW },
+				note: 'Avstämning'
+			}),
+			[],
+			''
 		);
 	});
 

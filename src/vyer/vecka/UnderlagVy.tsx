@@ -147,7 +147,9 @@ export function UnderlagVy(props: UnderlagVyProps) {
 															{row.kind === 'allDay' ? 'Hela dagen' : spanLabel(row)}
 														</span>
 													}
-													subtitle={props.describe(row.entry)}
+													subtitle={[props.describe(row.entry), row.entry.note]
+														.filter(Boolean)
+														.join(' · ')}
 													trailing={
 														row.kind === 'interval' ? (
 															<span className="kh-text-item-subtitle tabular">

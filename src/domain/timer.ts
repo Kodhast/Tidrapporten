@@ -314,6 +314,27 @@ export const parseStart = (text: string, timer: Timer, now: UtcMillis): StartRes
 };
 
 /**
+ * The time a code change takes effect from (issue 117): the typed clock time on today's date, or
+ * yesterday's for a timer over midnight, as `parseStart`. Not later than now, and at least a minute
+ * after the timer's start, since the interval the change ends is at least a minute.
+ */
+export const parseSwitch = (
+	text: string,
+	timer: Timer,
+	now: UtcMillis
+): { at: UtcMillis } | { error: string } => {
+	const typed = parseStart(text, timer, now);
+	if ('error' in typed) {
+		return { error: typed.error === CLOCK_ERROR ? CLOCK_ERROR : 'Bytet kan inte ske senare än nu' };
+	}
+	const earliest = timer.start + MINUTE;
+	if (typed.start < earliest) {
+		return { error: `Bytet kan ske tidigast ${clockOf(Math.ceil(earliest / MINUTE) * MINUTE)}` };
+	}
+	return { at: typed.start };
+};
+
+/**
  * The latest interval that ended at or before the timer's start on the timer's day: the one the
  * gap before the timer follows, and in a pause (issue 95) the one the timer was split from, which
  * ends where the pause began. Null when there is none, as for a pause that ends after midnight:

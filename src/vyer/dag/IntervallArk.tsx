@@ -62,6 +62,9 @@ export interface IntervallArkProps {
 	onSaveDays?: (entry: Entry, dates: IsoDate[], reason: string) => void;
 }
 
+/** The longest note the rules take (ADR 0012). */
+const NOTE_MAX = 500;
+
 const subjectKey = (entry: Entry) =>
 	entry.subject.kind === 'code'
 		? `code:${entry.subject.codeId}`
@@ -73,6 +76,7 @@ interface Form {
 	allDay: boolean;
 	start: string;
 	end: string;
+	note: string;
 	reason: string;
 	/** Workdays of whole-day absence; 1 is the day itself, as before. */
 	days: number;
@@ -87,6 +91,7 @@ const initialForm = ({ entry, span, choice, groups }: IntervallArkProps): Form =
 			allDay: time === null,
 			start: time ? clockOf(time.start) : '',
 			end: time ? clockOf(time.end) : '',
+			note: entry.note,
 			reason: '',
 			days: 1
 		};
@@ -98,6 +103,7 @@ const initialForm = ({ entry, span, choice, groups }: IntervallArkProps): Form =
 		allDay: false,
 		start: span ? clockOf(span.start) : '',
 		end: span ? clockOf(span.end) : '',
+		note: '',
 		reason: '',
 		days: 1
 	};
@@ -134,7 +140,7 @@ export function IntervallArk(props: IntervallArkProps) {
 						? { kind: 'absence', absenceTypeId: subjectId }
 						: { kind: 'code', codeId: subjectId },
 					time: allDay ? { kind: 'allDay', date } : { kind: 'interval', ...span! },
-					note: entry?.note ?? ''
+					note: form.note.trim()
 				}
 			: null;
 
@@ -293,6 +299,13 @@ export function IntervallArk(props: IntervallArkProps) {
 				options={absenceTypes.map((t) => ({ value: t.id, label: t.name }))}
 				selected={form.subject}
 				onChange={(key) => set('subject', key)}
+			/>
+			<TextField
+				label="Anteckning"
+				value={form.note}
+				onChange={(v) => set('note', v)}
+				maxLength={NOTE_MAX}
+				description="Frivillig. Syns i underlaget, inte i rapporten."
 			/>
 			{locked && (
 				<>

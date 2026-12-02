@@ -248,6 +248,9 @@ describe('DagRutt', () => {
 		await userEvent.keyboard('{Escape}');
 		await userEvent.click(screen.getByRole('button', { name: 'Lägg till intervall' }));
 		expect(screen.getByRole('button', { name: 'Möten' }).getAttribute('aria-pressed')).toBe('true');
+		// Where the day's last interval ended, and an hour on, as the day is not today (issue 117).
+		expect(screen.getByRole('textbox', { name: 'Start' })).toHaveProperty('value', '09:00');
+		expect(screen.getByRole('textbox', { name: 'Slut' })).toHaveProperty('value', '10:00');
 	});
 
 	it('says so when a save fails', async () => {

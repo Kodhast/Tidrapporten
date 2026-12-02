@@ -4,7 +4,8 @@ import { isDayOff, type FreeDays } from './helgdagar.ts';
 import { clipToDay, gapsOnDay, overlaps, splitByDay, type Span } from './intervall.ts';
 import { longDate } from './installningar.ts';
 import { isWithinAssignment, QUARTER } from './norm.ts';
-import { addDays, atLocalTime, clockOf, clockToMinutes, minutesToClock } from './tid.ts';
+import { isPause, sortedSlots } from './standarddag.ts';
+import { addDays, atLocalTime, clockOf, clockToMinutes, dateOf, minutesToClock } from './tid.ts';
 import type {
 	AbsenceType,
 	Assignment,
@@ -183,6 +184,39 @@ export const parsePauseSpan = (
 		return { error: { field: 'end', message: `Pausen kan sluta senast ${at}` } };
 	}
 	return parsed;
+};
+
+/**
+ * The times a new interval opens with (issue 117): it starts where the day's latest interval
+ * ended (the next whole minute), else at the first pass of the assignment's standard day, else 08:00; it ends now when the
+ * day is today and now is after the start, else an hour after the start. Now is cut to the minute.
+ */
+export const newIntervalSpan = ({
+	date,
+	now,
+	entries,
+	assignment
+}: {
+	date: IsoDate;
+	now: UtcMillis;
+	entries: readonly Entry[];
+	/** The assignment the new interval is on, for its standard day. */
+	assignment?: Assignment | null;
+}): Span => {
+	const ends = entries.flatMap((e) =>
+		e.time.kind === 'interval' && dateOf(e.time.end) === date && e.time.end <= now
+			? [e.time.end]
+			: []
+	);
+	const firstPass = sortedSlots(assignment?.standardDay ?? []).find((s) => !isPause(s));
+	// A stopped timer ends within a minute; the sheet's fields have whole minutes, so the next
+	// minute is where nothing overlaps.
+	const start =
+		ends.length > 0
+			? Math.ceil(Math.max(...ends) / MINUTE) * MINUTE
+			: atLocalTime(date, firstPass?.start ?? '08:00');
+	const minute = Math.floor(now / MINUTE) * MINUTE;
+	return { start, end: dateOf(now) === date && minute > start ? minute : start + 60 * MINUTE };
 };
 
 /** The interval with a new end; an all-day entry as it is. */

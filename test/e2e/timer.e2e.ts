@@ -1,6 +1,15 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { clockOf, dateOf, isoWeekOf } from '../../src/domain/tid.ts';
-import { seed, seedAssignment, signIn, stored, turnWheels, uid, type StoredDoc } from './hjalp.ts';
+import {
+	pickTime,
+	seed,
+	seedAssignment,
+	signIn,
+	stored,
+	turnWheels,
+	uid,
+	type StoredDoc
+} from './hjalp.ts';
 
 // The timer against the emulators (issue 18): start, stop, a change of code, the sync between
 // two tabs and offline. Made-up assignments and codes, written straight into the emulator.
@@ -103,6 +112,69 @@ test('a change of code ends the interval and goes on from its end', async ({ pag
 	expect(second!.code).toContain('c2');
 	// The next start uses the latest code.
 	await expect(chip(page)).toHaveText(/Möten/);
+});
+
+const MINUTE = 60_000;
+
+/** A running timer seeded `minutes` ago, at a whole minute. */
+const seedTimer = (request: APIRequestContext, user: string, minutes: number) => {
+	const start = Math.floor((Date.now() - minutes * MINUTE) / MINUTE) * MINUTE;
+	return seed(request, user, 'state/timer', {
+		assignmentId: 'a1',
+		subject: { kind: 'code', codeId: 'c1' },
+		start: new Date(start),
+		schemaVersion: 1,
+		createdAt: new Date(),
+		updatedAt: new Date()
+	}).then(() => start);
+};
+
+test('a change of code from an earlier time splits the timer there (issue 117)', async ({
+	page,
+	request
+}) => {
+	const user = uid('byte-tidigare');
+	await seedAssignment(request, user, ['Utveckling', 'Möten']);
+	const start = await seedTimer(request, user, 30);
+	const from = start + 10 * MINUTE;
+	await signIn(page, user);
+
+	await expect(stopButton(page)).toBeVisible();
+	await chip(page).click();
+	const sheet = page.getByRole('dialog', { name: 'Välj tidkod' });
+	await pickTime(page, sheet, 'Från', clockOf(from));
+	await sheet.getByRole('button', { name: /^Möten/ }).click();
+	await expect(chip(page)).toHaveText(/Möten/);
+
+	await expect.poll(async () => (await entriesOnServer(request, user)).length).toBe(1);
+	const [entry] = await entriesOnServer(request, user);
+	expect(span(entry!)).toEqual({ start, end: from });
+	await expect
+		.poll(async () => {
+			const timer = (await stored(request, user, 'state')).find((d) => d.id === 'timer');
+			return timer && millis(timer.fields.start);
+		})
+		.toBe(from);
+});
+
+test('after a stop the end is changed from the notice (issue 117)', async ({ page, request }) => {
+	const user = uid('sluttid');
+	await seedAssignment(request, user, ['Utveckling']);
+	const start = await seedTimer(request, user, 40);
+	const end = start + 20 * MINUTE;
+	await signIn(page, user);
+
+	await stopButton(page).click();
+	await page.getByRole('button', { name: 'Ändra sluttid' }).click();
+	const sheet = page.getByRole('dialog', { name: 'Ändra intervall' });
+	await pickTime(page, sheet, 'Slut', clockOf(end));
+	await sheet.getByRole('button', { name: 'Spara' }).click();
+	await expect(sheet).toBeHidden();
+	await expect(page.getByText(`${clockOf(start)}–${clockOf(end)}`)).toBeVisible();
+
+	await expect
+		.poll(async () => (await entriesOnServer(request, user)).map((e) => span(e).end))
+		.toEqual([end]);
 });
 
 // Two browser contexts, as two devices: two tabs share Firestore's cache, where a timer started

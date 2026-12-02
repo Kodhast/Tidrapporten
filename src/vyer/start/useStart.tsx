@@ -30,7 +30,7 @@ import {
 	switchTimer
 } from '../../data/skrivning.ts';
 import { watchEntries, watchReports, watchTimer } from '../../data/timer.ts';
-import { dayRows, entryName, isOnDay } from '../../domain/dag.ts';
+import { dayRows, entryName, isOnDay, newIntervalSpan } from '../../domain/dag.ts';
 import { billing } from '../../domain/debitering.ts';
 import { absenceCountings } from '../../domain/flex.ts';
 import { freeDaysByDate } from '../../domain/helgdagar.ts';
@@ -59,6 +59,8 @@ import {
 	stopsWithoutEntry,
 	suggestStart,
 	timerCodeGroups,
+	timerEnd,
+	timerEntry,
 	type CodeChoice,
 	type PauseKind
 } from '../../domain/timer.ts';
@@ -88,6 +90,8 @@ import { StartVy, type StartDay, type TimerProblem } from './StartVy';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
+/** How long the notice after a stop shows (issue 117). */
+export const STOPPED_NOTICE = 6000;
 
 export interface Start {
 	view: ReactNode;
@@ -126,6 +130,13 @@ export function useStart(
 	// The timer whose ten-hour question was answered "Jag jobbar fortfarande", until the app is
 	// opened again.
 	const [dismissed, setDismissed] = useState<UtcMillis | null>(null);
+	// The interval the last stop wrote, while its notice shows (issue 117).
+	const [stopped, setStopped] = useState<{ id: Id; end: UtcMillis } | null>(null);
+	useEffect(() => {
+		if (!stopped) return;
+		const hide = setTimeout(() => setStopped(null), STOPPED_NOTICE);
+		return () => clearTimeout(hide);
+	}, [stopped]);
 
 	// A listener that fails (a refused read, an ended session) leaves the page loading; the notice
 	// says why.
@@ -202,7 +213,19 @@ export function useStart(
 		if (blocked(running, end)) return;
 		setDismissed(null);
 		setPicked(null);
-		write(() => stopTimerAt(running, end, reports ?? []));
+		// The interval the stop writes can be corrected from the notice (issue 117).
+		setStopped(
+			stopsWithoutEntry(running, end)
+				? null
+				: { id: timerEntry(running, end).id, end: timerEnd(running, end) }
+		);
+		write(() =>
+			stopTimerAt(running, end, reports ?? []).catch((error: unknown) => {
+				// A refused stop wrote no interval to change.
+				setStopped(null);
+				throw error;
+			})
+		);
 	};
 
 	const start = (choice: CodeChoice) => {
@@ -216,11 +239,11 @@ export function useStart(
 		);
 	};
 
-	const choose = (choice: CodeChoice) => {
+	const choose = (choice: CodeChoice, from: UtcMillis | null = null) => {
 		if (!timer) return setPicked(choice);
 		// A forgotten timer asks when the work ended first, as the stop does.
 		if (isTimerForgotten(timer, Date.now())) return setDismissed(null);
-		const at = Date.now();
+		const at = from ?? Date.now();
 		if (blocked(timer, at)) return;
 		write(() =>
 			switchTimer(
@@ -441,6 +464,36 @@ export function useStart(
 				chipColour={chipColour}
 				onPause={(on) => write(() => setPause(db, uid, today, on))}
 				onFill={fill}
+				onAdd={
+					groups.length > 0
+						? () => {
+								// The running timer's interval ends now and is no end to start from.
+								const done = todays.filter((e) => e.id !== runningEntry?.id);
+								const choice = startChoice(groups, done);
+								intervalSheet.open(
+									today,
+									null,
+									newIntervalSpan({
+										date: today,
+										now: Date.now(),
+										entries: done,
+										assignment: assignments.find((a) => a.id === choice?.assignmentId)
+									}),
+									choice
+								);
+							}
+						: null
+				}
+				stopped={
+					stopped && {
+						text: `Timern stoppad ${clockOf(stopped.end)}`,
+						onChange: () => {
+							const entry = (entries ?? []).find((e) => e.id === stopped.id);
+							setStopped(null);
+							if (entry) intervalSheet.open(today, entry);
+						}
+					}
+				}
 				onMoveStart={() => timer && setMoving(timer.start)}
 				onOpenEntry={(entry) => intervalSheet.open(today, entry)}
 				onOpenPause={(gap) => day && pauseSheet.open(day.rows, gap)}

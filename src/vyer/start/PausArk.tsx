@@ -3,7 +3,7 @@
 // timer goes on by itself when the pause ends. The pause the timer is in changes in AndraPaus.
 import { BottomSheet, Button, SegmentedChoice, TimeField } from '@kodhast/web-ui-react';
 import { useState } from 'react';
-import { ACTUAL_TIME_STEP } from '../../domain/dag.ts';
+import { ACTUAL_TIME_STEP, minutesLabel } from '../../domain/dag.ts';
 import { clockOf } from '../../domain/tid.ts';
 import {
 	DEFAULT_PAUSE,
@@ -19,17 +19,24 @@ import type { Timer, UtcMillis } from '../../domain/types.ts';
 
 const MINUTE = 60_000;
 
-const lengthLabel = (minutes: number) => (minutes === 60 ? '1 h' : `${minutes} min`);
-
 const storageKey = (kind: PauseKind) => `tidrapporten.paus.${kind}`;
 
 const isOffered = (minutes: number) => (PAUSE_LENGTHS as readonly number[]).includes(minutes);
 
-/** The length last chosen for the kind on this device; the default when none, or no storage. */
+/** The longest length of one's own that is remembered: a working day's pause, not a wrong wheel. */
+const LONGEST_REMEMBERED = 4 * 60;
+
+const isRemembered = (minutes: number) =>
+	Number.isInteger(minutes) && minutes >= 1 && minutes <= LONGEST_REMEMBERED;
+
+/**
+ * The length last chosen for the kind on this device, also one of one's own (issue 117); the
+ * default when none, or no storage.
+ */
 export const lastLength = (kind: PauseKind): number => {
 	try {
 		const stored = Number(localStorage.getItem(storageKey(kind)));
-		return isOffered(stored) ? stored : DEFAULT_PAUSE[kind];
+		return isRemembered(stored) ? stored : DEFAULT_PAUSE[kind];
 	} catch {
 		return DEFAULT_PAUSE[kind];
 	}
@@ -57,6 +64,11 @@ export interface PausArkProps {
 export function PausArk({ kind, timer, now, code, onSave, onClose }: PausArkProps) {
 	const [start, setStart] = useState(() => clockOf(now));
 	const [minutes, setMinutes] = useState(() => lastLength(kind));
+	// A remembered length of one's own is a fourth button beside 30, 45 and 60.
+	const [lengths] = useState(() => {
+		const last = lastLength(kind);
+		return isOffered(last) ? [...PAUSE_LENGTHS] : [...PAUSE_LENGTHS, last];
+	});
 	const result = parsePause(start, minutes, timer, now);
 	const name = PAUSE_NAMES[kind];
 	// Where the pause begins, also while the start's own field is wrong: the end follows it.
@@ -77,7 +89,7 @@ export function PausArk({ kind, timer, now, code, onSave, onClose }: PausArkProp
 						isDisabled={'error' in result || endError !== undefined}
 						onPress={() => {
 							if (!('pause' in result) || endError) return;
-							if (isOffered(minutes)) rememberLength(kind, minutes);
+							if (isRemembered(minutes)) rememberLength(kind, minutes);
 							onSave(result.pause);
 							onClose();
 						}}
@@ -111,9 +123,9 @@ export function PausArk({ kind, timer, now, code, onSave, onClose }: PausArkProp
 				</span>
 				<SegmentedChoice
 					aria-labelledby="paus-langd"
-					options={PAUSE_LENGTHS.map((length) => ({
+					options={lengths.map((length) => ({
 						value: String(length),
-						label: lengthLabel(length)
+						label: minutesLabel(length)
 					}))}
 					value={String(minutes)}
 					onChange={(value) => setMinutes(Number(value))}
