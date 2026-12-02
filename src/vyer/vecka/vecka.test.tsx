@@ -28,6 +28,7 @@ const feeds = vi.hoisted(() => ({
 }));
 
 vi.mock('../../data/dag.ts', () => ({
+	watchDaysAhead: () => () => {},
 	newEntryId: () => 'ny-1',
 	watchEntriesIn: (...args: unknown[]) => {
 		feeds.entries = args[4] as typeof feeds.entries;

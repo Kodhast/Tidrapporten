@@ -48,6 +48,7 @@ vi.mock('../../data/timer.ts', () => ({
 const pauses = vi.hoisted(() => ({ unmarkDay: vi.fn() }));
 
 vi.mock('../../data/dag.ts', () => ({
+	watchDaysAhead: () => () => {},
 	watchDayPauses: (_db: unknown, _uid: unknown, _date: string, on: typeof listeners.pause) => {
 		listeners.pause = on;
 		return () => {};
