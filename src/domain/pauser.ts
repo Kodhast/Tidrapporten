@@ -3,12 +3,10 @@
 import { clipToDay, gapsOnDay, subtract, type Span } from './intervall.ts';
 import type { Break, BreakKind, Entry, IsoDate, UtcMillis } from './types.ts';
 
-const MINUTE = 60_000;
-
 /** What a day's pauses are read from: the pauses of their own around it and the day's old mark. */
 export interface DayPauses {
 	breaks: readonly Break[];
-	/** The day has the old mark (`pauses/{datum}`). */
+	/** The day has the old mark (`pauses/{date}`). */
 	marked: boolean;
 }
 
@@ -63,9 +61,6 @@ export const overlappingBreak = (
 	exceptId: string | null
 ): Break | null =>
 	breaks.find((b) => b.id !== exceptId && b.start < span.end && span.start < b.end) ?? null;
-
-/** The longest a pause can be, as an interval (ADR 0022). */
-export const MAX_BREAK = 24 * 60 * MINUTE;
 
 /**
  * The day's old mark for a pause written on it (ADR 0022), or null without one: on a day whose

@@ -23,9 +23,8 @@ import {
 import type { Span } from '../../domain/intervall.ts';
 import { entryChange } from '../../domain/lasning.ts';
 import { markedDay, overlappingBreak, type DayPauses } from '../../domain/pauser.ts';
-import { dateOf } from '../../domain/tid.ts';
 import { timerEntry } from '../../domain/timer.ts';
-import type { Break, Entry, Id, Report, Timer } from '../../domain/types.ts';
+import type { Break, Entry, Id, IsoDate, Report, Timer } from '../../domain/types.ts';
 import { PausEfterhand } from './PausEfterhand';
 
 type Interval = Entry & { time: Span };
@@ -34,6 +33,8 @@ const isInterval = (entry: Entry): entry is Interval => entry.time.kind === 'int
 
 /** The day a pause is on, as the sheet and the swipe need it. */
 export interface PauseDay {
+	/** The day shown, whose old mark a change goes by. */
+	date: IsoDate;
 	/** The day's entries, the running timer's included. */
 	entries: readonly Entry[];
 	pauses: DayPauses;
@@ -50,9 +51,9 @@ export const pauseNeighbours = (
 		: null;
 };
 
-/** The old mark of the pause's day, for a write that changes the pause `except`. */
-const markOf = (day: PauseDay, except: Span | null, at: Span): MarkedDay | null =>
-	markedDay(day.entries, day.pauses, dateOf(at.start), except);
+/** The old mark of the day shown, for a write that changes the pause `except`. */
+const markOf = (day: PauseDay, except: Span | null): MarkedDay | null =>
+	markedDay(day.entries, day.pauses, day.date, except);
 
 /** The pause as a post of its own after a change to `span`: the same post, or a new one for a gap on a marked day. */
 const changed = (db: Firestore, uid: Id, row: PauseRow, span: Span): Break => ({
@@ -81,7 +82,7 @@ export const pauseDeletion = (
 	before: Entry | null;
 } => {
 	const around = pauseNeighbours(rows, row);
-	const pause: PauseWrite = { before: row.pause, after: null, marked: markOf(day, row, row) };
+	const pause: PauseWrite = { before: row.pause, after: null, marked: markOf(day, row) };
 	if (!around) {
 		return { run: () => savePauses(db, uid, pause), locked: false, longer: null, before: null };
 	}
@@ -99,7 +100,7 @@ export const newPause = (db: Firestore, uid: Id, gap: Span, day: PauseDay): Prom
 	savePauses(db, uid, {
 		before: null,
 		after: { id: newBreakId(db, uid), start: gap.start, end: gap.end, kind: 'other' },
-		marked: markOf(day, gap, gap)
+		marked: markOf(day, gap)
 	});
 
 export interface PausEfterhandInput {
@@ -151,7 +152,7 @@ export function usePausEfterhand(input: PausEfterhandInput) {
 				const pause: PauseWrite = {
 					before: row.pause,
 					after: changed(db, uid, row, span),
-					marked: markOf(day, row, row)
+					marked: markOf(day, row)
 				};
 				write(() =>
 					around
@@ -176,7 +177,7 @@ export function usePausEfterhand(input: PausEfterhandInput) {
 			onFill={onFill && (() => onFill({ start: row.start, end: row.end }))}
 			onUnmark={
 				row.pause === null && day.pauses.marked
-					? () => write(() => unmarkDay(db, uid, dateOf(row.start)))
+					? () => write(() => unmarkDay(db, uid, day.date))
 					: undefined
 			}
 			onClose={() => setOpen(null)}

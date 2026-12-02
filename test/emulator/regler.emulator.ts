@@ -67,6 +67,7 @@ import {
 } from '../../src/data/skrivning.ts';
 import { timerEntry } from '../../src/domain/timer.ts';
 import { startDocuments } from '../../src/domain/komigang.ts';
+import { dateOf, startOfDay } from '../../src/domain/tid.ts';
 import { assignment, code, receiver, report, work } from '../../src/domain/testdata.ts';
 import { removeDevice, saveDevice, saveSettings } from '../../src/data/paminnelser.ts';
 import type { Break, Entry, Report } from '../../src/domain/types.ts';
@@ -1392,6 +1393,48 @@ describe('the data layer’s writes pass the rules', () => {
 			end: stop,
 			kind: 'errand'
 		});
+	});
+
+	it('an open pause forgotten overnight ends at midnight when stopped (ADR 0022)', async () => {
+		const db = owner();
+		const now = Date.now();
+		const since = startOfDay(dateOf(now)) - 60 * 60_000;
+		const open = {
+			assignmentId: 'a1',
+			subject: { kind: 'code' as const, codeId: 'c1' },
+			start: since,
+			pausedSince: since,
+			pauseKind: 'lunch' as const
+		};
+		await create(db, 'state/timer', timerCodec.toData(open));
+		await stopPausedTimer(db, OWNER, open, now);
+		expect((await getDoc(at(db, 'state/timer'))).exists()).toBe(false);
+		expect(await breakAt(db, `timer-${since}`)).toMatchObject({
+			start: since,
+			end: startOfDay(dateOf(now))
+		});
+	});
+
+	it('an open pause ended on a day with the old mark ends the mark and keeps its gaps as pauses (ADR 0022)', async () => {
+		const db = owner();
+		const now = Date.now();
+		const today = dateOf(now);
+		await allowed(create(db, `pauses/${today}`, {}));
+		const timer = {
+			assignmentId: 'a1',
+			subject: { kind: 'code' as const, codeId: 'c1' },
+			start: now - 60 * 60_000
+		};
+		await startTimer(db, OWNER, timer);
+		const open = await startOpenPause(db, OWNER, timer, 'lunch', now - 10 * 60_000);
+		const gap = { start: now - 3 * 3_600_000, end: now - 2 * 3_600_000 };
+		await moveTimerStart(db, OWNER, open, Date.now(), null, { date: today, gaps: [gap] });
+		expect((await getDoc(at(db, `pauses/${today}`))).exists()).toBe(false);
+		const breaks = (await getDocs(collection(db, 'users', OWNER, 'breaks'))).docs.map((d) =>
+			breakCodec.fromData(d.id, d.data())
+		);
+		expect(breaks.map((b) => b.kind).sort()).toEqual(['lunch', 'other']);
+		expect(breaks.find((b) => b.kind === 'other')).toMatchObject(gap);
 	});
 
 	it('deleting the pause the timer is in deletes the interval before and runs from its start (issue 115)', async () => {

@@ -20,7 +20,7 @@ import {
 } from '../../src/data/dokument.ts';
 import { absenceCountings } from '../../src/domain/flex.ts';
 import { freeDaysByDate } from '../../src/domain/helgdagar.ts';
-import { splitByDay } from '../../src/domain/intervall.ts';
+import { dateOf } from '../../src/domain/tid.ts';
 import type { Receiver } from '../../src/domain/types.ts';
 import type { ReminderEffects } from './paminnelser.ts';
 
@@ -98,11 +98,9 @@ export const reminderEffects: ReminderEffects = {
 			countings: absenceCountings(absenceTypes),
 			timer: timer.exists ? timerCodec.fromData('timer', timer.data()!) : null,
 			now,
-			// The days with the old mark or a pause of its own (ADR 0022).
-			pauses: new Set([
-				...pauses.docs.map((d) => d.id),
-				...breaks.flatMap((b) => splitByDay(b).map((part) => part.date))
-			])
+			// The days with the old mark or a pause of its own that begins on them (ADR 0022): a pause
+			// that runs past midnight does not make the next day one with time.
+			pauses: new Set([...pauses.docs.map((d) => d.id), ...breaks.map((b) => dateOf(b.start))])
 		};
 	},
 	devices: (uid) => all(`users/${uid}/devices`, deviceCodec),

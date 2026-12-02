@@ -207,7 +207,7 @@ export function useStart(
 	// timer.
 	const stopTimerAt = (running: Timer, end: UtcMillis, known: readonly Report[]) =>
 		stopsWithoutEntry(running, end)
-			? stopPausedTimer(db, uid, running, end, currentBreak)
+			? stopPausedTimer(db, uid, running, end, currentBreak, timerMark)
 			: stopTimer(db, uid, running, end, known);
 
 	const stopAt = (running: Timer, end: UtcMillis) => {
@@ -310,6 +310,12 @@ export function useStart(
 			: null;
 	const colourOf = (entry: Pick<Entry, 'assignmentId' | 'subject'>) => codeColour(entry, codes);
 	const todays = withTimer.filter((e) => isOnDay(e, today));
+	// Today's old mark, which goes when the timer writes the pause it is in on today (ADR 0022).
+	const pauseStart = timer?.pausedSince ?? currentBreak?.start ?? null;
+	const timerMark =
+		pauseStart !== null && dateOf(pauseStart) === today
+			? markedDay(todays, pauses, today, null)
+			: null;
 	const day: StartDay | null = loading
 		? null
 		: {
@@ -361,11 +367,11 @@ export function useStart(
 		if (action === 'stoppa' && timer && (isOpenPause(timer) || !isTimerForgotten(timer, at))) {
 			save = () =>
 				stopsWithoutEntry(timer, at)
-					? stopPausedTimer(db, uid, timer, at, currentBreak)
+					? stopPausedTimer(db, uid, timer, at, currentBreak, timerMark)
 					: stopTimer(db, uid, timer, at, known);
 		}
 		save?.().catch(() => setProblem('failed'));
-	}, [db, uid, shortcut, loading, timer, next, reports, online, currentBreak]);
+	}, [db, uid, shortcut, loading, timer, next, reports, online, currentBreak, timerMark]);
 
 	const code = names?.code ?? '';
 	const pauseArc =
@@ -421,7 +427,7 @@ export function useStart(
 				(entries ?? []).filter((e) => e.time.kind === 'interval' && e.time.end <= gap.start)
 			)
 		);
-	const pauseDay = { entries: todays, pauses };
+	const pauseDay = { date: today, entries: todays, pauses };
 	const pauseSheet = usePausEfterhand({
 		...sheetInput,
 		timer: timer ?? null,
@@ -531,7 +537,8 @@ export function useStart(
 											uid,
 											timer,
 											Math.max(Date.now(), timer.pausedSince ?? 0),
-											currentBreak
+											currentBreak,
+											timerMark
 										)
 									),
 								onChange: () => setPausing('change')
@@ -552,7 +559,17 @@ export function useStart(
 							online={online}
 							onSave={(from, until) =>
 								write(() =>
-									savePause(db, uid, timer, beforePause, from, until, reports ?? [], currentBreak)
+									savePause(
+										db,
+										uid,
+										timer,
+										beforePause,
+										from,
+										until,
+										reports ?? [],
+										currentBreak,
+										timerMark
+									)
 								)
 							}
 							onDelete={
@@ -609,8 +626,8 @@ export function useStart(
 									onStop: (end) =>
 										write(() =>
 											end > Date.now() - DAY + MINUTE
-												? moveTimerStart(db, uid, timer, end, currentBreak)
-												: stopPausedTimer(db, uid, timer, end, currentBreak)
+												? moveTimerStart(db, uid, timer, end, currentBreak, timerMark)
+												: stopPausedTimer(db, uid, timer, end, currentBreak, timerMark)
 										),
 									onDismiss: () => setDismissed(timer.start)
 								}

@@ -280,7 +280,14 @@ describe('useStart', () => {
 			expect(screen.getByText('1 h 40')).toBeTruthy();
 			expect(screen.queryByRole('button', { name: 'Lunch' })).toBeNull();
 			await u.click(screen.getByRole('button', { name: 'Tillbaka nu' }));
-			expect(writes.moveTimerStart).toHaveBeenCalledWith({}, 'testperson-1', timer, NOW, pause);
+			expect(writes.moveTimerStart).toHaveBeenCalledWith(
+				{},
+				'testperson-1',
+				timer,
+				NOW,
+				pause,
+				null
+			);
 			await u.click(screen.getByRole('button', { name: 'Ändra pausen' }));
 			await u.click(screen.getByRole('radio', { name: '1 h' }));
 			await u.click(screen.getByRole('button', { name: 'Spara' }));
@@ -292,10 +299,18 @@ describe('useStart', () => {
 				at('2026-11-25', '09:45'),
 				at('2026-11-25', '10:45'),
 				[],
-				pause
+				pause,
+				null
 			);
 			await u.click(screen.getByRole('button', { name: 'Stoppa timern' }));
-			expect(writes.stopPausedTimer).toHaveBeenCalledWith({}, 'testperson-1', timer, NOW, pause);
+			expect(writes.stopPausedTimer).toHaveBeenCalledWith(
+				{},
+				'testperson-1',
+				timer,
+				NOW,
+				pause,
+				null
+			);
 			expect(writes.stopTimer).not.toHaveBeenCalled();
 		});
 
@@ -369,6 +384,7 @@ describe('useStart', () => {
 				'testperson-1',
 				open,
 				at('2026-11-25', '12:10'),
+				null,
 				null
 			);
 			// The pause's row opens the same sheet as Ändra pausen.
@@ -392,9 +408,27 @@ describe('useStart', () => {
 				'testperson-1',
 				open,
 				at('2026-11-25', '12:10'),
+				null,
 				null
 			);
 			expect(writes.stopTimer).not.toHaveBeenCalled();
+		});
+
+		it('ends the old mark of the day when the pause is written, and keeps its gaps as pauses (ADR 0022)', async () => {
+			vi.setSystemTime(at('2026-11-25', '12:10'));
+			const u = user();
+			render(<Harness />);
+			const open: Timer = { ...running(lunchTime), pausedSince: lunchTime, pauseKind: 'lunch' };
+			feed({
+				timer: open,
+				entries: [work('2026-11-25', '07:00', '08:00'), work('2026-11-25', '08:15', '11:52')]
+			});
+			act(() => listeners.pause({ breaks: [], marked: true }));
+			await u.click(screen.getByRole('button', { name: 'Tillbaka nu' }));
+			expect(writes.moveTimerStart.mock.calls[0]![5]).toEqual({
+				date: '2026-11-25',
+				gaps: [{ start: at('2026-11-25', '08:00'), end: at('2026-11-25', '08:15') }]
+			});
 		});
 
 		it('changes the code in a pause without writing the pause as work', async () => {
@@ -422,6 +456,7 @@ describe('useStart', () => {
 				'testperson-1',
 				open,
 				at('2026-11-24', '22:35'),
+				null,
 				null
 			);
 			// The stop writes nothing, so it does not ask first.
@@ -441,6 +476,7 @@ describe('useStart', () => {
 				'testperson-1',
 				{ ...running(since), pausedSince: since, pauseKind: 'lunch' },
 				at('2026-11-23', '12:30'),
+				null,
 				null
 			);
 		});

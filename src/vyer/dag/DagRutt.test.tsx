@@ -321,6 +321,27 @@ describe('DagRutt', () => {
 		expect(screen.getByText('Lucka 15:00–15:30')).toBeTruthy();
 	});
 
+	it('leaves the pause the timer is in to the start page (ADR 0022)', () => {
+		vi.useFakeTimers({ now: at(DAY, '12:10'), toFake: ['Date'] });
+		try {
+			harness();
+			feed([work(DAY, '08:00', '12:00')], [], [], {
+				breaks: [{ id: 'timer-1', start: at(DAY, '12:00'), end: at(DAY, '12:40'), kind: 'lunch' }],
+				marked: false
+			});
+			act(() =>
+				feeds.timer({
+					assignmentId: 'a1',
+					subject: { kind: 'code', codeId: 'c1' },
+					start: at(DAY, '12:40')
+				})
+			);
+			expect(screen.queryByText('Lunch 12:00–12:40')).toBeNull();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('opens an interval and adds one with the latest code', async () => {
 		harness();
 		feed([work(DAY, '08:00', '09:00', 'c2')]);

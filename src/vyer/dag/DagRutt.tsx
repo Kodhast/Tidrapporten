@@ -24,14 +24,20 @@ import {
 import { freeDaysByDate } from '../../domain/helgdagar.ts';
 import { codeColour } from '../../domain/hjul.ts';
 import { gapsOnDay, subtract, type Span } from '../../domain/intervall.ts';
-import { markedDay, NO_PAUSES, pauseSpans, type DayPauses } from '../../domain/pauser.ts';
+import {
+	markedDay,
+	NO_PAUSES,
+	pauseSpans,
+	timerBreak,
+	type DayPauses
+} from '../../domain/pauser.ts';
 import {
 	standardDayPauses,
 	standardDayRest,
 	standardDaySuggestion
 } from '../../domain/standarddag.ts';
 import { addDays, dateOf, isoWeekOf } from '../../domain/tid.ts';
-import { startChoice, timerCodeGroups, type CodeChoice } from '../../domain/timer.ts';
+import { isPaused, startChoice, timerCodeGroups, type CodeChoice } from '../../domain/timer.ts';
 import type {
 	AbsenceType,
 	Assignment,
@@ -43,7 +49,7 @@ import type {
 	Report,
 	Timer
 } from '../../domain/types.ts';
-import { useCodes } from '../lyssnare.ts';
+import { useCodes, useNow } from '../lyssnare.ts';
 import { replaceRoute } from '../rutter.ts';
 import { DagVy } from './DagVy';
 import { useIntervallArk } from './useIntervallArk';
@@ -65,6 +71,7 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 	const [freeDays, setFreeDays] = useState<FreeDay[] | null>(null);
 	const [reports, setReports] = useState<{ week: IsoWeek; values: Report[] } | null>(null);
 	const [today] = useState(() => dateOf(Date.now()));
+	const now = useNow();
 	// Today's rest of the standard day waits for the timer to stop (issue 117).
 	const [timer, setTimer] = useState<Timer | null | undefined>(undefined);
 	useEffect(() => watchTimer(db, uid, setTimer, () => setTimer(null)), [db, uid]);
@@ -106,7 +113,7 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 	const loading = entries === null || assignments === null || knownReports === null;
 	const shown = entries ?? [];
 	const pauses = dayPauses?.date === date ? dayPauses.pauses : NO_PAUSES;
-	const pauseDay = { entries: shown, pauses };
+	const pauseDay = { date, entries: shown, pauses };
 
 	const groups = timerCodeGroups(assignments ?? [], codes, date);
 	const assignmentName = (id: Id) => (assignments ?? []).find((a) => a.id === id)?.name ?? '';
@@ -154,7 +161,12 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 		day: pauseDay,
 		write
 	});
-	const rows = dayRows(shown, date, pauses);
+	// The pause the timer is in is the start page's to change, with the timer (ADR 0022).
+	const current = timer && isPaused(timer, now) ? timerBreak(timer.start, pauses.breaks) : null;
+	const rows = dayRows(shown, date, {
+		...pauses,
+		breaks: pauses.breaks.filter((b) => b !== current)
+	});
 	const daysPauses = pauseSpans(shown, pauses, date);
 
 	// The standard day as intervals, with their ids set when they are added.

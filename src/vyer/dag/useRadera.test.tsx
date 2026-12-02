@@ -61,7 +61,7 @@ function Harness({
 		describe: () => 'Uppdrag A · Utveckling',
 		timer,
 		entries,
-		day: { entries, pauses },
+		day: { date: DAY, entries, pauses },
 		write: (save) => void save()
 	});
 	return (

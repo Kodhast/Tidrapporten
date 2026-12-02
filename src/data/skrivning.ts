@@ -15,7 +15,8 @@ import {
 } from 'firebase/firestore';
 import type { Span } from '../domain/intervall.ts';
 import { entryChange, reportChange } from '../domain/lasning.ts';
-import { MAX_BREAK, timerBreakId } from '../domain/pauser.ts';
+import { timerBreakId } from '../domain/pauser.ts';
+import { addDays, dateOf, startOfDay } from '../domain/tid.ts';
 import {
 	openPauseFrom,
 	stopsWithoutEntry,
@@ -192,7 +193,9 @@ export interface PauseWrite {
 const writePause = (db: Firestore, uid: Id, writes: Writes, change: PauseWrite): void => {
 	const { before, after, marked } = change;
 	const ref = (id: Id) => userDoc(db, uid, userPath('breaks', id));
-	// A pause from the timer is named by its start, so a moved start is a new document.
+	// A pause from the timer is named by its start, so a moved start is a new document. Two devices
+	// that end the same pause write the same document: the second write is refused, as its change
+	// to the timer is.
 	if (before && (!after || after.id !== before.id)) writes.delete(ref(before.id));
 	if (after && before?.id === after.id) {
 		writes.update(ref(after.id), { ...breakCodec.toData(after), ...updateMeta() });
@@ -368,12 +371,14 @@ export const stopPausedTimer = async (
 	uid: Id,
 	timer: Timer,
 	at: UtcMillis,
-	current: Break | null = null
+	current: Break | null = null,
+	/** The old mark of the pause's day, which goes when the pause is written (ADR 0022). */
+	marked: MarkedDay | null = null
 ): Promise<void> => {
 	const batch = writeBatch(db);
 	batch.delete(userDoc(db, uid, timerPath));
 	const pause = endedPause(timer, at, current);
-	if (pause) writePause(db, uid, batch, pause);
+	if (pause) writePause(db, uid, batch, { ...pause, marked });
 	await batch.commit();
 };
 
@@ -389,8 +394,8 @@ const endedPause = (timer: Timer, at: UtcMillis, current: Break | null): PauseWr
 		const after: Break = {
 			id: timerBreakId(since),
 			start: since,
-			// A pause is at most 24 hours (ADR 0022), as an open pause forgotten for days is not.
-			end: Math.min(at, since + MAX_BREAK),
+			// An open pause forgotten overnight ends at midnight, so that it does not take the next day.
+			end: Math.min(at, startOfDay(addDays(dateOf(since), 1))),
 			kind: timer.pauseKind ?? 'other'
 		};
 		return { before: null, after };
@@ -402,8 +407,7 @@ const endedPause = (timer: Timer, at: UtcMillis, current: Break | null): PauseWr
 /**
  * Puts a pause on the running timer (issue 95), in one batch: the entry so far ends where the
  * pause begins, the timer starts again with the same code where it ends (which may be ahead), and
- * the pause is written as a pause of its own with its kind (ADR 0022), named by its start so that
- * two devices write one. The caller has checked that the pause begins at least a minute after the
+ * the pause is written as a pause of its own with its kind (ADR 0022), named by its start. The caller has checked that the pause begins at least a minute after the
  * timer's start.
  */
 export const pauseTimer = async (
@@ -498,7 +502,8 @@ export const moveTimerStart = (
 	uid: Id,
 	timer: Timer,
 	start: UtcMillis,
-	current: Break | null = null
+	current: Break | null = null,
+	marked: MarkedDay | null = null
 ) =>
 	withTimer(db, uid, timer, (transaction, ref) => {
 		transaction.update(ref, {
@@ -506,7 +511,7 @@ export const moveTimerStart = (
 			...updateMeta()
 		});
 		const pause = movedPauseEnd(timer, start, current);
-		if (pause) writePause(db, uid, transaction, pause);
+		if (pause) writePause(db, uid, transaction, { ...pause, marked });
 	});
 
 /** The pause's change when the timer starts again at `start` (see moveTimerStart). */
@@ -559,7 +564,8 @@ export const savePause = (
 	from: UtcMillis,
 	until: UtcMillis | null,
 	reports: readonly Report[] = [],
-	current: Break | null = null
+	current: Break | null = null,
+	marked: MarkedDay | null = null
 ) =>
 	withTimer(db, uid, timer, (transaction, ref) => {
 		if (before?.time.kind === 'interval' && before.time.end !== from) {
@@ -575,7 +581,7 @@ export const savePause = (
 		transaction.update(ref, { ...timerCodec.toData(next), ...updateMeta() });
 		const after: Break | null =
 			until === null ? null : { id: timerBreakId(from), start: from, end: until, kind };
-		if (current || after) writePause(db, uid, transaction, { before: current, after });
+		if (current || after) writePause(db, uid, transaction, { before: current, after, marked });
 	});
 
 /**
