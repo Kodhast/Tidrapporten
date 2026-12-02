@@ -19,8 +19,6 @@ import type { Timer, UtcMillis } from '../../domain/types.ts';
 
 const MINUTE = 60_000;
 
-const lengthLabel = (minutes: number) => minutesLabel(minutes);
-
 const storageKey = (kind: PauseKind) => `tidrapporten.paus.${kind}`;
 
 const isOffered = (minutes: number) => (PAUSE_LENGTHS as readonly number[]).includes(minutes);
@@ -127,7 +125,7 @@ export function PausArk({ kind, timer, now, code, onSave, onClose }: PausArkProp
 					aria-labelledby="paus-langd"
 					options={lengths.map((length) => ({
 						value: String(length),
-						label: lengthLabel(length)
+						label: minutesLabel(length)
 					}))}
 					value={String(minutes)}
 					onChange={(value) => setMinutes(Number(value))}

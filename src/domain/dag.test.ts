@@ -280,6 +280,20 @@ describe('newIntervalSpan', () => {
 		);
 	});
 
+	it('starts at the next whole minute after an interval that ended within one', () => {
+		const stopped = {
+			...work(today, '12:00', '12:00'),
+			time: {
+				kind: 'interval' as const,
+				start: at(today, '12:00'),
+				end: at(today, '13:15') + 23_000
+			}
+		};
+		expect(newIntervalSpan({ date: today, now, entries: [stopped] })).toEqual(
+			span('13:16', '14:20')
+		);
+	});
+
 	it('another day ends an hour after the start', () => {
 		const entries = [work('2026-11-30', '08:00', '16:30')];
 		expect(newIntervalSpan({ date: '2026-11-30', now, entries })).toEqual({

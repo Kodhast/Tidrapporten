@@ -490,6 +490,15 @@ describe('useStart', () => {
 		expect(screen.queryByRole('status')).toBeNull();
 	});
 
+	it('takes the notice away when the stop is refused', async () => {
+		writes.stopTimer.mockRejectedValue(new Error('permission-denied'));
+		render(<Harness />);
+		feed({ timer: running(at('2026-11-25', '08:05')) });
+		await user().click(screen.getByRole('button', { name: 'Stoppa timern' }));
+		expect(await screen.findByText('Det gick inte att spara timern')).toBeTruthy();
+		expect(screen.queryByText('Timern stoppad 09:47')).toBeNull();
+	});
+
 	it('hides the notice after a stop by itself', async () => {
 		vi.useFakeTimers({ now: NOW });
 		render(<Harness />);

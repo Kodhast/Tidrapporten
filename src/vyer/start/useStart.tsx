@@ -214,7 +214,13 @@ export function useStart(
 				? null
 				: { id: timerEntry(running, end).id, end: timerEnd(running, end) }
 		);
-		write(() => stopTimerAt(running, end, reports ?? []));
+		write(() =>
+			stopTimerAt(running, end, reports ?? []).catch((error: unknown) => {
+				// A refused stop wrote no interval to change.
+				setStopped(null);
+				throw error;
+			})
+		);
 	};
 
 	const start = (choice: CodeChoice) => {

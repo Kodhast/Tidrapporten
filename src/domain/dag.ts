@@ -187,7 +187,7 @@ export const parsePauseSpan = (
 
 /**
  * The times a new interval opens with (issue 117): it starts where the day's latest interval
- * ended, else at the first pass of the assignment's standard day, else 08:00; it ends now when the
+ * ended (the next whole minute), else at the first pass of the assignment's standard day, else 08:00; it ends now when the
  * day is today and now is after the start, else an hour after the start. Now is cut to the minute.
  */
 export const newIntervalSpan = ({
@@ -208,8 +208,12 @@ export const newIntervalSpan = ({
 			: []
 	);
 	const firstPass = sortedSlots(assignment?.standardDay ?? []).find((s) => !isPause(s));
+	// A stopped timer ends within a minute; the sheet's fields have whole minutes, so the next
+	// minute is where nothing overlaps.
 	const start =
-		ends.length > 0 ? Math.max(...ends) : atLocalTime(date, firstPass?.start ?? '08:00');
+		ends.length > 0
+			? Math.ceil(Math.max(...ends) / MINUTE) * MINUTE
+			: atLocalTime(date, firstPass?.start ?? '08:00');
 	const minute = Math.floor(now / MINUTE) * MINUTE;
 	return { start, end: dateOf(now) === date && minute > start ? minute : start + 60 * MINUTE };
 };
