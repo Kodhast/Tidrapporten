@@ -12,7 +12,7 @@ import {
 	watchCollection
 } from '../../data/installningar.ts';
 import { addEntries } from '../../data/skrivning.ts';
-import { watchReportsFrom } from '../../data/timer.ts';
+import { watchReportsFrom, watchTimer } from '../../data/timer.ts';
 import {
 	dayRows,
 	daySum,
@@ -24,7 +24,11 @@ import {
 import { freeDaysByDate } from '../../domain/helgdagar.ts';
 import { codeColour } from '../../domain/hjul.ts';
 import { gapsOnDay, type Span } from '../../domain/intervall.ts';
-import { standardDayPauses, standardDaySuggestion } from '../../domain/standarddag.ts';
+import {
+	standardDayPauses,
+	standardDayRest,
+	standardDaySuggestion
+} from '../../domain/standarddag.ts';
 import { addDays, dateOf, isoWeekOf } from '../../domain/tid.ts';
 import { startChoice, timerCodeGroups, type CodeChoice } from '../../domain/timer.ts';
 import type {
@@ -35,7 +39,8 @@ import type {
 	Id,
 	IsoDate,
 	IsoWeek,
-	Report
+	Report,
+	Timer
 } from '../../domain/types.ts';
 import { useCodes } from '../lyssnare.ts';
 import { replaceRoute } from '../rutter.ts';
@@ -59,6 +64,9 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 	const [freeDays, setFreeDays] = useState<FreeDay[] | null>(null);
 	const [reports, setReports] = useState<{ week: IsoWeek; values: Report[] } | null>(null);
 	const [today] = useState(() => dateOf(Date.now()));
+	// Today's rest of the standard day waits for the timer to stop (issue 117).
+	const [timer, setTimer] = useState<Timer | null | undefined>(undefined);
+	useEffect(() => watchTimer(db, uid, setTimer, () => setTimer(null)), [db, uid]);
 	const [problem, setProblem] = useState<'read' | 'save' | null>(null);
 	const fail = () => setProblem('read');
 
@@ -153,9 +161,16 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 					freeDays: freeDaysByDate(freeDays),
 					reports: knownReports
 				};
+	// An empty day gets the whole standard day, a begun one what is left of it (issue 117).
+	const rest = shown.length > 0;
 	const suggested = !suggestionInput
 		? []
-		: standardDaySuggestion(suggestionInput).map((s, i): Entry => ({
+		: (rest
+				? timer === undefined
+					? []
+					: standardDayRest({ ...suggestionInput, timerStart: timer?.start ?? null })
+				: standardDaySuggestion(suggestionInput)
+			).map((s, i): Entry => ({
 				id: `forslag-${i}`,
 				assignmentId: s.assignmentId,
 				subject: { kind: 'code', codeId: s.codeId },
@@ -163,13 +178,17 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 				note: ''
 			}));
 	// The standard day's pauses, and the gaps between passes, mark the day once added (issue 104).
-	const pauses = suggestionInput ? standardDayPauses(suggestionInput) : [];
-	const suggestedPauses = [
-		...pauses,
-		...gapsOnDay(suggested, date).filter(
-			(g) => !pauses.some((p) => p.start < g.end && g.start < p.end)
-		)
-	];
+	// For the rest of a begun day, the gaps left between its time and the suggestion (issue 117).
+	const pauses = suggestionInput && !rest ? standardDayPauses(suggestionInput) : [];
+	const suggestedPauses =
+		suggested.length === 0
+			? []
+			: [
+					...pauses,
+					...gapsOnDay(rest ? [...shown, ...suggested] : suggested, date).filter(
+						(g) => !pauses.some((p) => p.start < g.end && g.start < p.end)
+					)
+				];
 	const suggestion =
 		suggested.length > 0
 			? {
@@ -177,7 +196,8 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 						...suggested.map((e) => ({ span: e.time as Span, name: describe(e) })),
 						...suggestedPauses.map((span) => ({ span, name: null }))
 					].sort((a, b) => a.span.start - b.span.start),
-					sum: daySum(suggested, date).total
+					sum: daySum(rest ? [...shown, ...suggested] : suggested, date).total,
+					rest
 				}
 			: null;
 	const acceptSuggestion = () =>
@@ -186,7 +206,7 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 				db,
 				uid,
 				suggested.map((e) => ({ ...e, id: newEntryId(db, uid) })),
-				suggestedPauses.length > 0 ? date : undefined
+				suggestedPauses.length > 0 && !paused ? date : undefined
 			)
 		);
 

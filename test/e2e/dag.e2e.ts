@@ -176,6 +176,36 @@ test('two overlapping intervals warn but are saved', async ({ page, request }) =
 	await expect.poll(async () => (await stored(request, user, 'entries')).length).toBe(2);
 });
 
+test('an interval inside another splits it with one press (issue 117)', async ({
+	page,
+	request
+}) => {
+	const user = uid('dela');
+	await seedAssignment(request, user, ['Utveckling', 'Möten']);
+	await seedEntry(request, user, 'e1', '12:30', '18:00');
+	await signIn(page, user);
+	await openDay(page);
+
+	await page.getByRole('button', { name: 'Lägg till intervall' }).click();
+	const sheet = page.getByRole('dialog', { name: 'Nytt intervall' });
+	await pickTime(page, sheet, 'Start', '15:00');
+	await pickTime(page, sheet, 'Slut', '16:00');
+	await sheet.getByRole('button', { name: 'Möten' }).click();
+	await sheet.getByRole('button', { name: 'Dela det' }).click();
+	await expect(
+		sheet.getByText('Det blir 12:30–15:00 och 16:00–18:00 när du sparar.')
+	).toBeVisible();
+	await sheet.getByRole('button', { name: 'Spara' }).click();
+	await expect(sheet).toBeHidden();
+
+	await expect(page.getByRole('button', { name: /12:30–15:00/ })).toBeVisible();
+	await expect(page.getByRole('button', { name: /15:00–16:00/ })).toBeVisible();
+	await expect(page.getByRole('button', { name: /16:00–18:00/ })).toBeVisible();
+	await expect(page.getByText('Två intervall överlappar')).toBeHidden();
+	await expect.poll(async () => (await stored(request, user, 'entries')).length).toBe(3);
+	await expect.poll(() => endOnServer(request, user, 'e1')).toBe(atLocalTime(DAY, '15:00'));
+});
+
 test('a correction in a sent week needs a reason and is logged', async ({ page, request }) => {
 	const user = uid('skickad');
 	await seedAssignment(request, user, ['Utveckling']);

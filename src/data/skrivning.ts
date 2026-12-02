@@ -150,19 +150,19 @@ export const saveEntry = async (
 };
 
 /**
- * Adds whole-day absence on several days in one batch (issue 118), each entry with a log entry
- * when its week is sent, with the reason. As saveEntry, a batch is queued offline, so the caller
+ * Several entry changes in one batch, each with its log entry in a sent week (issue 117: an
+ * overlap that is fixed changes the other interval with the one saved). As saveEntry, the caller
  * must not offer it in a sent week while offline.
  */
-export const addAbsenceDays = async (
+export const saveEntries = async (
 	db: Firestore,
 	uid: Id,
-	entries: readonly Entry[],
+	changes: readonly (readonly [Entry | null, Entry | null])[],
 	reports: readonly Report[],
 	reason = ''
 ): Promise<void> => {
 	const batch = writeBatch(db);
-	for (const entry of entries) writeEntry(db, uid, batch, null, entry, reports, reason);
+	for (const [before, after] of changes) writeEntry(db, uid, batch, before, after, reports, reason);
 	await batch.commit();
 };
 

@@ -7,7 +7,7 @@ import userEvent from '@testing-library/user-event';
 import type { Firestore } from 'firebase/firestore';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { absenceTypes, assignment, at, code, report, work } from '../../domain/testdata.ts';
-import type { Assignment, Entry, Report } from '../../domain/types.ts';
+import type { Assignment, Entry, Report, Timer } from '../../domain/types.ts';
 import { DagRutt } from './DagRutt';
 
 const feeds = vi.hoisted(() => ({
@@ -15,6 +15,7 @@ const feeds = vi.hoisted(() => ({
 	pause: (() => {}) as (paused: boolean) => void,
 	reports: (() => {}) as (reports: Report[]) => void,
 	reportsFrom: '' as string,
+	timer: (() => {}) as (timer: Timer | null) => void,
 	collections: new Map<string, (values: unknown[]) => void>()
 }));
 
@@ -33,6 +34,10 @@ vi.mock('../../data/dag.ts', () => ({
 }));
 
 vi.mock('../../data/timer.ts', () => ({
+	watchTimer: (_db: unknown, _uid: unknown, on: typeof feeds.timer) => {
+		feeds.timer = on;
+		return () => {};
+	},
 	watchReportsFrom: (_db: unknown, _uid: unknown, week: string, on: typeof feeds.reports) => {
 		feeds.reportsFrom = week;
 		feeds.reports = on;
@@ -97,6 +102,7 @@ const feed = (
 		feeds.collections.get('freeDays')?.([]);
 		feeds.day(entries);
 		feeds.pause(false);
+		feeds.timer(null);
 		feeds.reports(reports);
 	});
 	act(() => {
@@ -111,6 +117,32 @@ const harness = (online = true) =>
 	render(<DagRutt db={{} as Firestore} uid="testperson-1" date={DAY} online={online} />);
 
 describe('DagRutt', () => {
+	it('offers the rest of the standard day on a begun day and adds it (issue 117)', async () => {
+		harness();
+		feed(
+			[work(DAY, '09:00', '10:30', 'c2')],
+			[],
+			[
+				{ start: '08:00', end: '17:00', codeId: 'c1' },
+				{ kind: 'pause', start: '12:00', end: '12:30', codeId: '' }
+			]
+		);
+		expect(screen.getByText('FÖRSLAG · RESTEN AV STANDARDDAGEN')).toBeTruthy();
+		// 1:30 + 1 + 1:30 + 4:30.
+		expect(screen.getByText('Dagen blir 8 h 30 min')).toBeTruthy();
+		await userEvent.click(screen.getByRole('button', { name: 'Lägg in resten' }));
+		const [, , added, pauseDate] = writes.addEntries.mock.calls[0]!;
+		expect(
+			(added as Entry[]).map((e) => (e.time.kind === 'interval' ? [e.time.start, e.time.end] : []))
+		).toEqual([
+			[at(DAY, '08:00'), at(DAY, '09:00')],
+			[at(DAY, '10:30'), at(DAY, '12:00')],
+			[at(DAY, '12:30'), at(DAY, '17:00')]
+		]);
+		// The lunch between them is a pause.
+		expect(pauseDate).toBe(DAY);
+	});
+
 	it('adds the standard day of an empty workday in one write', async () => {
 		harness();
 		feed(
