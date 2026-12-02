@@ -11,7 +11,7 @@ import { assignment, at, code, employer, work } from '../../domain/testdata.ts';
 import { timerCodeGroups } from '../../domain/timer.ts';
 import type { Timer } from '../../domain/types.ts';
 import { StartVy, type StartDay, type StartVyProps } from './StartVy';
-import { turnWheels } from '../tidshjul.test-helper.ts';
+import { pickTime, turnWheels } from '../tidshjul.test-helper.ts';
 
 beforeAll(() => {
 	// jsdom has <dialog> but not showModal() or close(), which the sheets use (web-ui-react 0002).
@@ -138,13 +138,53 @@ describe('StartVy', () => {
 		render(<StartVy {...props({ timer: running, onChoose })} />);
 		await user.click(screen.getByRole('button', { name: /^Byt tidkod/ }));
 		const sheet = screen.getByRole('dialog', { name: 'Välj tidkod' });
-		expect(within(sheet).getByText('Timern fortsätter med den nya koden från nu.')).toBeTruthy();
+		expect(within(sheet).getByText('Timern fortsätter med den nya koden.')).toBeTruthy();
+		expect(within(sheet).getByRole('textbox', { name: 'Från' })).toHaveProperty('value', '09:47');
 		expect(within(sheet).getByRole('heading', { name: 'Uppdrag B' })).toBeTruthy();
 		expect(within(sheet).getByRole('button', { name: /^Utveckling/ }).textContent).toContain(
 			'Vald'
 		);
 		await user.click(within(sheet).getByRole('button', { name: /^Förvaltning/ }));
-		expect(onChoose).toHaveBeenCalledWith({ assignmentId: 'a2', codeId: 'c9' });
+		// Untouched, the change is from now.
+		expect(onChoose).toHaveBeenCalledWith({ assignmentId: 'a2', codeId: 'c9' }, null);
+	});
+
+	it('changes the code from an earlier time, not before the timer’s first minute (issue 117)', async () => {
+		const user = userEvent.setup();
+		const onChoose = vi.fn();
+		render(<StartVy {...props({ timer: running, onChoose })} />);
+		await user.click(screen.getByRole('button', { name: /^Byt tidkod/ }));
+		await pickTime(user, 'Från', '08:05');
+		expect(screen.getByText('Bytet kan ske tidigast 08:06')).toBeTruthy();
+		await user.click(screen.getByRole('button', { name: /^Möten/ }));
+		expect(onChoose).not.toHaveBeenCalled();
+		await pickTime(user, 'Från', '09:20');
+		await user.click(screen.getByRole('button', { name: /^Möten/ }));
+		expect(onChoose).toHaveBeenCalledWith(
+			{ assignmentId: 'a1', codeId: 'c2' },
+			at('2026-11-25', '09:20')
+		);
+	});
+
+	it('offers no earlier time without a timer, in a pause or in its first two minutes', async () => {
+		const user = userEvent.setup();
+		const { rerender } = render(<StartVy {...props()} />);
+		await user.click(screen.getByRole('button', { name: /^Byt tidkod/ }));
+		expect(screen.queryByRole('textbox', { name: 'Från' })).toBeNull();
+		rerender(<StartVy {...props({ timer: running, now: start + 90_000 })} />);
+		expect(screen.queryByRole('textbox', { name: 'Från' })).toBeNull();
+	});
+
+	it('adds an interval from Idag, and offers to change the end after a stop (issue 117)', async () => {
+		const user = userEvent.setup();
+		const onAdd = vi.fn();
+		const onChange = vi.fn();
+		render(<StartVy {...props({ onAdd, stopped: { text: 'Timern stoppad 18:02', onChange } })} />);
+		await user.click(screen.getByRole('button', { name: 'Lägg till intervall' }));
+		expect(onAdd).toHaveBeenCalled();
+		expect(screen.getByRole('status').textContent).toContain('Timern stoppad 18:02');
+		await user.click(screen.getByRole('button', { name: 'Ändra sluttid' }));
+		expect(onChange).toHaveBeenCalled();
 	});
 
 	it('does nothing when the chosen code is chosen again', async () => {

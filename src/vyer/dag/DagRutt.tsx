@@ -13,7 +13,14 @@ import {
 } from '../../data/installningar.ts';
 import { addEntries } from '../../data/skrivning.ts';
 import { watchReportsFrom } from '../../data/timer.ts';
-import { dayRows, daySum, entryName, firstOverlap, isOnDay } from '../../domain/dag.ts';
+import {
+	dayRows,
+	daySum,
+	entryName,
+	firstOverlap,
+	isOnDay,
+	newIntervalSpan
+} from '../../domain/dag.ts';
 import { freeDaysByDate } from '../../domain/helgdagar.ts';
 import { codeColour } from '../../domain/hjul.ts';
 import { gapsOnDay, type Span } from '../../domain/intervall.ts';
@@ -194,7 +201,20 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 			onPause={(on) => write(() => setPause(db, uid, date, on))}
 			onOpenPause={(gap) => pauseSheet.open(rows, gap)}
 			onDelete={radera.ask}
-			onAdd={() => sheet.open(date, null, null, choiceBefore(null))}
+			onAdd={() => {
+				const choice = choiceBefore(null);
+				sheet.open(
+					date,
+					null,
+					newIntervalSpan({
+						date,
+						now: Date.now(),
+						entries: shown,
+						assignment: assignments?.find((a) => a.id === choice?.assignmentId)
+					}),
+					choice
+				);
+			}}
 			addDisabled={loading || groups.length === 0}
 			sheet={radera.dialog ?? sheet.sheet ?? pauseSheet.sheet}
 			suggestion={suggestion}

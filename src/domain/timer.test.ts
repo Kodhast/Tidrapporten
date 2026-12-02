@@ -17,6 +17,7 @@ import {
 	pausesAtOnce,
 	stopsWithoutEntry,
 	parsePause,
+	parseSwitch,
 	pauseMinutes,
 	parseStart,
 	startChoice,
@@ -488,6 +489,35 @@ describe('an open pause (issue 115)', () => {
 			expect(parsePauseStart('07:00', open, null, now)).toEqual({
 				start: at('2026-12-02', '07:00')
 			});
+		});
+	});
+});
+
+describe('parseSwitch', () => {
+	const running = timer(at('2026-12-02', '12:30'));
+	const now = at('2026-12-02', '14:20');
+
+	it('changes the code from a time between the timer’s start and now', () => {
+		expect(parseSwitch('14:00', running, now)).toEqual({ at: at('2026-12-02', '14:00') });
+		expect(parseSwitch('14:20', running, now)).toEqual({ at: now });
+	});
+
+	it('keeps a minute of the timer’s interval', () => {
+		expect(parseSwitch('12:30', running, now)).toEqual({ error: 'Bytet kan ske tidigast 12:31' });
+		expect(parseSwitch('12:31', running, now)).toEqual({ at: at('2026-12-02', '12:31') });
+	});
+
+	it('refuses later than now, and what is no time', () => {
+		expect(parseSwitch('14:21', running, now)).toEqual({
+			error: 'Bytet kan inte ske senare än nu'
+		});
+		expect(parseSwitch('möte', running, now)).toEqual({ error: 'Skriv en tid som 16:05' });
+	});
+
+	it('takes yesterday for a timer over midnight', () => {
+		const evening = timer(at('2026-12-01', '22:00'));
+		expect(parseSwitch('23:30', evening, at('2026-12-02', '00:40'))).toEqual({
+			at: at('2026-12-01', '23:30')
 		});
 	});
 });

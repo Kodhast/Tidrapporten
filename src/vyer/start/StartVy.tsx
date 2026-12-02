@@ -31,7 +31,7 @@ import {
 } from '../ikoner';
 import { DagRader, type TimerPauseRow } from '../dag/DagRader';
 import type { DeleteTarget } from '../dag/useRadera';
-import { Sidhuvud } from '../konto';
+import { Sidhuvud, Snackbar } from '../konto';
 import { href } from '../rutter.ts';
 import { DebiteringArk } from './DebiteringArk';
 import { FlexArk } from './FlexArk';
@@ -56,7 +56,8 @@ export interface StartVyProps {
 	next: CodeChoice | null;
 	online: boolean;
 	problem: TimerProblem;
-	onChoose: (choice: CodeChoice) => void;
+	/** A code chosen in the list, and the time it takes effect from when that is not now (issue 117). */
+	onChoose: (choice: CodeChoice, from: UtcMillis | null) => void;
 	/** The forgotten-timer question while the timer has run over ten hours; null otherwise. */
 	forgotten: Omit<GlomdTimerProps, 'isOpen' | 'timer' | 'now'> | null;
 	/** The budget banner (issue 28). */
@@ -85,6 +86,10 @@ export interface StartVyProps {
 	onPauseTimer?: ((kind: PauseKind) => void) | null;
 	/** The pause the timer is in; null when it runs or there is none. */
 	pause?: TimerPause | null;
+	/** "Lägg till intervall" (issue 117); none while there is nothing to add with. */
+	onAdd?: (() => void) | null;
+	/** The notice for a few seconds after a stop, whose action opens the interval (issue 117). */
+	stopped?: { text: string; onChange: () => void } | null;
 }
 
 /** The pause the timer is in: with an end (issue 95), or open (issue 115). */
@@ -146,7 +151,9 @@ export function StartVy({
 	onDelete,
 	sheet,
 	onPauseTimer = null,
-	pause = null
+	pause = null,
+	onAdd = null,
+	stopped = null
 }: StartVyProps) {
 	const [choosing, setChoosing] = useState(false);
 	const [showingFlex, setShowingFlex] = useState(false);
@@ -293,12 +300,19 @@ export function StartVy({
 								onDelete={onDelete}
 							/>
 						)}
-						<a
-							className={buttonClass({ variant: 'text' })}
-							href={href({ view: 'dag', date: today })}
-						>
-							Visa dagen
-						</a>
+						<div className="knapprad isar">
+							{onAdd && (
+								<Button variant="tonal" onPress={onAdd}>
+									Lägg till intervall
+								</Button>
+							)}
+							<a
+								className={buttonClass({ variant: 'text' })}
+								href={href({ view: 'dag', date: today })}
+							>
+								Visa dagen
+							</a>
+						</div>
 					</>
 				)}
 				{/* Also when every assignment has ended: their weeks may still need a report. */}
@@ -318,6 +332,10 @@ export function StartVy({
 				groups={groups}
 				current={current}
 				running={timer !== null}
+				// Within the timer's first two minutes no earlier time is left, and in a pause the code
+				// changes in place.
+				backdatable={timer && !pause && now >= timer.start + 2 * 60_000 ? timer : null}
+				now={now}
 				onChoose={onChoose}
 			/>
 			{overview && (
@@ -332,6 +350,9 @@ export function StartVy({
 				/>
 			)}
 			{sheet}
+			{stopped && (
+				<Snackbar text={stopped.text} action="Ändra sluttid" onAction={stopped.onChange} />
+			)}
 			{timer && forgotten && (
 				<GlomdTimer key={timer.start} isOpen timer={timer} now={now} {...forgotten} />
 			)}

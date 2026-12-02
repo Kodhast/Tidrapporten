@@ -8,12 +8,13 @@ import {
 	overlapping,
 	endWheelStart,
 	gapNeighbours,
+	newIntervalSpan,
 	parseClock,
 	parsePauseSpan,
 	parseSpan,
 	spanLabel
 } from './dag.ts';
-import { absentAllDay, absentBetween, at, work } from './testdata.ts';
+import { absentAllDay, absentBetween, assignment, at, work } from './testdata.ts';
 import type { Entry } from './types.ts';
 
 const DAY = '2026-11-24';
@@ -240,5 +241,62 @@ describe('a pause that has been (issue 115)', () => {
 			after: second
 		});
 		expect(gapNeighbours(rows, { start: at(DAY, '12:10'), end: at(DAY, '12:40') })).toBeNull();
+	});
+});
+
+describe('newIntervalSpan', () => {
+	const today = '2026-12-02';
+	const now = at(today, '14:20') + 35_000;
+	const span = (start: string, end: string, endDate = today) => ({
+		start: at(today, start),
+		end: at(endDate, end)
+	});
+	const withDay = assignment({
+		standardDay: [
+			{ kind: 'pause', start: '07:30', end: '07:45', codeId: '' },
+			{ start: '09:00', end: '12:00', codeId: 'c1' }
+		]
+	});
+
+	it('starts where the day’s latest interval ended and ends now, cut to the minute', () => {
+		const entries = [work(today, '08:00', '12:00'), work(today, '12:30', '13:15')];
+		expect(newIntervalSpan({ date: today, now, entries })).toEqual(span('13:15', '14:20'));
+	});
+
+	it('an empty day starts at the standard day’s first pass, not its pause', () => {
+		expect(newIntervalSpan({ date: today, now, entries: [], assignment: withDay })).toEqual(
+			span('09:00', '14:20')
+		);
+	});
+
+	it('without a standard day at 08:00', () => {
+		expect(newIntervalSpan({ date: today, now, entries: [] })).toEqual(span('08:00', '14:20'));
+	});
+
+	it('an hour after the start when now is not after it', () => {
+		const early = at(today, '07:10');
+		expect(newIntervalSpan({ date: today, now: early, entries: [] })).toEqual(
+			span('08:00', '09:00')
+		);
+	});
+
+	it('another day ends an hour after the start', () => {
+		const entries = [work('2026-11-30', '08:00', '16:30')];
+		expect(newIntervalSpan({ date: '2026-11-30', now, entries })).toEqual({
+			start: at('2026-11-30', '16:30'),
+			end: at('2026-11-30', '17:30')
+		});
+	});
+
+	it('leaves out an interval that ends the next day, and one that has not ended yet', () => {
+		const entries = [
+			work(today, '22:00', '01:00', 'c1', '2026-12-03'),
+			work('2026-12-01', '22:00', '00:30', 'c1', today),
+			{
+				...work(today, '13:00', '13:00'),
+				time: { kind: 'interval' as const, start: at(today, '13:00'), end: now + 60_000 }
+			}
+		];
+		expect(newIntervalSpan({ date: today, now, entries })).toEqual(span('00:30', '14:20'));
 	});
 });
