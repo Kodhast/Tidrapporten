@@ -1,7 +1,7 @@
 {
 	"name": "tidrapporten",
 	"private": true,
-	"version": "1.18.0",
+	"version": "1.18.1",
 	"description": "Tidrapportering för en IT-konsult: faktisk tid, veckorapporter och flex",
 	"type": "module",
 	"engines": {
@@ -23,7 +23,7 @@
 		"db": "node tools/db/db.ts"
 	},
 	"dependencies": {
-		"@kodhast/web-ui": "github:Kodhast/web-ui#v3.11.0",
+		"@kodhast/web-ui": "github:Kodhast/web-ui#v3.13.0",
 		"@kodhast/web-ui-react": "github:Kodhast/web-ui-react#v0.15.0",
 		"firebase": "^13.4.0",
 		"react": "^19.3.1",

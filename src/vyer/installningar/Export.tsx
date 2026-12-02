@@ -130,7 +130,11 @@ export function Export({ online, onExport, onRestore, onEmpty }: ExportProps) {
 					Återställ från fil
 				</Button>
 			</div>
-			<div className="farozon" role="group" aria-labelledby="farozon-rubrik">
+			<div
+				className="kh-card kh-card--tone ton-farozon farozon"
+				role="group"
+				aria-labelledby="farozon-rubrik"
+			>
 				<h3 id="farozon-rubrik" className="kh-text-item-title">
 					Farozon
 				</h3>

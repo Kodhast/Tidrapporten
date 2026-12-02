@@ -127,38 +127,40 @@ export function UnderlagVy(props: UnderlagVyProps) {
 							{days.length === 0 && (
 								<p className="kh-text-item-subtitle dampad">Ingen tid den här veckan.</p>
 							)}
-							{days.map((d) => (
-								<div key={d.date} className="underlag-dag">
-									<h3 className="kh-text-item-title">
-										{d.total > 0
-											? `${dayName(d.date)} · ${minutesLabel(d.total)}`
-											: dayName(d.date)}
-									</h3>
-									<div className="kh-card radlista">
-										{d.rows.map((row) => (
-											<Row
-												key={row.entry.id}
-												{...(props.onOpen && {
-													onPress: () => props.onOpen!(row.entry, d.date)
-												})}
-												title={
-													<span className="tabular">
-														{row.kind === 'allDay' ? 'Hela dagen' : spanLabel(row)}
-													</span>
-												}
-												subtitle={props.describe(row.entry)}
-												trailing={
-													row.kind === 'interval' ? (
-														<span className="kh-text-item-subtitle tabular">
-															{minutesLabel(Math.round((row.end - row.start) / 60_000))}
+							<div className="kh-cards">
+								{days.map((d) => (
+									<div key={d.date} className="underlag-dag">
+										<h3 className="kh-text-item-title">
+											{d.total > 0
+												? `${dayName(d.date)} · ${minutesLabel(d.total)}`
+												: dayName(d.date)}
+										</h3>
+										<div className="kh-card radlista">
+											{d.rows.map((row) => (
+												<Row
+													key={row.entry.id}
+													{...(props.onOpen && {
+														onPress: () => props.onOpen!(row.entry, d.date)
+													})}
+													title={
+														<span className="tabular">
+															{row.kind === 'allDay' ? 'Hela dagen' : spanLabel(row)}
 														</span>
-													) : undefined
-												}
-											/>
-										))}
+													}
+													subtitle={props.describe(row.entry)}
+													trailing={
+														row.kind === 'interval' ? (
+															<span className="kh-text-item-subtitle tabular">
+																{minutesLabel(Math.round((row.end - row.start) / 60_000))}
+															</span>
+														) : undefined
+													}
+												/>
+											))}
+										</div>
 									</div>
-								</div>
-							))}
+								))}
+							</div>
 						</section>
 
 						<section className="sektion">
