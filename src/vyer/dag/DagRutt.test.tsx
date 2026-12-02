@@ -7,12 +7,13 @@ import userEvent from '@testing-library/user-event';
 import type { Firestore } from 'firebase/firestore';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { absenceTypes, assignment, at, code, report, work } from '../../domain/testdata.ts';
+import type { DayPauses } from '../../domain/pauser.ts';
 import type { Assignment, Entry, Report, Timer } from '../../domain/types.ts';
 import { DagRutt } from './DagRutt';
 
 const feeds = vi.hoisted(() => ({
 	day: (() => {}) as (entries: Entry[]) => void,
-	pause: (() => {}) as (paused: boolean) => void,
+	pause: (() => {}) as (pauses: DayPauses) => void,
 	reports: (() => {}) as (reports: Report[]) => void,
 	reportsFrom: '' as string,
 	timer: (() => {}) as (timer: Timer | null) => void,
@@ -25,12 +26,13 @@ vi.mock('../../data/dag.ts', () => ({
 		feeds.day = on;
 		return () => {};
 	},
-	watchPause: (_db: unknown, _uid: unknown, _date: unknown, on: typeof feeds.pause) => {
+	watchDayPauses: (_db: unknown, _uid: unknown, _date: unknown, on: typeof feeds.pause) => {
 		feeds.pause = on;
 		return () => {};
 	},
 	newEntryId: () => 'ny-1',
-	setPause: vi.fn().mockResolvedValue(undefined)
+	newBreakId: () => 'paus-1',
+	unmarkDay: vi.fn().mockResolvedValue(undefined)
 }));
 
 vi.mock('../../data/timer.ts', () => ({
@@ -62,10 +64,12 @@ vi.mock('../../data/installningar.ts', () => ({
 	}
 }));
 
-const writes = vi.hoisted(() => ({ saveEntry: vi.fn(), addEntries: vi.fn() }));
+const writes = vi.hoisted(() => ({
+	saveEntry: vi.fn(),
+	addEntries: vi.fn(),
+	savePauses: vi.fn()
+}));
 vi.mock('../../data/skrivning.ts', () => writes);
-
-const { setPause } = await import('../../data/dag.ts');
 
 beforeAll(() => {
 	HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
@@ -81,7 +85,7 @@ beforeAll(() => {
 beforeEach(() => {
 	writes.saveEntry.mockReset().mockResolvedValue(undefined);
 	writes.addEntries.mockReset().mockResolvedValue(undefined);
-	vi.mocked(setPause).mockClear();
+	writes.savePauses.mockReset().mockResolvedValue(undefined);
 	feeds.collections.clear();
 });
 
@@ -92,7 +96,8 @@ const DAY = '2026-11-24';
 const feed = (
 	entries: Entry[],
 	reports: Report[] = [],
-	standardDay: Assignment['standardDay'] = []
+	standardDay: Assignment['standardDay'] = [],
+	pauses: DayPauses = { breaks: [], marked: false }
 ) => {
 	act(() => {
 		feeds.collections.get('assignments')?.([
@@ -101,7 +106,7 @@ const feed = (
 		feeds.collections.get('absenceTypes')?.(absenceTypes);
 		feeds.collections.get('freeDays')?.([]);
 		feeds.day(entries);
-		feeds.pause(false);
+		feeds.pause(pauses);
 		feeds.timer(null);
 		feeds.reports(reports);
 	});
@@ -131,7 +136,7 @@ describe('DagRutt', () => {
 		// 1:30 + 1 + 1:30 + 4:30.
 		expect(screen.getByText('Dagen blir 8 h 30 min')).toBeTruthy();
 		await userEvent.click(screen.getByRole('button', { name: 'Lägg in resten' }));
-		const [, , added, pauseDate] = writes.addEntries.mock.calls[0]!;
+		const [, , added, pauses, marked] = writes.addEntries.mock.calls[0]!;
 		expect(
 			(added as Entry[]).map((e) => (e.time.kind === 'interval' ? [e.time.start, e.time.end] : []))
 		).toEqual([
@@ -139,8 +144,12 @@ describe('DagRutt', () => {
 			[at(DAY, '10:30'), at(DAY, '12:00')],
 			[at(DAY, '12:30'), at(DAY, '17:00')]
 		]);
-		// The lunch between them is a pause.
-		expect(pauseDate).toBe(DAY);
+		// The lunch between them, and the gap left before 09:00 … none: 08:00–09:00 is filled, so only
+		// the standard day's lunch is a pause of its own (ADR 0022).
+		expect(pauses).toEqual([
+			{ id: 'paus-1', start: at(DAY, '12:00'), end: at(DAY, '12:30'), kind: 'other' }
+		]);
+		expect(marked).toBeNull();
 	});
 
 	it('adds the standard day of an empty workday in one write', async () => {
@@ -169,11 +178,12 @@ describe('DagRutt', () => {
 					time: { kind: 'interval', start: at(DAY, '13:00'), end: at(DAY, '17:00') }
 				})
 			],
-			DAY
+			[{ id: 'paus-1', start: at(DAY, '12:00'), end: at(DAY, '13:00'), kind: 'other' }],
+			null
 		);
 	});
 
-	it('cuts the standard day’s pause out of the pass, shows it and marks the day (issue 104)', async () => {
+	it('cuts the standard day’s pause out of the pass, shows it and writes it as a pause (issue 104)', async () => {
 		harness();
 		feed(
 			[],
@@ -197,11 +207,12 @@ describe('DagRutt', () => {
 					time: { kind: 'interval', start: at(DAY, '12:30'), end: at(DAY, '17:00') }
 				})
 			],
-			DAY
+			[{ id: 'paus-1', start: at(DAY, '12:00'), end: at(DAY, '12:30'), kind: 'other' }],
+			null
 		);
 	});
 
-	it('shows and marks a pause at the end of the pass', async () => {
+	it('shows and writes a pause at the end of the pass', async () => {
 		harness();
 		feed(
 			[],
@@ -213,10 +224,16 @@ describe('DagRutt', () => {
 		);
 		expect(screen.getByText('Paus')).toBeTruthy();
 		await userEvent.click(screen.getByRole('button', { name: 'Lägg in' }));
-		expect(writes.addEntries).toHaveBeenCalledWith({}, 'testperson-1', [expect.anything()], DAY);
+		expect(writes.addEntries).toHaveBeenCalledWith(
+			{},
+			'testperson-1',
+			[expect.anything()],
+			[{ id: 'paus-1', start: at(DAY, '16:30'), end: at(DAY, '17:00'), kind: 'other' }],
+			null
+		);
 	});
 
-	it('does not mark a day whose standard day is one pass', async () => {
+	it('writes no pause for a standard day that is one pass', async () => {
 		harness();
 		feed([], [], [{ start: '08:00', end: '16:00', codeId: 'c1' }]);
 		await userEvent.click(screen.getByRole('button', { name: 'Lägg in' }));
@@ -224,7 +241,8 @@ describe('DagRutt', () => {
 			{},
 			'testperson-1',
 			[expect.anything()],
-			undefined
+			[],
+			null
 		);
 	});
 
@@ -265,11 +283,63 @@ describe('DagRutt', () => {
 		expect(feeds.reportsFrom).toBe('2026-W47');
 	});
 
-	it('marks the day’s gaps as pauses', async () => {
+	it('makes only the gap a pause of its own (ADR 0022)', async () => {
 		harness();
 		feed([work(DAY, '08:00', '11:45'), work(DAY, '12:30', '16:00')]);
 		await userEvent.click(screen.getByRole('button', { name: 'Paus' }));
-		expect(setPause).toHaveBeenCalledWith({}, 'testperson-1', DAY, true);
+		expect(writes.savePauses).toHaveBeenCalledWith({}, 'testperson-1', {
+			before: null,
+			after: { id: 'paus-1', start: at(DAY, '11:45'), end: at(DAY, '12:30'), kind: 'other' },
+			marked: null
+		});
+	});
+
+	it('on a day with the old mark, a gap is a pause and a new pause makes the other gaps pauses of their own', async () => {
+		harness();
+		feed(
+			[work(DAY, '08:00', '11:45'), work(DAY, '12:30', '15:00'), work(DAY, '15:30', '16:00')],
+			[],
+			[],
+			{ breaks: [], marked: true }
+		);
+		expect(screen.queryByText(/Lucka/)).toBeNull();
+		expect(screen.getByText('Paus 11:45–12:30')).toBeTruthy();
+	});
+
+	it('shows a lunch and a gap on the same day differently', () => {
+		harness();
+		feed(
+			[work(DAY, '08:00', '11:45'), work(DAY, '12:30', '15:00'), work(DAY, '15:30', '16:00')],
+			[],
+			[],
+			{
+				breaks: [{ id: 'b1', start: at(DAY, '11:45'), end: at(DAY, '12:30'), kind: 'lunch' }],
+				marked: false
+			}
+		);
+		expect(screen.getByText('Lunch 11:45–12:30')).toBeTruthy();
+		expect(screen.getByText('Lucka 15:00–15:30')).toBeTruthy();
+	});
+
+	it('leaves the pause the timer is in to the start page (ADR 0022)', () => {
+		vi.useFakeTimers({ now: at(DAY, '12:10'), toFake: ['Date'] });
+		try {
+			harness();
+			feed([work(DAY, '08:00', '12:00')], [], [], {
+				breaks: [{ id: 'timer-1', start: at(DAY, '12:00'), end: at(DAY, '12:40'), kind: 'lunch' }],
+				marked: false
+			});
+			act(() =>
+				feeds.timer({
+					assignmentId: 'a1',
+					subject: { kind: 'code', codeId: 'c1' },
+					start: at(DAY, '12:40')
+				})
+			);
+			expect(screen.queryByText('Lunch 12:00–12:40')).toBeNull();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('opens an interval and adds one with the latest code', async () => {

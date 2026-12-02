@@ -18,6 +18,7 @@ export const USER_COLLECTIONS = [
 	'freeDays',
 	'entries',
 	'pauses',
+	'breaks',
 	'reports',
 	'changeLog',
 	'devices'

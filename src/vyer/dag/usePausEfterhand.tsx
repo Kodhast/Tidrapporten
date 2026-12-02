@@ -1,18 +1,107 @@
-// The sheet for a pause that has been (issue 115), as the start page and the day view open it: a
-// press on a pause row finds the intervals around it and saves through movePause and saveEntry,
-// which log a change in a sent week.
+// The sheet for a pause that has been (issues 115 and 116), as the start page and the day view open
+// it: a press on a pause row finds the intervals around it, if any, and saves the pause of its own
+// (ADR 0022) with movePause, saveEntries or savePauses; the intervals' changes are logged in a sent
+// week. The same changes serve the swipe's Radera (pauseDeletion) and a gap's Paus (newPause).
 import type { Firestore } from 'firebase/firestore';
 import { useState } from 'react';
-import { movePause, saveEntry } from '../../data/skrivning.ts';
-import { gapNeighbours, withEnd, type DayRow } from '../../domain/dag.ts';
+import { newBreakId, unmarkDay } from '../../data/dag.ts';
+import {
+	movePause,
+	saveEntries,
+	savePauses,
+	type MarkedDay,
+	type PauseWrite
+} from '../../data/skrivning.ts';
+import {
+	gapNeighbours,
+	pauseRowName,
+	spanLabel,
+	withEnd,
+	type DayRow,
+	type PauseRow
+} from '../../domain/dag.ts';
 import type { Span } from '../../domain/intervall.ts';
+import { entryChange } from '../../domain/lasning.ts';
+import { markedDay, overlappingBreak, type DayPauses } from '../../domain/pauser.ts';
 import { timerEntry } from '../../domain/timer.ts';
-import type { Entry, Id, Report, Timer } from '../../domain/types.ts';
+import type { Break, Entry, Id, IsoDate, Report, Timer } from '../../domain/types.ts';
 import { PausEfterhand } from './PausEfterhand';
 
 type Interval = Entry & { time: Span };
 
 const isInterval = (entry: Entry): entry is Interval => entry.time.kind === 'interval';
+
+/** The day a pause is on, as the sheet and the swipe need it. */
+export interface PauseDay {
+	/** The day shown, whose old mark a change goes by. */
+	date: IsoDate;
+	/** The day's entries, the running timer's included. */
+	entries: readonly Entry[];
+	pauses: DayPauses;
+}
+
+/** The intervals the pause lies between, or null. */
+export const pauseNeighbours = (
+	rows: readonly DayRow[],
+	row: Span
+): { before: Interval; after: Interval } | null => {
+	const around = gapNeighbours(rows, row);
+	return around && isInterval(around.before) && isInterval(around.after)
+		? { before: around.before, after: around.after }
+		: null;
+};
+
+/** The old mark of the day shown, for a write that changes the pause `except`. */
+const markOf = (day: PauseDay, except: Span | null): MarkedDay | null =>
+	markedDay(day.entries, day.pauses, day.date, except);
+
+/** The pause as a post of its own after a change to `span`: the same post, or a new one for a gap on a marked day. */
+const changed = (db: Firestore, uid: Id, row: PauseRow, span: Span): Break => ({
+	id: row.pause?.id ?? newBreakId(db, uid),
+	kind: row.pause?.kind ?? 'other',
+	start: span.start,
+	end: span.end
+});
+
+/**
+ * What deleting the pause in `row` writes (issue 115, ADR 0022): between two intervals, the one
+ * before runs up to the one after, logged in a sent week; else only the pause goes. Also what the
+ * swipe's question says and whether it needs a reason.
+ */
+export const pauseDeletion = (
+	db: Firestore,
+	uid: Id,
+	rows: readonly DayRow[],
+	row: PauseRow,
+	day: PauseDay,
+	reports: readonly Report[]
+): {
+	run: (reason: string) => Promise<void>;
+	locked: boolean;
+	longer: Entry | null;
+	before: Entry | null;
+} => {
+	const around = pauseNeighbours(rows, row);
+	const pause: PauseWrite = { before: row.pause, after: null, marked: markOf(day, row) };
+	if (!around) {
+		return { run: () => savePauses(db, uid, pause), locked: false, longer: null, before: null };
+	}
+	const longer = withEnd(around.before, around.after.time.start);
+	return {
+		run: (reason) => saveEntries(db, uid, [[around.before, longer]], reports, reason, pause),
+		locked: entryChange(around.before, longer, reports).logged,
+		longer,
+		before: around.before
+	};
+};
+
+/** Makes a gap a pause of its own with the kind other (ADR 0022: Paus on a gap). */
+export const newPause = (db: Firestore, uid: Id, gap: Span, day: PauseDay): Promise<void> =>
+	savePauses(db, uid, {
+		before: null,
+		after: { id: newBreakId(db, uid), start: gap.start, end: gap.end, kind: 'other' },
+		marked: markOf(day, gap)
+	});
 
 export interface PausEfterhandInput {
 	db: Firestore;
@@ -21,60 +110,82 @@ export interface PausEfterhandInput {
 	online: boolean;
 	/** The running timer, whose start moves when the pause before it does; null in the day view. */
 	timer?: Timer | null;
+	/** The day the pauses are on. */
+	day: PauseDay;
 	/** Runs a save, so that the caller can say when it fails. */
 	write: (save: () => Promise<void>) => void;
-	/** Fills the pause's gap with an interval of its own. */
+	/** Fills the pause's time with an interval of its own. */
 	onFill?: (gap: Span) => void;
-	/** Takes away the day's mark. */
-	onUnmark?: () => void;
 }
 
 export function usePausEfterhand(input: PausEfterhandInput) {
-	const { db, uid, reports, online, timer = null, write, onFill, onUnmark } = input;
-	const [pause, setPause] = useState<{ before: Interval; after: Interval; key: number } | null>(
+	const { db, uid, reports, online, timer = null, day, write, onFill } = input;
+	const [open, setOpen] = useState<{ row: PauseRow; rows: readonly DayRow[]; key: number } | null>(
 		null
 	);
 
-	/** Opens the sheet for the gap among the rows; nothing when it does not lie between two intervals. */
-	const open = (rows: readonly DayRow[], gap: Span) => {
-		const around = gapNeighbours(rows, gap);
-		if (!around || !isInterval(around.before) || !isInterval(around.after)) return;
-		setPause({ before: around.before, after: around.after, key: Date.now() });
+	const around = open && pauseNeighbours(open.rows, open.row);
+	const running = timer && around ? around.after.id === timerEntry(timer, timer.start).id : false;
+	const row = open?.row;
+	// A pause of its own may not overlap an interval or another pause (ADR 0022).
+	const conflict = (span: Span): string | null => {
+		const entry = day.entries.find(
+			(e) => e.time.kind === 'interval' && e.time.start < span.end && span.start < e.time.end
+		);
+		if (entry?.time.kind === 'interval') return `Pausen överlappar ${spanLabel(entry.time)}`;
+		const other = overlappingBreak(day.pauses.breaks, span, row?.pause?.id ?? null);
+		return other ? `Pausen överlappar ${spanLabel(other)}` : null;
 	};
 
-	const running = timer && pause ? pause.after.id === timerEntry(timer, timer.start).id : false;
-
-	const sheet = pause && (
+	const sheet = open && row && (
 		<PausEfterhand
-			key={pause.key}
-			before={pause.before}
-			after={pause.after}
+			key={open.key}
+			pause={row}
+			name={pauseRowName(row)}
+			around={around}
+			conflict={conflict}
 			reports={reports}
 			online={online}
 			needsNetwork={running}
-			onSave={(from, until, reason) =>
+			onSave={(from, until, reason) => {
+				const span = { start: from, end: until };
+				const pause: PauseWrite = {
+					before: row.pause,
+					after: changed(db, uid, row, span),
+					marked: markOf(day, row)
+				};
 				write(() =>
-					movePause(db, uid, pause.before, pause.after, from, until, reports, reason, timer)
-				)
-			}
+					around
+						? movePause(
+								db,
+								uid,
+								around.before,
+								around.after,
+								from,
+								until,
+								reports,
+								reason,
+								timer,
+								pause
+							)
+						: savePauses(db, uid, pause)
+				);
+			}}
 			onDelete={(reason) =>
-				write(() =>
-					saveEntry(
-						db,
-						uid,
-						pause.before,
-						withEnd(pause.before, pause.after.time.start),
-						reports,
-						reason
-					)
-				)
+				write(() => pauseDeletion(db, uid, open.rows, row, day, reports).run(reason))
 			}
-			onFill={
-				onFill && (() => onFill({ start: pause.before.time.end, end: pause.after.time.start }))
+			onFill={onFill && (() => onFill({ start: row.start, end: row.end }))}
+			onUnmark={
+				row.pause === null && day.pauses.marked
+					? () => write(() => unmarkDay(db, uid, day.date))
+					: undefined
 			}
-			onUnmark={onUnmark}
-			onClose={() => setPause(null)}
+			onClose={() => setOpen(null)}
 		/>
 	);
-	return { open, sheet };
+	return {
+		open: (rows: readonly DayRow[], pauseRow: PauseRow) =>
+			setOpen({ row: pauseRow, rows, key: Date.now() }),
+		sheet
+	};
 }

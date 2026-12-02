@@ -4,7 +4,7 @@
 // plain values; useStart connects it to Firestore.
 import { Button, buttonClass, Chip, EmptyState, Notice, Pill } from '@kodhast/web-ui-react';
 import { useState, type ReactNode } from 'react';
-import { dayName, minutesLabel, type DayRow } from '../../domain/dag.ts';
+import { dayName, minutesLabel, type DayRow, type PauseRow } from '../../domain/dag.ts';
 import type { CodeColour, WheelArc } from '../../domain/hjul.ts';
 import type { Span } from '../../domain/intervall.ts';
 import { billingLabel, type Billing } from '../../domain/debitering.ts';
@@ -70,14 +70,14 @@ export interface StartVyProps {
 	day?: StartDay | null;
 	/** The colour of the code the chip shows. */
 	chipColour?: CodeColour | null;
-	onPause?: (paused: boolean) => void;
+	onPause?: (gap: Span) => void;
 	onFill?: (gap: Span) => void;
 	/** A press on the running timer's row: the dialog that moves its start (issue 78). */
 	onMoveStart?: () => void;
 	/** A press on another of today's entries: its sheet (issue 115). */
 	onOpenEntry?: (entry: Entry) => void;
 	/** A press on a pause among today's rows: its sheet (issue 115). */
-	onOpenPause?: (gap: Span) => void;
+	onOpenPause?: (row: PauseRow) => void;
 	/** A swipe on one of today's intervals or pauses: the question before it is deleted (issue 115). */
 	onDelete?: (target: DeleteTarget) => void;
 	/** The interval sheet for a gap that is filled, when open. */
@@ -113,7 +113,6 @@ export interface TimerPause {
 export interface StartDay {
 	rows: readonly DayRow[];
 	arcs: readonly HjulArc[];
-	paused: boolean;
 	/** The running timer's entry among the rows. */
 	runningId: Id | null;
 	/** The pause the timer is in, at the top of the rows (issue 115). */
@@ -284,7 +283,6 @@ export function StartVy({
 								rows={day.rows}
 								describe={day.describe}
 								accent={day.accent}
-								paused={day.paused}
 								runningId={day.runningId}
 								timerPause={day.timerPause ?? null}
 								open={(entry) =>

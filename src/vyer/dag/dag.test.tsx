@@ -68,7 +68,6 @@ const day = (entries: Entry[], overrides: Partial<DagVyProps> = {}): DagVyProps 
 	assignmentName: (id) => (id === 'a1' ? 'Uppdrag A' : 'Uppdrag B'),
 	overlap: firstOverlap(entries, DAY),
 	sum: daySum(entries, DAY),
-	paused: false,
 	online: true,
 	problem: null,
 	onDay: () => {},
@@ -135,23 +134,28 @@ describe('DagVy', () => {
 		).toBeTruthy();
 	});
 
-	it('shows the gaps as pauses when the day is marked, and can take the mark away', async () => {
-		const onPause = vi.fn();
+	it('shows the gaps as pauses on a day with the old mark, and opens one', async () => {
+		const onOpenPause = vi.fn();
 		const entries = [work(DAY, '08:00', '11:45'), work(DAY, '12:30', '16:00')];
-		render(<DagVy {...day(entries, { paused: true, onPause })} />);
+		const rows = dayRows(entries, DAY, { breaks: [], marked: true });
+		render(<DagVy {...day(entries, { rows, onOpenPause })} />);
 		expect(screen.queryByText(/^Lucka/)).toBeNull();
-		expect(screen.getByText('Paus 11:45–12:30')).toBeTruthy();
-		await userEvent.click(screen.getByRole('button', { name: 'Ångra paus' }));
-		expect(onPause).toHaveBeenCalledWith(false);
+		expect(screen.queryByRole('button', { name: 'Ångra paus' })).toBeNull();
+		await userEvent.click(screen.getByRole('button', { name: /Paus 11:45–12:30/ }));
+		expect(onOpenPause).toHaveBeenCalledWith(
+			expect.objectContaining({ kind: 'pause', start: at(DAY, '11:45'), pause: null })
+		);
 	});
 
-	it('marks a pause and fills a gap', async () => {
+	it('makes a gap a pause and fills a gap', async () => {
 		const onPause = vi.fn();
 		const onFill = vi.fn();
 		const entries = [work(DAY, '08:00', '11:45'), work(DAY, '12:30', '16:00')];
 		render(<DagVy {...day(entries, { onPause, onFill })} />);
 		await userEvent.click(screen.getByRole('button', { name: 'Paus' }));
-		expect(onPause).toHaveBeenCalledWith(true);
+		expect(onPause).toHaveBeenCalledWith(
+			expect.objectContaining({ start: at(DAY, '11:45'), end: at(DAY, '12:30') })
+		);
 		await userEvent.click(screen.getByRole('button', { name: 'Fyll i' }));
 		expect(onFill).toHaveBeenCalledWith(
 			expect.objectContaining({ start: at(DAY, '11:45'), end: at(DAY, '12:30') })

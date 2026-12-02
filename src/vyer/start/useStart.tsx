@@ -5,7 +5,7 @@
 import type { ToolbarAction } from '@kodhast/web-ui-react';
 import type { Firestore } from 'firebase/firestore';
 import { useEffect, useState, type ReactNode } from 'react';
-import { setPause, watchPause } from '../../data/dag.ts';
+import { watchDayPauses } from '../../data/dag.ts';
 import {
 	absenceTypeCodec,
 	assignmentCodec,
@@ -78,8 +78,9 @@ import type {
 } from '../../domain/types.ts';
 import { useCodes, useNow, useReceivers } from '../lyssnare.ts';
 import { useIntervallArk } from '../dag/useIntervallArk';
-import { usePausEfterhand } from '../dag/usePausEfterhand';
+import { newPause, usePausEfterhand } from '../dag/usePausEfterhand';
 import { useRadera } from '../dag/useRadera';
+import { markedDay, NO_PAUSES, timerBreak, type DayPauses } from '../../domain/pauser.ts';
 import { AndraPaus } from './AndraPaus';
 import type { HjulArc } from './Hjul';
 import type { PendingShortcut } from '../genvagar';
@@ -120,7 +121,7 @@ export function useStart(
 	const [absenceTypes, setAbsenceTypes] = useState<AbsenceType[] | null>(null);
 	const [freeDays, setFreeDays] = useState<FreeDay[] | null>(null);
 	const [employers, setEmployers] = useState<Employer[] | null>(null);
-	const [pause, setPaused] = useState<{ date: string; paused: boolean } | null>(null);
+	const [dayPauses, setDayPauses] = useState<{ date: string; pauses: DayPauses } | null>(null);
 	// The running timer whose start is being moved in the dialog (issue 78).
 	const [moving, setMoving] = useState<UtcMillis | null>(null);
 	// The pause sheet (issue 95): a new lunch or errand, or 'change' for the pause the timer is in.
@@ -165,7 +166,7 @@ export function useStart(
 	useEffect(() => watchCollection(db, uid, freeDaysPath, freeDayCodec, setFreeDays), [db, uid]);
 	useEffect(() => watchCollection(db, uid, employersPath, employerCodec, setEmployers), [db, uid]);
 	useEffect(
-		() => watchPause(db, uid, today, (paused) => setPaused({ date: today, paused }), failed),
+		() => watchDayPauses(db, uid, today, (pauses) => setDayPauses({ date: today, pauses }), failed),
 		[db, uid, today]
 	);
 	useEffect(() => {
@@ -206,7 +207,7 @@ export function useStart(
 	// timer.
 	const stopTimerAt = (running: Timer, end: UtcMillis, known: readonly Report[]) =>
 		stopsWithoutEntry(running, end)
-			? stopPausedTimer(db, uid)
+			? stopPausedTimer(db, uid, running, end, currentBreak, timerMark)
 			: stopTimer(db, uid, running, end, known);
 
 	const stopAt = (running: Timer, end: UtcMillis) => {
@@ -270,6 +271,10 @@ export function useStart(
 	// In a pause nothing runs (issue 95).
 	const runningEntry = runningTimerEntry(timer ?? null, now);
 	const paused = timer ? isPaused(timer, now) : false;
+	const pauses = dayPauses?.date === today ? dayPauses.pauses : NO_PAUSES;
+	// The pause of its own the timer is in (a pause with an end, ADR 0022): shown at the top, not
+	// among the day's rows.
+	const currentBreak = timer && paused ? timerBreak(timer.start, pauses.breaks) : null;
 	const beforePause = timer && paused ? entryBefore(timer, entries ?? []) : null;
 	const pauseFrom = openPause
 		? timer!.start
@@ -305,18 +310,26 @@ export function useStart(
 			: null;
 	const colourOf = (entry: Pick<Entry, 'assignmentId' | 'subject'>) => codeColour(entry, codes);
 	const todays = withTimer.filter((e) => isOnDay(e, today));
+	// Today's old mark, which goes when the timer writes the pause it is in on today (ADR 0022).
+	const pauseStart = timer?.pausedSince ?? currentBreak?.start ?? null;
+	const timerMark =
+		pauseStart !== null && dateOf(pauseStart) === today
+			? markedDay(todays, pauses, today, null)
+			: null;
 	const day: StartDay | null = loading
 		? null
 		: {
 				// Newest first, as the mockup shows the day.
-				rows: dayRows(todays, today).reverse(),
+				rows: dayRows(todays, today, {
+					...pauses,
+					breaks: pauses.breaks.filter((b) => b !== currentBreak)
+				}).reverse(),
 				arcs: todays.flatMap((entry): HjulArc[] => {
 					const arc = wheelArc(entry, today);
 					return arc
 						? [{ ...arc, colour: colourOf(entry), running: entry.id === runningEntry?.id }]
 						: [];
 				}),
-				paused: pause?.date === today && pause.paused,
 				runningId: runningEntry?.id ?? null,
 				timerPause:
 					timer && paused && dateOf(pauseFrom) === today
@@ -354,11 +367,11 @@ export function useStart(
 		if (action === 'stoppa' && timer && (isOpenPause(timer) || !isTimerForgotten(timer, at))) {
 			save = () =>
 				stopsWithoutEntry(timer, at)
-					? stopPausedTimer(db, uid)
+					? stopPausedTimer(db, uid, timer, at, currentBreak, timerMark)
 					: stopTimer(db, uid, timer, at, known);
 		}
 		save?.().catch(() => setProblem('failed'));
-	}, [db, uid, shortcut, loading, timer, next, reports, online]);
+	}, [db, uid, shortcut, loading, timer, next, reports, online, currentBreak, timerMark]);
 
 	const code = names?.code ?? '';
 	const pauseArc =
@@ -385,8 +398,7 @@ export function useStart(
 		const at = Date.now();
 		if (!pausesAtOnce(kind, at)) return setPausing(kind);
 		if (blocked(running, at)) return;
-		const marked = day?.paused === true && dateOf(at) === today;
-		write(() => startOpenPause(db, uid, running, kind, at, reports ?? [], marked));
+		write(() => startOpenPause(db, uid, running, kind, at, reports ?? []));
 	};
 
 	const sheetInput = {
@@ -415,18 +427,20 @@ export function useStart(
 				(entries ?? []).filter((e) => e.time.kind === 'interval' && e.time.end <= gap.start)
 			)
 		);
-	const unmark = () => write(() => setPause(db, uid, today, false));
+	const pauseDay = { date: today, entries: todays, pauses };
 	const pauseSheet = usePausEfterhand({
 		...sheetInput,
 		timer: timer ?? null,
-		onFill: fill,
-		onUnmark: unmark
+		day: pauseDay,
+		onFill: fill
 	});
 	const radera = useRadera({
 		...sheetInput,
 		describe: (entry) => entryName(entry, assignments, codes, absenceTypes ?? []),
 		timer: timer ?? null,
-		entries: entries ?? []
+		entries: entries ?? [],
+		day: pauseDay,
+		timerBreak: currentBreak
 	});
 
 	let action: ToolbarAction | undefined;
@@ -463,7 +477,7 @@ export function useStart(
 				billing={billed}
 				day={day}
 				chipColour={chipColour}
-				onPause={(on) => write(() => setPause(db, uid, today, on))}
+				onPause={(gap) => write(() => newPause(db, uid, gap, pauseDay))}
 				onFill={fill}
 				onAdd={
 					groups.length > 0
@@ -497,7 +511,7 @@ export function useStart(
 				}
 				onMoveStart={() => timer && setMoving(timer.start)}
 				onOpenEntry={(entry) => intervalSheet.open(today, entry)}
-				onOpenPause={(gap) => day && pauseSheet.open(day.rows, gap)}
+				onOpenPause={(row) => day && pauseSheet.open(day.rows, row)}
 				onPauseTimer={
 					timer && !paused && !forgotten ? (kind: PauseKind) => pauseNow(timer, kind) : null
 				}
@@ -518,7 +532,14 @@ export function useStart(
 								// Not before where the pause began, which a press in the timer's first minute puts ahead.
 								onResume: () =>
 									write(() =>
-										moveTimerStart(db, uid, timer, Math.max(Date.now(), timer.pausedSince ?? 0))
+										moveTimerStart(
+											db,
+											uid,
+											timer,
+											Math.max(Date.now(), timer.pausedSince ?? 0),
+											currentBreak,
+											timerMark
+										)
 									),
 								onChange: () => setPausing('change')
 							}
@@ -537,7 +558,19 @@ export function useStart(
 							code={code}
 							online={online}
 							onSave={(from, until) =>
-								write(() => savePause(db, uid, timer, beforePause, from, until, reports ?? []))
+								write(() =>
+									savePause(
+										db,
+										uid,
+										timer,
+										beforePause,
+										from,
+										until,
+										reports ?? [],
+										currentBreak,
+										timerMark
+									)
+								)
 							}
 							onDelete={
 								pauseSplit(timer, entries ?? [])
@@ -555,8 +588,10 @@ export function useStart(
 							code={code}
 							onSave={(pause) => {
 								if (blocked(timer, pause.from)) return;
-								const marked = day?.paused === true && dateOf(pause.from) === today;
-								write(() => pauseTimer(db, uid, timer, pause, reports ?? [], marked));
+								const kind = pausing;
+								const marked =
+									dateOf(pause.from) === today ? markedDay(todays, pauses, today, null) : null;
+								write(() => pauseTimer(db, uid, timer, pause, kind, reports ?? [], marked));
 							}}
 							onClose={() => setPausing(null)}
 						/>
@@ -591,8 +626,8 @@ export function useStart(
 									onStop: (end) =>
 										write(() =>
 											end > Date.now() - DAY + MINUTE
-												? moveTimerStart(db, uid, timer, end)
-												: stopPausedTimer(db, uid)
+												? moveTimerStart(db, uid, timer, end, currentBreak, timerMark)
+												: stopPausedTimer(db, uid, timer, end, currentBreak, timerMark)
 										),
 									onDismiss: () => setDismissed(timer.start)
 								}

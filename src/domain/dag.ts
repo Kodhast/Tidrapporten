@@ -2,6 +2,14 @@
 // intervals overlap, the day's sum per assignment, and the clock times typed in the interval sheet.
 import { isDayOff, type FreeDays } from './helgdagar.ts';
 import { clipToDay, gapsOnDay, overlaps, splitByDay, type Span } from './intervall.ts';
+import {
+	BREAK_NAMES,
+	breaksOnDay,
+	isMarkedDay,
+	NO_PAUSES,
+	openGaps,
+	type DayPauses
+} from './pauser.ts';
 import { longDate } from './installningar.ts';
 import { isWithinAssignment, QUARTER } from './norm.ts';
 import { isPause, sortedSlots } from './standarddag.ts';
@@ -9,6 +17,7 @@ import { addDays, atLocalTime, clockOf, clockToMinutes, dateOf, minutesToClock }
 import type {
 	AbsenceType,
 	Assignment,
+	Break,
 	ClockTime,
 	Entry,
 	Id,
@@ -23,7 +32,15 @@ const MINUTE = 60_000;
 export type DayRow =
 	| { kind: 'allDay'; entry: Entry }
 	| { kind: 'interval'; entry: Entry; start: UtcMillis; end: UtcMillis; overlap: boolean }
-	| { kind: 'gap'; start: UtcMillis; end: UtcMillis; minutes: Minutes };
+	| { kind: 'gap'; start: UtcMillis; end: UtcMillis; minutes: Minutes }
+	/** A pause (ADR 0022); `pause` is null for a gap on a day with the old mark. */
+	| { kind: 'pause'; start: UtcMillis; end: UtcMillis; minutes: Minutes; pause: Break | null };
+
+export type PauseRow = Extract<DayRow, { kind: 'pause' }>;
+
+/** A pause row's name: its kind ("Lunch", "Ärende", "Paus"), and "Paus" for the old mark. */
+export const pauseRowName = (row: PauseRow): string =>
+	row.pause ? BREAK_NAMES[row.pause.kind] : 'Paus';
 
 /** Whether the entry is on the local day: whole-day absence that day, or an interval touching it. */
 export const isOnDay = (entry: Entry, date: IsoDate): boolean =>
@@ -32,11 +49,16 @@ export const isOnDay = (entry: Entry, date: IsoDate): boolean =>
 		: clipToDay(entry.time, date) !== undefined;
 
 /**
- * The day's rows: whole-day absence first, then the intervals by start with the gaps between
- * them. An interval keeps its real start and end, also over midnight. Whether a gap is a pause
- * is the day's mark (ADR 0012), which the view shows; the gaps are the same either way.
+ * The day's rows: whole-day absence first, then the intervals and pauses by start with the gaps
+ * between them. An interval and a pause keep their real start and end, also over midnight. A gap
+ * is the part between two intervals that no pause covers; on a day with the old mark and no pause
+ * of its own, every gap is a pause (ADR 0022).
  */
-export const dayRows = (entries: readonly Entry[], date: IsoDate): DayRow[] => {
+export const dayRows = (
+	entries: readonly Entry[],
+	date: IsoDate,
+	pauses: DayPauses = NO_PAUSES
+): DayRow[] => {
 	const onDay = entries.filter((e) => isOnDay(e, date));
 	const overlapping = new Set(overlaps(onDay).flat());
 	const allDay: DayRow[] = onDay
@@ -55,23 +77,40 @@ export const dayRows = (entries: readonly Entry[], date: IsoDate): DayRow[] => {
 				]
 			: []
 	);
-	const gaps: DayRow[] = gapsOnDay(onDay, date).map((gap) => ({
+	const minutes = (span: Span) => Math.round((span.end - span.start) / MINUTE);
+	const marked = isMarkedDay(pauses, date);
+	const gaps: DayRow[] = (marked ? [] : openGaps(onDay, pauses, date)).map((gap) => ({
 		kind: 'gap',
 		...gap,
-		minutes: Math.round((gap.end - gap.start) / MINUTE)
+		minutes: minutes(gap)
 	}));
-	// A gap comes after an interval with the same start; equal intervals keep their id order.
-	const timed = [...intervals, ...gaps].sort(
+	const pauseRows: DayRow[] = marked
+		? gapsOnDay(onDay, date).map((gap) => ({
+				kind: 'pause',
+				...gap,
+				minutes: minutes(gap),
+				pause: null
+			}))
+		: breaksOnDay(pauses.breaks, date).map((pause) => ({
+				kind: 'pause',
+				start: pause.start,
+				end: pause.end,
+				minutes: minutes(pause),
+				pause
+			}));
+	// A gap or a pause comes after an interval with the same start; equal intervals keep their id order.
+	const timed = [...intervals, ...pauseRows, ...gaps].sort(
 		(a, b) =>
 			startOf(a) - startOf(b) ||
-			Number(a.kind === 'gap') - Number(b.kind === 'gap') ||
+			Number(a.kind !== 'interval') - Number(b.kind !== 'interval') ||
 			idOf(a).localeCompare(idOf(b))
 	);
 	return [...allDay, ...timed];
 };
 
 const startOf = (row: DayRow): UtcMillis => (row.kind === 'allDay' ? 0 : row.start);
-const idOf = (row: DayRow): string => (row.kind === 'gap' ? '' : row.entry.id);
+const idOf = (row: DayRow): string =>
+	row.kind === 'gap' ? '' : row.kind === 'pause' ? (row.pause?.id ?? '') : row.entry.id;
 
 /** The first pair of overlapping intervals on the day, as the warning names them. */
 export const firstOverlap = (entries: readonly Entry[], date: IsoDate): [Span, Span] | null => {

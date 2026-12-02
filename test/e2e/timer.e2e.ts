@@ -322,8 +322,9 @@ test('an errand starts with one press, shows on both devices, gets an end and co
 	const [entry] = await entriesOnServer(request, user);
 	expect(entry!.id).toBe(`timer-${seeded}`);
 	expect(span(entry!).start).toBe(seeded);
-	const day = dateOf(span(entry!).end);
-	expect((await stored(request, user, 'pauses')).map((d) => d.id)).toEqual([day]);
+	// An open pause has no post until it ends, and no day is marked (ADR 0022).
+	expect(await stored(request, user, 'breaks')).toEqual([]);
+	expect(await stored(request, user, 'pauses')).toEqual([]);
 	const [open] = await stored(request, user, 'state');
 	expect(millis(open!.fields.pausedSince)).toBe(span(entry!).end);
 	expect(open!.fields.pauseKind).toEqual({ stringValue: 'errand' });
@@ -342,10 +343,24 @@ test('an errand starts with one press, shows on both devices, gets an end and co
 			return millis(timer!.fields.start) - span(entry!).end;
 		})
 		.toBe(30 * 60_000);
+	// With an end it is a pause of its own, named by its start, with its kind.
+	await expect
+		.poll(async () => (await stored(request, user, 'breaks')).map((b) => b.id))
+		.toEqual([`timer-${span(entry!).end}`]);
+	const [pause] = await stored(request, user, 'breaks');
+	expect(pause!.fields.kind).toEqual({ stringValue: 'errand' });
 
 	await page.getByRole('button', { name: 'Tillbaka nu' }).click();
 	await expect(page.getByText('Pågår')).toBeVisible();
 	await expect(other.getByText('Pågår')).toBeVisible({ timeout: 5_000 });
+	// Back now ends the pause where the timer starts again.
+	await expect
+		.poll(async () => {
+			const [timer] = await stored(request, user, 'state');
+			const [ended] = await stored(request, user, 'breaks');
+			return millis(ended!.fields.end) === millis(timer!.fields.start);
+		})
+		.toBe(true);
 	await stopButton(page).click();
 	await expect(startButton(page)).toBeVisible();
 	await expect.poll(async () => (await entriesOnServer(request, user)).length).toBe(2);

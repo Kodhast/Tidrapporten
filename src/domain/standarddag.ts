@@ -1,7 +1,7 @@
 // The standard day (issue 24, ADR 0004 and 0012): an assignment's usual intervals, offered in the
 // day view as a suggestion for a workday that has no time yet.
 import { type FreeDays, isDayOff } from './helgdagar.ts';
-import { gapsOnDay, intervalSpans, splitByDay, type Span } from './intervall.ts';
+import { intervalSpans, splitByDay, subtract, type Span } from './intervall.ts';
 import { weekStatus } from './lasning.ts';
 import { isWithinAssignment } from './norm.ts';
 import { addDays, atLocalTime, clockToMinutes, isoWeekOf } from './tid.ts';
@@ -34,8 +34,8 @@ export interface SuggestionInput {
 	codes: Readonly<Record<Id, readonly TimeCode[]>>;
 	/** The entries on the day, absence included. */
 	entries: readonly Entry[];
-	/** The day's gaps are marked as a pause. */
-	paused: boolean;
+	/** The day's pauses (pauseSpans, ADR 0022): a day with one gets no suggestion. */
+	pauses: readonly Span[];
 	freeDays: FreeDays;
 	reports: readonly Report[];
 }
@@ -47,7 +47,7 @@ export interface SuggestionInput {
 const passesOnDate = (input: SuggestionInput, rest = false) => {
 	const { date } = input;
 	if (date > input.today) return [];
-	if (!rest && (input.paused || input.entries.length > 0)) return [];
+	if (!rest && (input.pauses.length > 0 || input.entries.length > 0)) return [];
 	if (isDayOff(date, input.freeDays)) return [];
 	const week = isoWeekOf(date);
 	return input.assignments
@@ -66,7 +66,7 @@ const passesOnDate = (input: SuggestionInput, rest = false) => {
 
 /**
  * The standard days of the assignments that are active on the date, in their order, as
- * intervals. Empty unless the date is a workday up to today with no entries and no pause mark.
+ * intervals. Empty unless the date is a workday up to today with no entries and no pause.
  * An assignment whose week is sent or unlocked is left out, and so is a slot on an archived code.
  * An assignment's pauses are cut out of its passes (issue 104).
  */
@@ -87,8 +87,7 @@ export const SHORTEST_REST: Minutes = 15;
 
 /**
  * What is left of the standard day on a begun day (issue 117): its passes, with their pauses cut
- * out as for an empty day, without the time the day's intervals already cover and, on a day marked
- * as paused, its gaps, which are pauses. Parts shorter than 15 minutes are left out. Empty for an
+ * out as for an empty day, without the time the day's intervals and pauses already cover. Parts shorter than 15 minutes are left out. Empty for an
  * empty day (standardDaySuggestion offers the whole day), a day with whole-day absence, a day
  * whose time is already the standard day's or more, a day the running timer has reached (it may
  * be yesterday's, forgotten overnight), and the cases
@@ -110,28 +109,13 @@ export const standardDayRest = (
 		splitByDay(s).filter((p) => p.date === date)
 	);
 	if (length(worked) >= length(whole)) return [];
-	const taken = [...worked, ...(input.paused ? gapsOnDay(entries, date) : [])];
+	const taken = [...worked, ...input.pauses];
 	return whole.flatMap((part) =>
 		subtract(part, taken)
 			.filter((s) => s.end - s.start >= SHORTEST_REST * MINUTE)
 			.map((s) => ({ ...part, start: s.start, end: s.end }))
 	);
 };
-
-/** The parts of the span the others do not cover. */
-const subtract = (span: Span, others: readonly Span[]): Span[] =>
-	others.reduce<Span[]>(
-		(parts, other) =>
-			parts.flatMap((part) =>
-				other.end <= part.start || part.end <= other.start
-					? [part]
-					: [
-							{ start: part.start, end: other.start },
-							{ start: other.end, end: part.end }
-						].filter((p) => p.end > p.start)
-			),
-		[span]
-	);
 
 /**
  * The pauses of the suggested standard day, by start: each pause of an included assignment that

@@ -141,6 +141,17 @@ export interface PauseMark {
 	date: IsoDate;
 }
 
+/** What a pause of its own is (ADR 0022): lunch and errand from the timer, else other. */
+export type BreakKind = PauseKind | 'other';
+
+/** A pause with its own start and end (ADR 0022); time in it is never worked time. */
+export interface Break {
+	id: Id; // random, or `timer-<start>` for a pause from the timer
+	start: UtcMillis;
+	end: UtcMillis;
+	kind: BreakKind;
+}
+
 export type ReportStatus = 'draft' | 'sent' | 'unlocked';
 
 export interface ReportLine {

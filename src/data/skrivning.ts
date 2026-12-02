@@ -2,7 +2,6 @@
 // transaction, entries with a log entry when their week is sent, and the timer.
 import {
 	collection,
-	deleteDoc,
 	doc,
 	runTransaction,
 	serverTimestamp,
@@ -14,8 +13,10 @@ import {
 	type WriteBatch,
 	type Firestore
 } from 'firebase/firestore';
+import type { Span } from '../domain/intervall.ts';
 import { entryChange, reportChange } from '../domain/lasning.ts';
-import { dateOf } from '../domain/tid.ts';
+import { timerBreakId } from '../domain/pauser.ts';
+import { addDays, dateOf, startOfDay } from '../domain/tid.ts';
 import {
 	openPauseFrom,
 	stopsWithoutEntry,
@@ -24,6 +25,7 @@ import {
 	type Pause
 } from '../domain/timer.ts';
 import type {
+	Break,
 	ChangeAction,
 	Entry,
 	Id,
@@ -34,7 +36,7 @@ import type {
 	Timer,
 	UtcMillis
 } from '../domain/types.ts';
-import { entryCodec, reportCodec, timerCodec } from './dokument.ts';
+import { breakCodec, entryCodec, reportCodec, timerCodec } from './dokument.ts';
 import { createMeta, updateMeta } from './kodning.ts';
 
 /** The document path below the user, as the log stores it: `reports/a1_r1_2026-W48`. */
@@ -159,10 +161,61 @@ export const saveEntries = async (
 	uid: Id,
 	changes: readonly (readonly [Entry | null, Entry | null])[],
 	reports: readonly Report[],
-	reason = ''
+	reason = '',
+	/** A pause changed with them (ADR 0022: a deleted pause lets the interval before run on). */
+	pause: PauseWrite | null = null
 ): Promise<void> => {
 	const batch = writeBatch(db);
 	for (const [before, after] of changes) writeEntry(db, uid, batch, before, after, reports, reason);
+	if (pause) writePause(db, uid, batch, pause);
+	await batch.commit();
+};
+
+/**
+ * A day with the old mark (ADR 0012) that a pause is written on: the mark is taken away, and on a
+ * day whose pauses it still is (no pause of its own), its other gaps become pauses of their own
+ * with the kind other, so that nothing that was a pause turns into a gap (ADR 0022).
+ */
+export interface MarkedDay {
+	date: IsoDate;
+	/** The gaps the mark made pauses, other than the one being changed; empty when the day has pauses of its own. */
+	gaps: readonly Span[];
+}
+
+/** A pause's change (`before` null: new; `after` null: deleted), with the day's mark if it has one. */
+export interface PauseWrite {
+	before: Break | null;
+	after: Break | null;
+	marked?: MarkedDay | null;
+}
+
+/** Puts a pause's change, and the end of the day's mark, into the batch or transaction. */
+const writePause = (db: Firestore, uid: Id, writes: Writes, change: PauseWrite): void => {
+	const { before, after, marked } = change;
+	const ref = (id: Id) => userDoc(db, uid, userPath('breaks', id));
+	// A pause from the timer is named by its start, so a moved start is a new document. Two devices
+	// that end the same pause write the same document: the second write is refused, as its change
+	// to the timer is.
+	if (before && (!after || after.id !== before.id)) writes.delete(ref(before.id));
+	if (after && before?.id === after.id) {
+		writes.update(ref(after.id), { ...breakCodec.toData(after), ...updateMeta() });
+	} else if (after) {
+		writes.set(ref(after.id), { ...breakCodec.toData(after), ...createMeta() });
+	}
+	if (!marked) return;
+	for (const gap of marked.gaps) {
+		writes.set(doc(collection(db, 'users', uid, 'breaks')), {
+			...breakCodec.toData({ id: '', start: gap.start, end: gap.end, kind: 'other' }),
+			...createMeta()
+		});
+	}
+	writes.delete(userDoc(db, uid, userPath('pauses', marked.date)));
+};
+
+/** Creates, changes or deletes a pause (ADR 0022). Never logged; a plain batch, so it works offline. */
+export const savePauses = async (db: Firestore, uid: Id, change: PauseWrite): Promise<void> => {
+	const batch = writeBatch(db);
+	writePause(db, uid, batch, change);
 	await batch.commit();
 };
 
@@ -214,8 +267,10 @@ export const addEntries = async (
 	db: Firestore,
 	uid: Id,
 	entries: readonly Entry[],
-	/** A day to mark as paused in the same batch (issue 104: the standard day's pauses). */
-	pauseDate?: IsoDate
+	/** The standard day's pauses, written in the same batch (issue 104, ADR 0022). */
+	pauses: readonly Break[] = [],
+	/** The day's old mark, if it has one. */
+	marked: MarkedDay | null = null
 ): Promise<void> => {
 	const batch = writeBatch(db);
 	for (const entry of entries) {
@@ -224,7 +279,11 @@ export const addEntries = async (
 			...createMeta()
 		});
 	}
-	if (pauseDate) batch.set(userDoc(db, uid, userPath('pauses', pauseDate)), createMeta());
+	pauses.forEach((pause, i) =>
+		writePause(db, uid, batch, { before: null, after: pause, marked: i === 0 ? marked : null })
+	);
+	if (pauses.length === 0 && marked)
+		writePause(db, uid, batch, { before: null, after: null, marked });
 	await batch.commit();
 };
 
@@ -303,31 +362,69 @@ export const stopTimer = async (
  * timer is only emptied. The rules allow it only while the stored start is still ahead, so a
  * timer another device has taken out of the pause is not removed without its entry. A stop
  * queued offline can still remove a later pause from another device; the time before that
- * pause is written by then.
+ * pause is written by then. The pause ends at the stop (ADR 0022): an open one is written up to
+ * it, and one with an end later than the stop (`current`) is cut there, or deleted when the stop
+ * comes before it began.
  */
-export const stopPausedTimer = (db: Firestore, uid: Id): Promise<void> =>
-	deleteDoc(userDoc(db, uid, timerPath));
+export const stopPausedTimer = async (
+	db: Firestore,
+	uid: Id,
+	timer: Timer,
+	at: UtcMillis,
+	current: Break | null = null,
+	/** The old mark of the pause's day, which goes when the pause is written (ADR 0022). */
+	marked: MarkedDay | null = null
+): Promise<void> => {
+	const batch = writeBatch(db);
+	batch.delete(userDoc(db, uid, timerPath));
+	const pause = endedPause(timer, at, current);
+	if (pause) writePause(db, uid, batch, { ...pause, marked });
+	await batch.commit();
+};
+
+/**
+ * The pause's change when the timer leaves it at `at` (ADR 0022): an open pause is written from
+ * where it began, a pause with an end that comes later is cut at `at`. Null when nothing changes,
+ * or when an open pause would be shorter than a minute.
+ */
+const endedPause = (timer: Timer, at: UtcMillis, current: Break | null): PauseWrite | null => {
+	const since = timer.pausedSince;
+	if (since !== undefined && since !== null) {
+		if (at < since + MINUTE) return null;
+		const after: Break = {
+			id: timerBreakId(since),
+			start: since,
+			// An open pause forgotten overnight ends at midnight, so that it does not take the next day.
+			end: Math.min(at, startOfDay(addDays(dateOf(since), 1))),
+			kind: timer.pauseKind ?? 'other'
+		};
+		return { before: null, after };
+	}
+	if (!current || at >= current.end) return null;
+	return { before: current, after: at > current.start ? { ...current, end: at } : null };
+};
 
 /**
  * Puts a pause on the running timer (issue 95), in one batch: the entry so far ends where the
  * pause begins, the timer starts again with the same code where it ends (which may be ahead), and
- * the day is marked as paused, so that the gap does not warn (ADR 0012: one mark per day). A mark
- * that is there already is left as it is (`marked`): the rules keep its createdAt. The caller has
- * checked that the pause begins at least a minute after the timer's start.
+ * the pause is written as a pause of its own with its kind (ADR 0022), named by its start. The caller has checked that the pause begins at least a minute after the
+ * timer's start.
  */
 export const pauseTimer = async (
 	db: Firestore,
 	uid: Id,
 	timer: Timer,
 	pause: Pause,
+	kind: PauseKind,
 	reports: readonly Report[] = [],
-	marked = false
+	marked: MarkedDay | null = null
 ): Promise<Timer> => {
 	const batch = writeBatch(db);
 	addTimerEntry(db, uid, batch, timer, pause.from, reports);
 	const next: Timer = { ...timer, start: pause.until };
 	batch.update(userDoc(db, uid, timerPath), { ...timerCodec.toData(next), ...updateMeta() });
-	if (!marked) batch.set(userDoc(db, uid, userPath('pauses', dateOf(pause.from))), createMeta());
+	const after: Break = { id: timerBreakId(pause.from), start: pause.from, end: pause.until, kind };
+	writePause(db, uid, batch, { before: null, after, marked });
 	await batch.commit();
 	return next;
 };
@@ -394,24 +491,46 @@ const withTimer = (
 
 /**
  * Moves the running timer's start (issue 78), and in a pause the pause's end (issue 95): an open
- * pause (issue 115) then ends there, and the timer runs from it. A transaction, so it needs the
- * network: it refuses when another device has stopped or changed the timer meanwhile, rather than
- * overwriting what that device did. The rules allow the move only to a time between a day ago and
- * now, or ahead when the timer is in a pause.
+ * pause (issue 115) then ends there, and the timer runs from it. The pause is written as a pause
+ * of its own (ADR 0022): an open one from where it began, one with an end (`current`) with its end
+ * moved. A transaction, so it needs the network: it refuses when another device has stopped or
+ * changed the timer meanwhile, rather than overwriting what that device did. The rules allow the
+ * move only to a time between a day ago and now, or ahead when the timer is in a pause.
  */
-export const moveTimerStart = (db: Firestore, uid: Id, timer: Timer, start: UtcMillis) =>
-	withTimer(db, uid, timer, (transaction, ref) =>
+export const moveTimerStart = (
+	db: Firestore,
+	uid: Id,
+	timer: Timer,
+	start: UtcMillis,
+	current: Break | null = null,
+	marked: MarkedDay | null = null
+) =>
+	withTimer(db, uid, timer, (transaction, ref) => {
 		transaction.update(ref, {
 			...timerCodec.toData({ ...timer, start, pausedSince: null }),
 			...updateMeta()
-		})
-	);
+		});
+		const pause = movedPauseEnd(timer, start, current);
+		if (pause) writePause(db, uid, transaction, { ...pause, marked });
+	});
+
+/** The pause's change when the timer starts again at `start` (see moveTimerStart). */
+const movedPauseEnd = (
+	timer: Timer,
+	start: UtcMillis,
+	current: Break | null
+): PauseWrite | null => {
+	const opened = endedPause(timer, start, null);
+	if (opened) return opened;
+	if (!current || current.end === start) return null;
+	return { before: current, after: start > current.start ? { ...current, end: start } : null };
+};
 
 /**
  * Starts an open pause on the running timer with one press (issue 115), in one batch: the entry so
- * far ends where the pause begins, the timer waits there with `pausedSince` set and counts
- * nothing, and the day is marked as paused unless it is (`marked`). A plain batch, so it works
- * offline like a stop; the caller blocks it offline in a sent week, as a stop.
+ * far ends where the pause begins, and the timer waits there with `pausedSince` set and counts
+ * nothing. The pause is written as a pause of its own when it ends (ADR 0022). A plain batch, so it
+ * works offline like a stop; the caller blocks it offline in a sent week, as a stop.
  */
 export const startOpenPause = async (
 	db: Firestore,
@@ -419,15 +538,13 @@ export const startOpenPause = async (
 	timer: Timer,
 	kind: PauseKind,
 	at: UtcMillis,
-	reports: readonly Report[] = [],
-	marked = false
+	reports: readonly Report[] = []
 ): Promise<Timer> => {
 	const from = openPauseFrom(timer, at);
 	const batch = writeBatch(db);
 	addTimerEntry(db, uid, batch, timer, from, reports);
 	const next: Timer = { ...timer, start: from, pausedSince: from, pauseKind: kind };
 	batch.update(userDoc(db, uid, timerPath), { ...timerCodec.toData(next), ...updateMeta() });
-	if (!marked) batch.set(userDoc(db, uid, userPath('pauses', dateOf(from))), createMeta());
 	await batch.commit();
 	return next;
 };
@@ -435,8 +552,9 @@ export const startOpenPause = async (
 /**
  * Changes the pause the timer is in (issue 115): it begins at `from`, so the interval before it
  * (`before`, null when there is none) now ends there, and it ends at `until`, after which the timer
- * runs by itself, or stays open (`until` null) until the owner comes back. The interval's change
- * is logged in a sent week. One transaction with the timer.
+ * runs by itself, or stays open (`until` null) until the owner comes back. A pause with an end is
+ * a pause of its own (ADR 0022), named by its start; `current` is the one it had. The interval's
+ * change is logged in a sent week. One transaction with the timer.
  */
 export const savePause = (
 	db: Firestore,
@@ -445,18 +563,25 @@ export const savePause = (
 	before: Entry | null,
 	from: UtcMillis,
 	until: UtcMillis | null,
-	reports: readonly Report[] = []
+	reports: readonly Report[] = [],
+	current: Break | null = null,
+	marked: MarkedDay | null = null
 ) =>
 	withTimer(db, uid, timer, (transaction, ref) => {
 		if (before?.time.kind === 'interval' && before.time.end !== from) {
 			const moved: Entry = { ...before, time: { ...before.time, end: from } };
 			writeEntry(db, uid, transaction, before, moved, reports);
 		}
+		const kind = timer.pauseKind ?? current?.kind ?? 'other';
+		const openKind = kind === 'other' ? null : kind;
 		const next: Timer =
 			until === null
-				? { ...timer, start: from, pausedSince: from, pauseKind: timer.pauseKind ?? null }
+				? { ...timer, start: from, pausedSince: from, pauseKind: openKind }
 				: { ...timer, start: until, pausedSince: null };
 		transaction.update(ref, { ...timerCodec.toData(next), ...updateMeta() });
+		const after: Break | null =
+			until === null ? null : { id: timerBreakId(from), start: from, end: until, kind };
+		if (current || after) writePause(db, uid, transaction, { before: current, after, marked });
 	});
 
 /**
@@ -472,11 +597,14 @@ export const deleteTimerPause = (
 	timer: Timer,
 	before: Entry,
 	reports: readonly Report[] = [],
-	reason = ''
+	reason = '',
+	/** The pause of its own the timer is in, which goes too (ADR 0022). */
+	current: Break | null = null
 ) =>
 	withTimer(db, uid, timer, (transaction, ref) => {
 		if (before.time.kind !== 'interval') throw new Error('A pause follows an interval');
 		writeEntry(db, uid, transaction, before, null, reports, reason);
+		if (current) writePause(db, uid, transaction, { before: current, after: null });
 		const next: Timer = {
 			...timer,
 			start: before.time.start,
@@ -499,7 +627,9 @@ export const movePause = async (
 	until: UtcMillis,
 	reports: readonly Report[],
 	reason = '',
-	timer: Timer | null = null
+	timer: Timer | null = null,
+	/** The pause itself (ADR 0022), written in the same batch or transaction. */
+	pause: PauseWrite | null = null
 ): Promise<void> => {
 	if (before.time.kind !== 'interval' || after.time.kind !== 'interval') {
 		throw new Error('A pause lies between intervals');
@@ -512,6 +642,7 @@ export const movePause = async (
 				...timerCodec.toData({ ...timer, start: until, pausedSince: null }),
 				...updateMeta()
 			});
+			if (pause) writePause(db, uid, transaction, pause);
 		});
 		return;
 	}
@@ -519,5 +650,6 @@ export const movePause = async (
 	writeEntry(db, uid, batch, before, movedBefore, reports, reason);
 	const movedAfter: Entry = { ...after, time: { ...after.time, start: until } };
 	writeEntry(db, uid, batch, after, movedAfter, reports, reason);
+	if (pause) writePause(db, uid, batch, pause);
 	await batch.commit();
 };

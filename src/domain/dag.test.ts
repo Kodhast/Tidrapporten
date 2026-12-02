@@ -16,22 +16,92 @@ import {
 	parseClock,
 	parsePauseSpan,
 	parseSpan,
+	pauseRowName,
 	spanLabel
 } from './dag.ts';
 import { freeDaysByDate } from './helgdagar.ts';
+import type { DayPauses } from './pauser.ts';
 import { absentAllDay, absentBetween, assignment, at, work } from './testdata.ts';
 import type { Entry } from './types.ts';
 
 const DAY = '2026-11-24';
 
-const kinds = (entries: Entry[]) =>
-	dayRows(entries, DAY).map((row) =>
+const kinds = (entries: Entry[], pauses?: DayPauses) =>
+	dayRows(entries, DAY, pauses).map((row) =>
 		row.kind === 'allDay'
 			? 'heldag'
 			: row.kind === 'gap'
 				? `lucka ${spanLabel(row)} ${row.minutes}`
-				: `${spanLabel(row)}${row.overlap ? ' överlapp' : ''}`
+				: row.kind === 'pause'
+					? `${pauseRowName(row)} ${spanLabel(row)} ${row.minutes}`
+					: `${spanLabel(row)}${row.overlap ? ' överlapp' : ''}`
 	);
+
+const lunch = (start: string, end: string, day = DAY) => ({
+	id: `b-${start}`,
+	start: at(day, start),
+	end: at(day, end),
+	kind: 'lunch' as const
+});
+
+describe('dayRows with pauses (ADR 0022)', () => {
+	const entries = [
+		work(DAY, '08:00', '12:00'),
+		work(DAY, '12:40', '15:00'),
+		work(DAY, '15:30', '17:00')
+	];
+
+	it('shows a pause with its kind and a real gap as a gap, the same day', () => {
+		expect(kinds(entries, { breaks: [lunch('12:00', '12:40')], marked: false })).toEqual([
+			'08:00–12:00',
+			'Lunch 12:00–12:40 40',
+			'12:40–15:00',
+			'lucka 15:00–15:30 30',
+			'15:30–17:00'
+		]);
+	});
+
+	it('leaves the part of a gap no pause covers as a gap', () => {
+		expect(kinds(entries, { breaks: [lunch('12:00', '12:30')], marked: false })).toEqual([
+			'08:00–12:00',
+			'Lunch 12:00–12:30 30',
+			'lucka 12:30–12:40 10',
+			'12:40–15:00',
+			'lucka 15:00–15:30 30',
+			'15:30–17:00'
+		]);
+	});
+
+	it('makes every gap a pause on a day with the old mark and no pause of its own', () => {
+		expect(kinds(entries, { breaks: [], marked: true })).toEqual([
+			'08:00–12:00',
+			'Paus 12:00–12:40 40',
+			'12:40–15:00',
+			'Paus 15:00–15:30 30',
+			'15:30–17:00'
+		]);
+	});
+
+	it('lets a pause of its own count over the old mark', () => {
+		expect(kinds(entries, { breaks: [lunch('12:00', '12:40')], marked: true })).toEqual([
+			'08:00–12:00',
+			'Lunch 12:00–12:40 40',
+			'12:40–15:00',
+			'lucka 15:00–15:30 30',
+			'15:30–17:00'
+		]);
+	});
+
+	it('shows a pause over midnight with its real times on both days', () => {
+		const late = [work(DAY, '20:00', '23:30'), work('2026-11-25', '00:30', '02:00')];
+		const pauses = {
+			breaks: [lunch('23:30', '00:30')].map((b) => ({ ...b, end: at('2026-11-25', '00:30') })),
+			marked: false
+		};
+		expect(kinds(late, pauses)).toEqual(['20:00–23:30', 'Lunch 23:30–00:30 60']);
+		expect(dayRows(late, '2026-11-25', pauses).map((r) => r.kind)).toEqual(['pause', 'interval']);
+	});
+});
 
 describe('dayRows', () => {
 	it('lists the intervals by start with the gaps between them, whole-day absence first', () => {

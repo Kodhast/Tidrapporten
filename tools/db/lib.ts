@@ -213,14 +213,16 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * The week a change belongs to, for the log: a report's week, a paused day's week (its id is the
- * date), or the week an interval starts in. Null for what has no week.
+ * date), or the week an interval or a pause starts in. Null for what has no week.
  */
 export const weekOf = (path: string, data: DocumentData | null): string | null => {
 	if (!data) return null;
 	if (typeof data.week === 'string') return data.week;
 	const [collection, id] = path.split('/');
 	if (collection === 'pauses' && id && DATE.test(id)) return isoWeekOf(id);
-	const start = (data.time as { start?: unknown } | undefined)?.start;
+	// An interval's start, or a pause's (ADR 0022).
+	const start =
+		collection === 'breaks' ? data.start : (data.time as { start?: unknown } | undefined)?.start;
 	if (start instanceof Timestamp) return isoWeekOf(dateOf(start.toMillis()));
 	return null;
 };

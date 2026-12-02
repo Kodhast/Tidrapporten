@@ -1,12 +1,11 @@
 // What the day view reads and writes besides the entries' own writes in skrivning.ts (issue 29):
-// the entries on a day and the day's pause mark. Both work offline; the pause is not locked.
+// the entries on a day and the day's pauses (ADR 0022). Both work offline; a pause is not locked.
 import {
 	collection,
 	deleteDoc,
 	doc,
 	onSnapshot,
 	query,
-	setDoc,
 	Timestamp,
 	where,
 	type Firestore
@@ -14,10 +13,10 @@ import {
 import { ABSENCE_DAYS_HORIZON } from '../domain/dag.ts';
 import { freeDaysByDate } from '../domain/helgdagar.ts';
 import { addDays, isoWeekOf, startOfDay } from '../domain/tid.ts';
-import type { Entry, FreeDay, Id, IsoDate, Report } from '../domain/types.ts';
-import { entryCodec, freeDayCodec } from './dokument.ts';
+import type { DayPauses } from '../domain/pauser.ts';
+import type { Break, Entry, FreeDay, Id, IsoDate, Report } from '../domain/types.ts';
+import { breakCodec, entryCodec, freeDayCodec } from './dokument.ts';
 import { freeDaysPath, watchCollection } from './installningar.ts';
-import { createMeta } from './kodning.ts';
 import { userDoc, userPath } from './skrivning.ts';
 import { watchReportsFrom } from './timer.ts';
 
@@ -87,21 +86,55 @@ export const newEntryId = (db: Firestore, uid: Id): Id =>
 
 const pausePath = (date: IsoDate) => userPath('pauses', date);
 
-/** Follows whether the day's gaps are pauses (ADR 0012: one mark per day). */
-export const watchPause = (
+/**
+ * Follows the day's pauses (ADR 0022): its pauses of their own, from 24 hours before the day (a
+ * pause is at most 24 hours) up to its end, and its old mark. The caller leaves out what is not on
+ * the day.
+ */
+export const watchDayPauses = (
 	db: Firestore,
 	uid: Id,
 	date: IsoDate,
-	onChange: (paused: boolean) => void,
+	onChange: (pauses: DayPauses) => void,
 	onError?: () => void
-) =>
-	onSnapshot(userDoc(db, uid, pausePath(date)), (snapshot) => onChange(snapshot.exists()), onError);
+) => {
+	let breaks: Break[] | null = null;
+	let marked: boolean | null = null;
+	const emit = () => {
+		if (breaks && marked !== null) onChange({ breaks, marked });
+	};
+	const stops = [
+		onSnapshot(
+			query(
+				collection(db, 'users', uid, 'breaks'),
+				where('start', '>', Timestamp.fromMillis(startOfDay(date) - DAY_BEFORE)),
+				where('start', '<', Timestamp.fromMillis(startOfDay(addDays(date, 1))))
+			),
+			(snapshot) => {
+				breaks = snapshot.docs.map((d) => breakCodec.fromData(d.id, d.data()));
+				emit();
+			},
+			onError
+		),
+		onSnapshot(
+			userDoc(db, uid, pausePath(date)),
+			(snapshot) => {
+				marked = snapshot.exists();
+				emit();
+			},
+			onError
+		)
+	];
+	return () => stops.forEach((stop) => stop());
+};
 
-/** Marks the day's gaps as pauses, or takes the mark away. */
-export const setPause = (db: Firestore, uid: Id, date: IsoDate, paused: boolean): Promise<void> =>
-	paused
-		? setDoc(userDoc(db, uid, pausePath(date)), createMeta())
-		: deleteDoc(userDoc(db, uid, pausePath(date)));
+/** Takes away the day's old mark (ADR 0012), so that its gaps are gaps again. */
+export const unmarkDay = (db: Firestore, uid: Id, date: IsoDate): Promise<void> =>
+	deleteDoc(userDoc(db, uid, pausePath(date)));
+
+/** A new pause's id, made on the device so that it works offline. */
+export const newBreakId = (db: Firestore, uid: Id): Id =>
+	doc(collection(db, 'users', uid, 'breaks')).id;
 
 export interface DaysAhead {
 	freeDays: ReturnType<typeof freeDaysByDate>;

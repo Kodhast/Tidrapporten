@@ -3,6 +3,15 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 1.23.0
+
+- En paus sparas som en egen post med start, slut och sort, i stället för att hela dagen markeras.
+  Paus på en lucka gör bara den luckan till paus, och resten av dagens luckor syns kvar.
+- Lunch och ärende på timern sparas som pauser med sin sort, och syns som Lunch och Ärende på dagen.
+- En dag som bara har den gamla markeringen visas som förut, tills en paus ändras den dagen: då
+  blir dagens luckor egna pauser.
+- Pauserna följer med i exporten och återställningen.
+
 ## 1.22.0
 
 - Frånvaro för flera dagar: med Hela dagen på visar arket Antal arbetsdagar. Arket säger vilka dagar som läggs in,
