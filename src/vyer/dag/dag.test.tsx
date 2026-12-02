@@ -233,7 +233,8 @@ describe('IntervallArk', () => {
 				time: { kind: 'interval', start: at(DAY, '11:45'), end: at(DAY, '12:30') },
 				note: ''
 			},
-			''
+			'',
+			[]
 		);
 	});
 
@@ -284,6 +285,124 @@ describe('IntervallArk', () => {
 		expect(screen.getByText('Överlappar 09:00–10:00')).toBeTruthy();
 		const save = screen.getByRole('button', { name: 'Spara' }) as HTMLButtonElement;
 		expect(save.disabled).toBe(false);
+	});
+
+	it('splits the interval it lies inside when the overlap’s button is pressed (issue 117)', async () => {
+		const onSave = vi.fn();
+		const other = work(DAY, '12:30', '18:02');
+		const span = { start: at(DAY, '15:00'), end: at(DAY, '16:00') };
+		render(<IntervallArk {...sheet({ span, entries: [other], splitId: 'ny-2', onSave })} />);
+		expect(screen.getByText('Överlappar 12:30–18:02')).toBeTruthy();
+		await userEvent.click(screen.getByRole('button', { name: 'Dela det' }));
+		expect(screen.getByText('Det blir 12:30–15:00 och 16:00–18:02 när du sparar.')).toBeTruthy();
+		await userEvent.click(screen.getByRole('button', { name: 'Spara' }));
+		const [, after, , others] = onSave.mock.calls[0]!;
+		expect(after.time).toEqual({ kind: 'interval', ...span });
+		expect(others).toEqual([
+			[other, { ...other, time: { kind: 'interval', start: at(DAY, '12:30'), end: span.start } }],
+			[
+				null,
+				{ ...other, id: 'ny-2', time: { kind: 'interval', start: span.end, end: at(DAY, '18:02') } }
+			]
+		]);
+	});
+
+	it('shortens the other over an edge, can be undone, and needs a reason when it is in a sent week', async () => {
+		const onSave = vi.fn();
+		const other = work(DAY, '08:00', '10:00');
+		const reports = [report('2026-W48', 'sent', [0, 0, 0, 0, 0, 0, 0])];
+		const span = { start: at(DAY, '09:30'), end: at(DAY, '11:00') };
+		render(
+			<IntervallArk {...sheet({ span, entries: [other], splitId: 'ny-2', reports, onSave })} />
+		);
+		await userEvent.click(screen.getByRole('button', { name: 'Korta det' }));
+		await userEvent.click(screen.getByRole('button', { name: 'Ångra' }));
+		await userEvent.click(screen.getByRole('button', { name: 'Korta det' }));
+		expect(screen.getByText('Det blir 08:00–09:30 när du sparar.')).toBeTruthy();
+		const save = screen.getByRole('button', { name: 'Spara' }) as HTMLButtonElement;
+		expect(save.disabled).toBe(true);
+		await userEvent.type(screen.getByLabelText('Skäl'), 'Rättat');
+		await userEvent.click(save);
+		expect(onSave.mock.calls[0]![3]).toEqual([
+			[
+				other,
+				{
+					...other,
+					time: {
+						kind: 'interval',
+						start: other.time.kind === 'interval' ? other.time.start : 0,
+						end: span.start
+					}
+				}
+			]
+		]);
+	});
+
+	it('needs a reason when only the other interval is in a sent week (issue 117)', async () => {
+		const onSave = vi.fn();
+		// Sunday evening in week 48, which is sent, into Monday in week 49, which is open.
+		const other = work('2026-11-29', '22:00', '01:00', 'c1', '2026-11-30');
+		const reports = [report('2026-W48', 'sent', [0, 0, 0, 0, 0, 0, 0])];
+		const span = { start: at('2026-11-30', '00:15'), end: at('2026-11-30', '00:30') };
+		render(
+			<IntervallArk
+				{...sheet({ date: '2026-11-30', span, entries: [other], splitId: 'ny-2', reports, onSave })}
+			/>
+		);
+		expect(screen.queryByText('Veckan är skickad')).toBeNull();
+		await userEvent.click(screen.getByRole('button', { name: 'Dela det' }));
+		expect(screen.getByText('Veckan är skickad')).toBeTruthy();
+		const save = screen.getByRole('button', { name: 'Spara' }) as HTMLButtonElement;
+		expect(save.disabled).toBe(true);
+		await userEvent.type(screen.getByLabelText('Skäl'), 'Natten');
+		await userEvent.click(save);
+		expect(onSave.mock.calls[0]![2]).toBe('Natten');
+		expect(onSave.mock.calls[0]![3]).toHaveLength(2);
+	});
+
+	it('a press is for the interval it was made for, not one the times are moved onto', async () => {
+		const onSave = vi.fn();
+		const first = work(DAY, '08:00', '10:00');
+		const second = work(DAY, '13:00', '15:00');
+		render(
+			<IntervallArk
+				{...sheet({
+					span: { start: at(DAY, '09:30'), end: at(DAY, '11:00') },
+					entries: [first, second],
+					splitId: 'ny-2',
+					onSave
+				})}
+			/>
+		);
+		await userEvent.click(screen.getByRole('button', { name: 'Korta det' }));
+		await pickTime(userEvent.setup(), 'Start', '14:30');
+		await pickTime(userEvent.setup(), 'Slut', '16:00');
+		expect(screen.getByRole('button', { name: 'Korta det' })).toBeTruthy();
+		await userEvent.click(screen.getByRole('button', { name: 'Spara' }));
+		expect(onSave.mock.calls[0]![3]).toEqual([]);
+	});
+
+	it('offers no button for the running timer, for an interval covered whole or for two', () => {
+		const other = work(DAY, '09:00', '10:00');
+		const inside = { start: at(DAY, '09:15'), end: at(DAY, '09:45') };
+		render(
+			<IntervallArk
+				{...sheet({ span: inside, entries: [other], splitId: 'ny-2', runningId: other.id })}
+			/>
+		);
+		expect(screen.queryByRole('button', { name: 'Dela det' })).toBeNull();
+		expect(screen.getByText('Överlappar 09:00–10:00')).toBeTruthy();
+		cleanup();
+		render(
+			<IntervallArk
+				{...sheet({
+					span: { start: at(DAY, '08:00'), end: at(DAY, '11:00') },
+					entries: [other],
+					splitId: 'ny-2'
+				})}
+			/>
+		);
+		expect(screen.queryByRole('button', { name: /det$/ })).toBeNull();
 	});
 
 	it('takes the times from the wheels, with no keyboard in the fields', async () => {
@@ -337,7 +456,7 @@ describe('IntervallArk', () => {
 		expect(remove.disabled).toBe(true);
 		await userEvent.type(screen.getByLabelText('Skäl'), 'Glömde mötet');
 		await userEvent.click(remove);
-		expect(onSave).toHaveBeenCalledWith(entry, null, 'Glömde mötet');
+		expect(onSave).toHaveBeenCalledWith(entry, null, 'Glömde mötet', []);
 	});
 
 	it('blocks a change in a sent week offline', () => {

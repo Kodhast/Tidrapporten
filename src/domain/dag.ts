@@ -248,6 +248,58 @@ export const overlapping = (
 	return null;
 };
 
+/**
+ * How a new or changed interval can make room in the one other interval it overlaps (issue 117):
+ * inside it, the other is split in two (it keeps its id for the first part, the second part gets
+ * `newId`); over one of its edges, the other is cut short. Null when it overlaps none, several, or
+ * covers the other whole, and when the other is `fixedId` (the running timer's, which is no
+ * stored interval).
+ */
+export const overlapFix = (
+	entries: readonly Entry[],
+	span: Span,
+	exceptId: Id | null,
+	newId: Id,
+	fixedId: Id | null = null
+): { kind: 'split' | 'shorten'; other: Entry; changes: [Entry | null, Entry][] } | null => {
+	const others = entries.filter(
+		(e) =>
+			e.id !== exceptId &&
+			e.time.kind === 'interval' &&
+			e.time.start < span.end &&
+			span.start < e.time.end
+	);
+	if (others.length !== 1 || others[0]!.id === fixedId) return null;
+	const other = others[0]!;
+	const time = other.time as Span;
+	const at = (start: UtcMillis, end: UtcMillis) => ({ kind: 'interval' as const, start, end });
+	if (time.start < span.start && span.end < time.end) {
+		return {
+			kind: 'split',
+			other,
+			changes: [
+				[other, { ...other, time: at(time.start, span.start) }],
+				[null, { ...other, id: newId, time: at(span.end, time.end) }]
+			]
+		};
+	}
+	if (time.start < span.start) {
+		return {
+			kind: 'shorten',
+			other,
+			changes: [[other, { ...other, time: at(time.start, span.start) }]]
+		};
+	}
+	if (span.end < time.end) {
+		return {
+			kind: 'shorten',
+			other,
+			changes: [[other, { ...other, time: at(span.end, time.end) }]]
+		};
+	}
+	return null;
+};
+
 /** `2026-11-24` → `Tisdag 24 november`: the day without the year. */
 export const dayName = (date: IsoDate): string => longDate(date).replace(/ \d{4}$/, '');
 

@@ -9,6 +9,7 @@ import {
 	endWheelStart,
 	gapNeighbours,
 	newIntervalSpan,
+	overlapFix,
 	parseClock,
 	parsePauseSpan,
 	parseSpan,
@@ -312,5 +313,49 @@ describe('newIntervalSpan', () => {
 			}
 		];
 		expect(newIntervalSpan({ date: today, now, entries })).toEqual(span('00:30', '14:20'));
+	});
+});
+
+describe('overlapFix (issue 117)', () => {
+	const other = work(DAY, '12:30', '18:02');
+	const span = (start: string, end: string) => ({ start: at(DAY, start), end: at(DAY, end) });
+	const times = (fix: ReturnType<typeof overlapFix>) =>
+		fix?.changes.map(([before, after]) => [
+			before?.id ?? null,
+			after.id,
+			spanLabel(after.time as never)
+		]);
+
+	it('splits the other in two when the span lies inside it', () => {
+		const fix = overlapFix([other], span('15:00', '16:00'), null, 'ny');
+		expect(fix?.kind).toBe('split');
+		expect(times(fix)).toEqual([
+			[other.id, other.id, '12:30–15:00'],
+			[null, 'ny', '16:00–18:02']
+		]);
+	});
+
+	it('cuts the other short over its end or its start, also from the same start', () => {
+		expect(times(overlapFix([other], span('17:00', '19:00'), null, 'ny'))).toEqual([
+			[other.id, other.id, '12:30–17:00']
+		]);
+		expect(times(overlapFix([other], span('11:00', '13:00'), null, 'ny'))).toEqual([
+			[other.id, other.id, '13:00–18:02']
+		]);
+		expect(times(overlapFix([other], span('12:30', '13:00'), null, 'ny'))).toEqual([
+			[other.id, other.id, '13:00–18:02']
+		]);
+	});
+
+	it('nothing when it covers the other, overlaps two, none, only itself or the running timer', () => {
+		expect(overlapFix([other], span('12:00', '19:00'), null, 'ny')).toBeNull();
+		const second = work(DAY, '19:00', '20:00');
+		expect(overlapFix([other, second], span('18:00', '19:30'), null, 'ny')).toBeNull();
+		expect(overlapFix([other], span('08:00', '09:00'), null, 'ny')).toBeNull();
+		expect(overlapFix([other], span('13:00', '14:00'), other.id, 'ny')).toBeNull();
+		expect(overlapFix([other], span('13:00', '14:00'), null, 'ny', other.id)).toBeNull();
+		expect(
+			overlapFix([absentAllDay(DAY, 'semester')], span('13:00', '14:00'), null, 'ny')
+		).toBeNull();
 	});
 });

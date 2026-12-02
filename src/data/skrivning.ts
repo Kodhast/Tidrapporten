@@ -149,6 +149,23 @@ export const saveEntry = async (
 	await batch.commit();
 };
 
+/**
+ * Several entry changes in one batch, each with its log entry in a sent week (issue 117: an
+ * overlap that is fixed changes the other interval with the one saved). As saveEntry, the caller
+ * must not offer it in a sent week while offline.
+ */
+export const saveEntries = async (
+	db: Firestore,
+	uid: Id,
+	changes: readonly (readonly [Entry | null, Entry | null])[],
+	reports: readonly Report[],
+	reason = ''
+): Promise<void> => {
+	const batch = writeBatch(db);
+	for (const [before, after] of changes) writeEntry(db, uid, batch, before, after, reports, reason);
+	await batch.commit();
+};
+
 /** What a batch and a transaction both do, so that a change can go into either. */
 interface Writes {
 	set(ref: DocumentReference, data: DocumentData): unknown;

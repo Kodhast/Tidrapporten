@@ -4,7 +4,7 @@
 import type { Firestore } from 'firebase/firestore';
 import { useState } from 'react';
 import { newEntryId } from '../../data/dag.ts';
-import { saveEntry } from '../../data/skrivning.ts';
+import { saveEntries, saveEntry } from '../../data/skrivning.ts';
 import type { Span } from '../../domain/intervall.ts';
 import { timerCodeGroups, type CodeChoice } from '../../domain/timer.ts';
 import type {
@@ -29,6 +29,8 @@ export interface IntervallArkInput {
 	/** The reports of the weeks an entry can touch, for the reason and the log. */
 	reports: readonly Report[];
 	online: boolean;
+	/** The running timer's entry among `entries`, which an overlap's button cannot change. */
+	runningId?: Id | null;
 	/** Runs a save, so that the caller can say when it fails. */
 	write: (save: () => Promise<void>) => void;
 }
@@ -39,6 +41,8 @@ interface Sheet {
 	span: Span | null;
 	choice: CodeChoice | null;
 	newId: Id;
+	/** The second part's id when an overlapped interval is split (issue 117). */
+	splitId: Id;
 	/** A new key for each opening, so the form starts over. */
 	key: number;
 }
@@ -52,7 +56,16 @@ export function useIntervallArk(input: IntervallArkInput) {
 		entry: Entry | null,
 		span: Span | null = null,
 		choice: CodeChoice | null = null
-	) => setSheet({ date, entry, span, choice, newId: newEntryId(db, uid), key: Date.now() });
+	) =>
+		setSheet({
+			date,
+			entry,
+			span,
+			choice,
+			newId: newEntryId(db, uid),
+			splitId: newEntryId(db, uid),
+			key: Date.now()
+		});
 
 	const groups = (sheet: Sheet) => {
 		const offered = timerCodeGroups(assignments, codes, sheet.date);
@@ -77,8 +90,14 @@ export function useIntervallArk(input: IntervallArkInput) {
 			entries={input.entries}
 			reports={input.reports}
 			online={input.online}
-			onSave={(before, after, reason) =>
-				input.write(() => saveEntry(db, uid, before, after, input.reports, reason))
+			splitId={sheet.splitId}
+			runningId={input.runningId ?? null}
+			onSave={(before, after, reason, others) =>
+				input.write(() =>
+					others.length > 0
+						? saveEntries(db, uid, [[before, after], ...others], input.reports, reason)
+						: saveEntry(db, uid, before, after, input.reports, reason)
+				)
 			}
 		/>
 	);

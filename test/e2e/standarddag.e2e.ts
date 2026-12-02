@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { pickTime, seedAssignment, signIn, stored, uid } from './hjalp.ts';
+import { atLocalTime } from '../../src/domain/tid.ts';
+import { pickTime, seed, seedAssignment, signIn, stored, uid } from './hjalp.ts';
 
 // The standard day against the emulators (issue 24): it is set on the assignment and offered on
 // an empty workday, which gets its intervals with one press. Its pause cuts the pass and marks the
@@ -44,4 +45,42 @@ test('a standard day is set on the assignment and added on an empty day', async 
 	await expect(page.getByText('Paus 12:00–12:30')).toBeVisible();
 	await expect(page.getByText('FÖRSLAG · STANDARDDAG')).toBeHidden();
 	await expect.poll(async () => (await stored(request, user, 'entries')).length).toBe(2);
+});
+
+test('a begun day gets the rest of the standard day, with no gap left (issue 117)', async ({
+	page,
+	request
+}) => {
+	const user = uid('resten');
+	await seedAssignment(request, user, ['Utveckling', 'Möten'], 'a1', 'Exempeluppdraget', [
+		{ start: '08:00', end: '17:00', codeId: 'c1' },
+		{ start: '12:00', end: '12:30', codeId: '', kind: 'pause' }
+	]);
+	await seed(request, user, 'entries/e1', {
+		assignmentId: 'a1',
+		subject: { kind: 'code', codeId: 'c2' },
+		time: {
+			kind: 'interval',
+			start: new Date(atLocalTime('2026-11-24', '09:00')),
+			end: new Date(atLocalTime('2026-11-24', '10:30'))
+		},
+		note: '',
+		schemaVersion: 1,
+		createdAt: new Date(),
+		updatedAt: new Date()
+	});
+	await signIn(page, user);
+
+	await page.goto('/#/dag/2026-11-24');
+	await expect(page.getByText('FÖRSLAG · RESTEN AV STANDARDDAGEN')).toBeVisible();
+	await expect(page.getByText('Dagen blir 8 h 30 min')).toBeVisible();
+	await page.getByRole('button', { name: 'Lägg in resten' }).click();
+
+	await expect(page.getByRole('button', { name: /08:00–09:00/ })).toBeVisible();
+	await expect(page.getByRole('button', { name: /10:30–12:00/ })).toBeVisible();
+	await expect(page.getByRole('button', { name: /12:30–17:00/ })).toBeVisible();
+	await expect(page.getByText('Paus 12:00–12:30')).toBeVisible();
+	await expect(page.getByText(/^Lucka/)).toBeHidden();
+	await expect(page.getByText('FÖRSLAG · RESTEN AV STANDARDDAGEN')).toBeHidden();
+	await expect.poll(async () => (await stored(request, user, 'entries')).length).toBe(4);
 });
