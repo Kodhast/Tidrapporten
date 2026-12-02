@@ -35,7 +35,12 @@ import { billing } from '../../domain/debitering.ts';
 import { absenceCountings } from '../../domain/flex.ts';
 import { freeDaysByDate } from '../../domain/helgdagar.ts';
 import { codeColour, wheelArc } from '../../domain/hjul.ts';
-import { isTimerForgotten, suggestTimerEnd, timerWorkday } from '../../domain/intervall.ts';
+import {
+	isTimerForgotten,
+	suggestTimerEnd,
+	timerWorkday,
+	type Span
+} from '../../domain/intervall.ts';
 import { overview } from '../../domain/oversikt.ts';
 import { clockOf, dateOf } from '../../domain/tid.ts';
 import {
@@ -375,7 +380,24 @@ export function useStart(
 		absenceTypes: absenceTypes ?? [],
 		entries: todays
 	});
-	const pauseSheet = usePausEfterhand({ ...sheetInput, timer: timer ?? null });
+	const fill = (gap: Span) =>
+		intervalSheet.open(
+			today,
+			null,
+			gap,
+			// The code of the interval before the gap, as the day view does.
+			startChoice(
+				groups,
+				(entries ?? []).filter((e) => e.time.kind === 'interval' && e.time.end <= gap.start)
+			)
+		);
+	const unmark = () => write(() => setPause(db, uid, today, false));
+	const pauseSheet = usePausEfterhand({
+		...sheetInput,
+		timer: timer ?? null,
+		onFill: fill,
+		onUnmark: unmark
+	});
 	const radera = useRadera({
 		...sheetInput,
 		describe: (entry) => entryName(entry, assignments, codes, absenceTypes ?? []),
@@ -418,18 +440,7 @@ export function useStart(
 				day={day}
 				chipColour={chipColour}
 				onPause={(on) => write(() => setPause(db, uid, today, on))}
-				onFill={(gap) =>
-					intervalSheet.open(
-						today,
-						null,
-						gap,
-						// The code of the interval before the gap, as the day view does.
-						startChoice(
-							groups,
-							(entries ?? []).filter((e) => e.time.kind === 'interval' && e.time.end <= gap.start)
-						)
-					)
-				}
+				onFill={fill}
 				onMoveStart={() => timer && setMoving(timer.start)}
 				onOpenEntry={(entry) => intervalSheet.open(today, entry)}
 				onOpenPause={(gap) => day && pauseSheet.open(day.rows, gap)}
