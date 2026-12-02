@@ -193,25 +193,20 @@ body {
 	padding-inline: var(--kh-space-xs);
 }
 
-/* The danger zone around what cannot be undone (emptying the account, issue 26). */
+/* The danger zone around what cannot be undone (emptying the account, issue 26): a tinted error card. */
+.ton-farozon {
+	--kh-tone-container: var(--kh-error-container);
+	--kh-tone-content: var(--kh-on-error-container);
+}
+
 .farozon {
-	display: flex;
-	flex-direction: column;
 	align-items: flex-start;
-	gap: var(--kh-space-s);
-	padding: var(--kh-space-m);
-	border: 2px solid var(--kh-error);
-	border-radius: var(--kh-radius-card);
-	background: color-mix(in srgb, var(--kh-error-container) 35%, transparent);
+	color: var(--kh-on-error-container);
 }
 
 .farozon > h3,
 .farozon > p {
 	margin: 0;
-}
-
-.farozon > h3 {
-	color: var(--kh-error);
 }
 
 /* A problem in a row's subtitle: a pause left outside its pass (issue 104). */
@@ -224,11 +219,6 @@ body {
 	display: flex;
 	flex-wrap: wrap;
 	gap: var(--kh-space-s);
-}
-
-/* Rows in a card sit close to its edge, as in the mockup. */
-.radlista {
-	padding: var(--kh-space-xs);
 }
 
 .falt-par {
@@ -517,7 +507,7 @@ body {
 
 	.underlag .kh-card {
 		box-shadow: none;
-		border: 1px solid #ccc;
+		border: 1px solid var(--kh-outline-variant);
 	}
 
 	.underlag-dag,

@@ -760,7 +760,8 @@ describe('Export', () => {
 	it('puts the emptying in its own danger zone', () => {
 		render(<Export online onExport={vi.fn()} onRestore={noRestore} onEmpty={vi.fn()} />);
 		const zone = screen.getByRole('group', { name: 'Farozon' });
-		expect(zone.className).toBe('farozon');
+		expect(zone.className).toContain('farozon');
+		expect(zone.className).toContain('kh-card--tone');
 		expect(within(zone).getByRole('button', { name: 'Töm kontot' })).toBeTruthy();
 		expect(within(zone).queryByRole('button', { name: 'Exportera all data' })).toBeNull();
 	});
