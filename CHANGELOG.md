@@ -3,6 +3,12 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 1.22.0
+
+- Frånvaro för flera dagar: med Hela dagen på visar arket Antal arbetsdagar. Arket säger vilka dagar som läggs in,
+  och Lägg in N dagar lägger en heldag på var och en. Helger, helgdagar, dina lediga dagar och dagar som redan har
+  tid hoppas över. En dag i en skickad vecka kräver skäl och loggas.
+
 ## 1.21.0
 
 - En påbörjad dag föreslår resten av standarddagen: det som saknas visas under dagens intervall, och

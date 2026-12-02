@@ -1,19 +1,25 @@
 // The sheet where an interval is changed, added or deleted (mockup "Ändra intervall"): start and
 // end, the assignment as segments, the time code or absence type as chips, and "Hela dagen" for
-// absence. In a sent week the change needs a reason and is logged (issue 29, ADR 0012).
+// absence. In a sent week the change needs a reason and is logged (issue 29, ADR 0012). A new
+// whole-day absence can be added on several workdays at once (issue 118).
 import {
 	BottomSheet,
 	Button,
 	FilterChips,
 	Notice,
+	Row,
 	SegmentedChoice,
+	Stepper,
 	SwitchRow,
 	TextField,
 	TimeField
 } from '@kodhast/web-ui-react';
 import { useState } from 'react';
 import {
+	ABSENCE_DAYS_MAX,
+	absenceDays,
 	ACTUAL_TIME_STEP,
+	datesLabel,
 	dayName,
 	endWheelStart,
 	overlapFix,
@@ -21,6 +27,7 @@ import {
 	parseSpan,
 	spanLabel
 } from '../../domain/dag.ts';
+import type { DaysAhead } from '../../data/dag.ts';
 import type { Span } from '../../domain/intervall.ts';
 import { entryChange } from '../../domain/lasning.ts';
 import { clockOf, dateOf } from '../../domain/tid.ts';
@@ -57,6 +64,13 @@ export interface IntervallArkProps {
 		reason: string,
 		others: [Entry | null, Entry][]
 	) => void;
+	/**
+	 * For a new entry: the days ahead, to add whole-day absence on several workdays (issue 118).
+	 * Without it, or while it loads, the sheet adds one day.
+	 */
+	ahead?: DaysAhead | null;
+	/** Adds the entry's absence on each of the days, with the reason when a week is sent. */
+	onSaveDays?: (entry: Entry, dates: IsoDate[], reason: string) => void;
 }
 
 /** The longest note the rules take (ADR 0012). */
@@ -75,6 +89,8 @@ interface Form {
 	end: string;
 	note: string;
 	reason: string;
+	/** Workdays of whole-day absence; 1 is the day itself, as before. */
+	days: number;
 }
 
 const initialForm = ({ entry, span, choice, groups }: IntervallArkProps): Form => {
@@ -87,7 +103,8 @@ const initialForm = ({ entry, span, choice, groups }: IntervallArkProps): Form =
 			start: time ? clockOf(time.start) : '',
 			end: time ? clockOf(time.end) : '',
 			note: entry.note,
-			reason: ''
+			reason: '',
+			days: 1
 		};
 	}
 	const group = groups[0];
@@ -98,7 +115,8 @@ const initialForm = ({ entry, span, choice, groups }: IntervallArkProps): Form =
 		start: span ? clockOf(span.start) : '',
 		end: span ? clockOf(span.end) : '',
 		note: '',
-		reason: ''
+		reason: '',
+		days: 1
 	};
 };
 
@@ -145,20 +163,44 @@ export function IntervallArk(props: IntervallArkProps) {
 				}
 			: null;
 
+	// Several days: only for a new whole-day absence, once the days ahead are known.
+	const ahead = !entry && allDay ? (props.ahead ?? null) : null;
+	const several =
+		ahead && group && form.days > 1
+			? absenceDays(date, form.days, group.assignment, ahead.freeDays, ahead.entries)
+			: null;
+	const onDays = (target: Entry, dates: IsoDate[]) =>
+		dates.map((d): Entry => ({ ...target, time: { kind: 'allDay', date: d } }));
+
 	const logged = (target: Entry | null) => entryChange(entry, target, props.reports).logged;
 	// A change in a sent week is logged with a reason, and needs the network so that the log goes
 	// with it (the batch would otherwise be queued without anyone knowing).
-	const locked =
-		logged(after) ||
-		(entry !== null && logged(null)) ||
-		fixes.some(([before, target]) => entryChange(before, target, props.reports).logged);
+	// The sent weeks the days fall in, so that the sheet can say which need the reason.
+	const sentWeeks =
+		several && after
+			? [
+					...new Set(
+						onDays(after, several.dates).flatMap((e) => {
+							const change = entryChange(null, e, ahead!.reports);
+							return change.logged && change.week ? [change.week] : [];
+						})
+					)
+				]
+			: [];
+	const locked = several
+		? sentWeeks.length > 0
+		: logged(after) ||
+			(entry !== null && logged(null)) ||
+			fixes.some(([before, target]) => entryChange(before, target, props.reports).logged);
 	const blocked = locked && !props.online;
 	const reasonMissing = locked && form.reason.trim() === '';
 
 	const save = (target: Entry | null) => {
-		props.onSave(entry, target, form.reason.trim(), target ? fixes : []);
+		if (several && target) props.onSaveDays?.(target, several.dates, form.reason.trim());
+		else props.onSave(entry, target, form.reason.trim(), target ? fixes : []);
 		onOpenChange(false);
 	};
+	const count = several?.dates.length ?? 1;
 
 	return (
 		<BottomSheet
@@ -181,10 +223,10 @@ export function IntervallArk(props: IntervallArkProps) {
 					)}
 					<Button
 						variant="primary"
-						isDisabled={!after || blocked || reasonMissing}
+						isDisabled={!after || count === 0 || blocked || reasonMissing}
 						onPress={() => save(after)}
 					>
-						Spara
+						{several ? `Lägg in ${count} ${count === 1 ? 'dag' : 'dagar'}` : 'Spara'}
 					</Button>
 				</div>
 			}
@@ -196,6 +238,34 @@ export function IntervallArk(props: IntervallArkProps) {
 					isSelected={form.allDay}
 					onChange={(on) => set('allDay', on)}
 				/>
+			)}
+			{ahead && (
+				<Row
+					title="Antal arbetsdagar"
+					subtitle={
+						several?.dates.length
+							? `Till och med ${lowerFirst(dayName(several.dates.at(-1)!))}`
+							: undefined
+					}
+					trailing={
+						<Stepper
+							label="arbetsdagar"
+							value={form.days}
+							onChange={(n) => set('days', Number.isFinite(n) ? n : 1)}
+							min={1}
+							max={ABSENCE_DAYS_MAX}
+						/>
+					}
+				/>
+			)}
+			{several && (
+				<p className="kh-text-body">
+					{daysText(several)}
+					{sentWeeks.length > 0 &&
+						` Skäl krävs för ${sentWeeks.length === 1 ? 'vecka' : 'veckorna'} ${sentWeeks
+							.map((w) => Number(w.slice(6)))
+							.join(', ')}, som är skickad${sentWeeks.length === 1 ? '' : 'e'}.`}
+				</p>
 			)}
 			{!allDay && (
 				<div className="falt-par">
@@ -337,3 +407,19 @@ function SubjectChips({
 		</section>
 	);
 }
+
+const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+
+/** What the days are, and which were passed over and why (issue 118). */
+const daysText = ({ dates, taken, outside, ended }: ReturnType<typeof absenceDays>): string => {
+	const parts = [
+		dates.length === 0
+			? 'Inga arbetsdagar att lägga in.'
+			: `${dates.length} ${dates.length === 1 ? 'arbetsdag läggs' : 'arbetsdagar läggs'} in: ${datesLabel(dates)}.`,
+		'Helger, helgdagar och dina lediga dagar hoppas över, liksom dagar som redan har tid.'
+	];
+	if (taken.length > 0) parts.push(`Har redan tid: ${datesLabel(taken)}.`);
+	if (outside.length > 0) parts.push(`Före uppdragets start: ${datesLabel(outside)}.`);
+	if (ended) parts.push(`Uppdraget slutar ${datesLabel([ended])}.`);
+	return parts.join(' ');
+};

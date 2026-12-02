@@ -5,6 +5,7 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { dayRows, daySum, firstOverlap } from '../../domain/dag.ts';
+import { freeDaysByDate } from '../../domain/helgdagar.ts';
 import {
 	absenceTypes,
 	absentAllDay,
@@ -436,6 +437,73 @@ describe('IntervallArk', () => {
 		expect(onSave.mock.calls[0]![1]).toMatchObject({
 			subject: { kind: 'absence', absenceTypeId: 'semester' },
 			time: { kind: 'allDay', date: DAY }
+		});
+	});
+
+	describe('several days of absence (issue 118)', () => {
+		const ahead = (overrides: Partial<NonNullable<IntervallArkProps['ahead']>> = {}) => ({
+			freeDays: freeDaysByDate([]),
+			entries: [],
+			reports: [],
+			...overrides
+		});
+		const wholeDay = async () => {
+			await userEvent.click(screen.getByRole('button', { name: 'Semester' }));
+			await userEvent.click(screen.getByRole('switch', { name: /Hela dagen/ }));
+		};
+
+		it('offers the days only for a new whole-day absence', async () => {
+			const { unmount } = render(<IntervallArk {...sheet({ ahead: ahead() })} />);
+			expect(screen.queryByText('Antal arbetsdagar')).toBeNull();
+			await wholeDay();
+			expect(screen.getByText('Antal arbetsdagar')).toBeTruthy();
+			// One day saves as before.
+			expect(screen.getByRole('button', { name: 'Spara' })).toBeTruthy();
+			unmount();
+			render(<IntervallArk {...sheet({ entry: absentAllDay(DAY, 'semester'), ahead: ahead() })} />);
+			expect(screen.queryByText('Antal arbetsdagar')).toBeNull();
+		});
+
+		it('names the days, passes over one with time and adds them all', async () => {
+			const onSaveDays = vi.fn();
+			const busy = work('2026-11-25', '08:00', '12:00');
+			render(<IntervallArk {...sheet({ ahead: ahead({ entries: [busy] }), onSaveDays })} />);
+			await wholeDay();
+			const more = screen.getByRole('button', { name: 'Öka arbetsdagar' });
+			await userEvent.click(more);
+			await userEvent.click(more);
+			expect(screen.getByText('Till och med fredag 27 november')).toBeTruthy();
+			expect(
+				screen.getByText(
+					/^3 arbetsdagar läggs in: 24, 26 och 27 november\..*Har redan tid: 25 november\.$/
+				)
+			).toBeTruthy();
+			await userEvent.click(screen.getByRole('button', { name: 'Lägg in 3 dagar' }));
+			expect(onSaveDays).toHaveBeenCalledWith(
+				expect.objectContaining({ subject: { kind: 'absence', absenceTypeId: 'semester' } }),
+				['2026-11-24', '2026-11-26', '2026-11-27'],
+				''
+			);
+		});
+
+		it('needs a reason when a day is in a sent week', async () => {
+			const onSaveDays = vi.fn();
+			const reports = [report('2026-W49', 'sent', [0, 0, 0, 0, 0, 0, 0])];
+			render(<IntervallArk {...sheet({ ahead: ahead({ reports }), onSaveDays })} />);
+			await wholeDay();
+			const more = screen.getByRole('button', { name: 'Öka arbetsdagar' });
+			for (let i = 0; i < 3; i++) await userEvent.click(more);
+			// 24–27 November are in week 48; the fifth day, 30 November, would be in week 49.
+			expect(screen.queryByText('Veckan är skickad')).toBeNull();
+			await userEvent.click(more);
+			expect(screen.getByText('Veckan är skickad')).toBeTruthy();
+			expect(screen.getByText(/Skäl krävs för vecka 49, som är skickad\.$/)).toBeTruthy();
+			const add = screen.getByRole('button', { name: 'Lägg in 5 dagar' }) as HTMLButtonElement;
+			expect(add.disabled).toBe(true);
+			await userEvent.type(screen.getByLabelText('Skäl'), 'Glömde semestern');
+			await userEvent.click(add);
+			expect(onSaveDays.mock.calls[0]![1]).toHaveLength(5);
+			expect(onSaveDays.mock.calls[0]![2]).toBe('Glömde semestern');
 		});
 	});
 
