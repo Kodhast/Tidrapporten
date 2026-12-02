@@ -152,6 +152,8 @@ interface Timer {
 	assignmentId: Id;
 	subject: EntrySubject;
 	start: UtcMillis;
+	pausedSince: UtcMillis | null; // issue 115: an open pause, = start; missing in older documents
+	pauseKind: 'lunch' | 'errand' | null; // issue 115: only with pausedSince
 }
 
 interface PauseMark {
@@ -241,7 +243,22 @@ interface Device {
 - **En paus på timern** (lunch eller ärende, issue 95) delar timern: intervallet skrivs fram till
   pausens början, `state/timer` får pausens slut som ny start och dagen markeras som paus, i samma
   batch. Under pausen ligger timerns start alltså framåt i tiden; då kan den flyttas inom tiden
-  framåt och tas bort utan intervall. Pausens sort sparas inte.
+  framåt och tas bort utan intervall. En paus med slut sparar inte sin sort; en öppen paus gör det
+  (nedan).
+- **En öppen paus** (issue 115) har inget slut: Lunch 10:30–14:00 och Ärende startar den med ett
+  tryck. Intervallet skrivs fram till pausens början som ovan, och `state/timer` får start =
+  `pausedSince` = pausens början och `pauseKind`, i samma batch. Timern räknar då ingenting förrän
+  ägaren trycker Tillbaka nu (start = nu, `pausedSince` = null) eller anger ett slut (start = slutet,
+  som en paus med slut). Ett dokument utan fälten, från en äldre version, läses som en timer som går.
+  Reglerna räknar en öppen paus som en paus: den tas bort utan intervall, och aldrig med ett, så att
+  en äldre app som läser pausen som en timer som går inte kan spara pausen som arbetad tid (varken
+  vid stopp eller byte av kod). _Radera pausen_ tar bort intervallet före och sätter tillbaka timerns
+  start på dess början i samma transaktion; reglerna letar därför efter `timer-<start>` efter
+  skrivningen (`existsAfter`). Appen erbjuder det bara när intervallet före slutar där pausen började
+  och har timerns kod, annars skulle arbetet före pausen byta kod. Dagens markering ligger kvar,
+  som den gör när en lucka fylls. En avslutad paus är fortfarande
+  dagens lucka med markering; ändras den flyttas intervallen före och efter, och raderas den går
+  intervallet före fram till intervallet efter.
 
 ### Frånvaro
 

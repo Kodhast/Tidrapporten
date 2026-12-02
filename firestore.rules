@@ -46,7 +46,10 @@ rules_version = '2';
 //   the entry `timer-<start>` it becomes. The owner may also move the start, keeping the code, to
 //   a time from a day ago up to now (issue 78). A pause (issue 95) writes the entry and starts the
 //   timer again where the pause ends, which may be ahead; until then the timer may be moved within
-//   the time ahead and deleted without an entry.
+//   the time ahead and deleted without an entry. An open pause (issue 115) has pausedSince
+//   timestamp = start, where it began, and pauseKind 'lunch'|'errand'|null; both null otherwise,
+//   or missing from an older app. The app writes it with the entry it splits the timer at; it counts
+//   as a pause, and the interval before it may be deleted as the start moves back onto it.
 // system/budget (outside users/): percent, cost, budget, currency, month 'YYYY-MM',
 //   schemaVersion, updatedAt; written only by the budget function, read by the signed-in user.
 // state/settings: noTimerBy, timerRunningAt, reportReminderFridayAt: clock|null,
@@ -275,10 +278,14 @@ service cloud.firestore {
     }
 
     function isValidTimer() {
-      return hasExactly(['assignmentId', 'subject', 'start'])
+      return hasExactlyOrOlder(['assignmentId', 'subject', 'start'], ['pausedSince', 'pauseKind'])
         && isId(data().assignmentId)
         && isValidSubject(data().subject)
-        && isTimeFrom2020(data().start, duration.value(1, 'd'));
+        && isTimeFrom2020(data().start, duration.value(1, 'd'))
+        && (data().get('pausedSince', null) == null
+          ? data().get('pauseKind', null) == null
+          : data().pausedSince == data().start
+            && data().get('pauseKind', null) in [null, 'lunch', 'errand']);
     }
 
     function isValidSettings() {
@@ -342,22 +349,32 @@ service cloud.firestore {
     // In a pause (issue 95) the stored start is the pause's end, still ahead, and may move to
     // any time from a day ago (as isValidTimer says). The rules do not know where the pause
     // began, so a start before it, over the entry already written, is refused only by the app.
+    // Deleting a pause (issue 115) moves the start back onto the interval before it, which the
+    // same batch deletes, so the entry is looked for after the write.
     function isMovedStart() {
       return data().assignmentId == resource.data.assignmentId
         && data().subject == resource.data.subject
         && (data().start <= request.time || isPausedTimer())
         && data().start >= request.time - duration.value(1, 'd')
-        && !exists(/databases/$(database)/documents/users/$(request.auth.uid)/entries/$('timer-' + string(data().start.toMillis())));
+        && !existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/entries/$('timer-' + string(data().start.toMillis())));
     }
 
-    // A timer in a pause (issue 95): its start, where the pause ends, is still ahead.
+    // A timer in a pause: its start, where the pause ends, is still ahead (issue 95), or the
+    // pause is open (issue 115).
     function isPausedTimer() {
-      return resource.data.start > request.time;
+      return resource.data.start > request.time || resource.data.get('pausedSince', null) != null;
     }
 
     // The entry the stored timer becomes when it stops: `timer-<start in milliseconds>`.
     function hasTimerEntryAfter(uid) {
       return existsAfter(/databases/$(database)/documents/users/$(uid)/entries/$('timer-' + string(resource.data.start.toMillis())));
+    }
+
+    // A stop or a code change that writes the stored timer's entry. Not in an open pause (issue
+    // 115): the interval before it is already written, and an older app that does not know
+    // `pausedSince` would save the pause as worked time.
+    function isTimerStop(uid) {
+      return resource.data.get('pausedSince', null) == null && hasTimerEntryAfter(uid);
     }
 
     function isLogged(uid, path, action, week) {
@@ -526,10 +543,12 @@ service cloud.firestore {
       // up to that pause is written, and only the timer after it is lost, as at any stop.
       match /state/timer {
         allow read: if isOwner(uid);
-        allow delete: if isOwner(uid) && (hasTimerEntryAfter(uid) || isPausedTimer());
+        // In an open pause the timer is only emptied: no entry may become of it.
+        allow delete: if isOwner(uid) && (isTimerStop(uid)
+          || (isPausedTimer() && !hasTimerEntryAfter(uid)));
         allow create: if isOwner(uid) && isValidMeta() && isValidTimer();
         allow update: if isOwner(uid) && isValidMeta() && isValidTimer()
-          && (data().start == resource.data.start || hasTimerEntryAfter(uid) || isMovedStart());
+          && (data().start == resource.data.start || isTimerStop(uid) || isMovedStart());
       }
 
       match /state/settings {

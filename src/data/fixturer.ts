@@ -51,6 +51,14 @@ export const timer: Timer = {
 	start: Date.UTC(2026, 10, 25, 7, 0)
 };
 
+/** A timer in an open lunch (issue 115): its start is where the pause began. */
+export const pausedTimer: Timer = {
+	...timer,
+	start: Date.UTC(2026, 10, 25, 11, 0),
+	pausedSince: Date.UTC(2026, 10, 25, 11, 0),
+	pauseKind: 'lunch'
+};
+
 export const settings: Settings = { ...DEFAULT_SETTINGS, noTimerBy: null, flexWarning: 600 };
 
 // [name, codec, value, id, parent id]
@@ -126,6 +134,7 @@ export const roundTrips: [string, Codec<never>, unknown, string, string?][] = [
 		'e2'
 	],
 	['timer', timerCodec as Codec<never>, timer, 'timer'],
+	['paused timer', timerCodec as Codec<never>, pausedTimer, 'timer'],
 	['pause', pauseCodec as Codec<never>, { date: '2026-11-25' }, '2026-11-25'],
 	[
 		'draft report',

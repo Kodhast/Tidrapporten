@@ -217,12 +217,14 @@ test('offline the timer cannot be stopped into a sent week', async ({ page, cont
 	await expect.poll(async () => (await stored(request, user, 'changeLog')).length).toBe(1);
 });
 
-test('a lunch on the running timer splits it, shows on both devices and comes back (issue 95)', async ({
+test('an errand starts with one press, shows on both devices, gets an end and comes back (issues 95 and 115)', async ({
 	page,
 	browser,
 	request
 }) => {
-	const user = uid('lunch');
+	// Ärende starts at once at any time of day; Lunch does so only 10:30–14:00, which a test that
+	// runs at any hour cannot rely on (the sheet outside lunchtime is tested in Vitest).
+	const user = uid('paus');
 	await seedAssignment(request, user, ['Utveckling']);
 	const seeded = Date.now() - 30 * 60_000;
 	await seed(request, user, 'state/timer', {
@@ -240,21 +242,34 @@ test('a lunch on the running timer splits it, shows on both devices and comes ba
 	await signIn(other, user);
 	await expect(other.getByText(`${clockOf(seeded)}–`)).toBeVisible();
 
-	await page.getByRole('button', { name: 'Lunch', exact: true }).click();
-	const sheet = page.getByRole('dialog', { name: 'Lunch' });
-	await sheet.getByRole('button', { name: /^Lunch \d\d:\d\d–\d\d:\d\d$/ }).click();
-	await expect(sheet).toBeHidden();
-
-	await expect(page.getByText(/^Paus till \d\d:\d\d$/)).toBeVisible();
-	await expect(other.getByText(/^Paus till \d\d:\d\d$/)).toBeVisible({ timeout: 5_000 });
-	await expect(page.getByText('Pågår')).toBeHidden();
+	await page.getByRole('button', { name: 'Ärende', exact: true }).click();
+	await expect(page.getByRole('dialog')).toBeHidden();
+	await expect(page.getByText(/^Ärende sedan \d\d:\d\d$/)).toBeVisible();
+	await expect(other.getByText(/^Ärende sedan \d\d:\d\d$/)).toBeVisible({ timeout: 5_000 });
+	await expect.poll(async () => (await entriesOnServer(request, user)).length).toBe(1);
 	const [entry] = await entriesOnServer(request, user);
 	expect(entry!.id).toBe(`timer-${seeded}`);
 	expect(span(entry!).start).toBe(seeded);
 	const day = dateOf(span(entry!).end);
 	expect((await stored(request, user, 'pauses')).map((d) => d.id)).toEqual([day]);
-	const [paused] = await stored(request, user, 'state');
-	expect(millis(paused!.fields.start) - span(entry!).end).toBe(30 * 60_000);
+	const [open] = await stored(request, user, 'state');
+	expect(millis(open!.fields.pausedSince)).toBe(span(entry!).end);
+	expect(open!.fields.pauseKind).toEqual({ stringValue: 'errand' });
+
+	// An end of 30 minutes: the timer then runs by itself.
+	await page.getByRole('button', { name: 'Ändra pausen' }).click();
+	const sheet = page.getByRole('dialog', { name: 'Ändra pausen' });
+	await sheet.getByRole('radio', { name: '30 min' }).click();
+	await sheet.getByRole('button', { name: 'Spara' }).click();
+	await expect(sheet).toBeHidden();
+	await expect(page.getByText(/^Paus till \d\d:\d\d$/)).toBeVisible();
+	await expect(other.getByText(/^Paus till \d\d:\d\d$/)).toBeVisible({ timeout: 5_000 });
+	await expect
+		.poll(async () => {
+			const [timer] = await stored(request, user, 'state');
+			return millis(timer!.fields.start) - span(entry!).end;
+		})
+		.toBe(30 * 60_000);
 
 	await page.getByRole('button', { name: 'Tillbaka nu' }).click();
 	await expect(page.getByText('Pågår')).toBeVisible();
@@ -263,4 +278,46 @@ test('a lunch on the running timer splits it, shows on both devices and comes ba
 	await expect(startButton(page)).toBeVisible();
 	await expect.poll(async () => (await entriesOnServer(request, user)).length).toBe(2);
 	await device.close();
+});
+
+test('deleting the open pause lets the timer run on from its start (issue 115)', async ({
+	page,
+	request
+}) => {
+	const user = uid('radera-paus');
+	await seedAssignment(request, user, ['Utveckling']);
+	const seeded = Date.now() - 40 * 60_000;
+	await seed(request, user, 'state/timer', {
+		assignmentId: 'a1',
+		subject: { kind: 'code', codeId: 'c1' },
+		start: new Date(seeded),
+		schemaVersion: 1,
+		createdAt: new Date(),
+		updatedAt: new Date()
+	});
+	await signIn(page, user);
+	await waitOnline(page);
+	await page.getByRole('button', { name: 'Ärende', exact: true }).click();
+	await expect(page.getByText(/^Ärende sedan/)).toBeVisible();
+	await expect.poll(async () => (await entriesOnServer(request, user)).length).toBe(1);
+
+	// The pause's row opens the same sheet.
+	await page
+		.getByRole('button', { name: /Ärende/ })
+		.filter({ hasText: 'Pågår' })
+		.click();
+	const sheet = page.getByRole('dialog', { name: 'Ändra pausen' });
+	await sheet.getByRole('button', { name: 'Radera pausen' }).click();
+	await expect(sheet).toBeHidden();
+	// It asks first, as a swipe does.
+	await page
+		.getByRole('alertdialog', { name: 'Radera pausen?' })
+		.getByRole('button', { name: 'Radera' })
+		.click();
+	await expect(page.getByText('Pågår')).toBeVisible();
+	await expect(page.getByText(`${clockOf(seeded)}–`)).toBeVisible();
+	await expect.poll(async () => (await entriesOnServer(request, user)).length).toBe(0);
+	const [timer] = await stored(request, user, 'state');
+	expect(millis(timer!.fields.start)).toBe(seeded);
+	expect(timer!.fields.pausedSince).toEqual({ nullValue: null });
 });

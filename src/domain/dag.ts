@@ -157,6 +157,48 @@ export const parseSpan = (date: IsoDate, startText: string, endText: string): Sp
 	return { span: { start, end } };
 };
 
+/**
+ * The pause typed in the sheet for a pause that has been (issue 115), between the interval before
+ * it and the one after: as `parseSpan`, and the interval before keeps at least a minute from its
+ * start, the one after at least a minute up to its end, since the pause's edges move them.
+ */
+export const parsePauseSpan = (
+	date: IsoDate,
+	startText: string,
+	endText: string,
+	before: Span,
+	after: Span
+): SpanResult => {
+	const parsed = parseSpan(date, startText, endText);
+	if ('error' in parsed) return parsed;
+	const earliest = before.start + MINUTE;
+	if (parsed.span.start < earliest) {
+		const at = clockOf(Math.ceil(earliest / MINUTE) * MINUTE);
+		return { error: { field: 'start', message: `Pausen kan börja tidigast ${at}` } };
+	}
+	const latest = after.end - MINUTE;
+	if (parsed.span.end > latest) {
+		const at = clockOf(Math.floor(latest / MINUTE) * MINUTE);
+		return { error: { field: 'end', message: `Pausen kan sluta senast ${at}` } };
+	}
+	return parsed;
+};
+
+/** The interval with a new end; an all-day entry as it is. */
+export const withEnd = (entry: Entry, end: UtcMillis): Entry =>
+	entry.time.kind === 'interval' ? { ...entry, time: { ...entry.time, end } } : entry;
+
+/** The intervals a gap lies between: the one that ends where it begins and the one that begins where it ends. */
+export const gapNeighbours = (
+	rows: readonly DayRow[],
+	gap: Span
+): { before: Entry; after: Entry } | null => {
+	const intervals = rows.filter((r) => r.kind === 'interval');
+	const before = intervals.find((r) => r.end === gap.start);
+	const after = intervals.find((r) => r.start === gap.end);
+	return before && after ? { before: before.entry, after: after.entry } : null;
+};
+
 /** The first other interval that overlaps the span, for the sheet's warning. */
 export const overlapping = (
 	entries: readonly Entry[],

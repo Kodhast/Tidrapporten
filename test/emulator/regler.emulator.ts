@@ -57,13 +57,18 @@ import {
 	stopTimer,
 	switchTimer,
 	moveTimerStart,
+	startOpenPause,
+	savePause,
+	deleteTimerPause,
+	movePause,
 	TimerChangedError
 } from '../../src/data/skrivning.ts';
+import { timerEntry } from '../../src/domain/timer.ts';
 import { dateOf } from '../../src/domain/tid.ts';
 import { startDocuments } from '../../src/domain/komigang.ts';
 import { assignment, code, receiver, report, work } from '../../src/domain/testdata.ts';
 import { removeDevice, saveDevice, saveSettings } from '../../src/data/paminnelser.ts';
-import type { Report } from '../../src/domain/types.ts';
+import type { Entry, Report } from '../../src/domain/types.ts';
 import { EMULATOR_HOST, EMULATOR_PORTS, EMULATOR_PROJECT_ID } from '../../src/firebase/config.ts';
 
 // Made-up users and data only.
@@ -369,6 +374,30 @@ describe('field validation', () => {
 				subject: { kind: 'code', codeId: 'c1' },
 				start: Date.now() + 3 * 86_400_000
 			})
+		],
+		[
+			'an open pause that does not begin at the start',
+			'state/timer',
+			timerCodec.toData({
+				assignmentId: 'a1',
+				subject: { kind: 'code', codeId: 'c1' },
+				start: Date.now() - 60_000,
+				pausedSince: Date.now() - 120_000,
+				pauseKind: 'lunch'
+			})
+		],
+		[
+			'an open pause of an unknown kind',
+			'state/timer',
+			{
+				...timerCodec.toData({
+					assignmentId: 'a1',
+					subject: { kind: 'code', codeId: 'c1' },
+					start: Date.now() - 60_000,
+					pausedSince: Date.now() - 60_000
+				}),
+				pauseKind: 'fika'
+			}
 		],
 		['a number as a name', 'assignments/a1', { ...assignmentCodec.toData(assignment()), name: 42 }],
 		[
@@ -1079,6 +1108,160 @@ describe('the data layer’s writes pass the rules', () => {
 		await denied(stopPausedTimer(db, OWNER));
 		await stopTimer(db, OWNER, running, Date.now() + 120_000);
 		expect((await getDoc(at(db, `entries/timer-${back}`))).exists()).toBe(true);
+	});
+
+	it('an open pause: one press, a changed beginning, an end, back now and a stop without an entry (issue 115)', async () => {
+		const db = owner();
+		const now = Date.now();
+		const timer = {
+			assignmentId: 'a1',
+			subject: { kind: 'code' as const, codeId: 'c1' },
+			start: now - 3 * 3_600_000
+		};
+		await startTimer(db, OWNER, timer);
+		const open = await startOpenPause(db, OWNER, timer, 'lunch', now - 10 * 60_000);
+		expect(open).toEqual({
+			...timer,
+			start: now - 10 * 60_000,
+			pausedSince: now - 10 * 60_000,
+			pauseKind: 'lunch'
+		});
+		expect(timerCodec.fromData('timer', (await getDoc(at(db, 'state/timer'))).data()!)).toEqual(
+			open
+		);
+		const before = entryCodec.fromData(
+			`timer-${timer.start}`,
+			(await getDoc(at(db, `entries/timer-${timer.start}`))).data()!
+		);
+		expect(before.time).toEqual({ kind: 'interval', start: timer.start, end: open.start });
+		// A device that had not seen the pause cannot stop the old timer with an entry.
+		await denied(stopTimer(db, OWNER, timer, now));
+		// Nor can an older app that reads the open pause as a timer running from its beginning: the
+		// pause would be saved as worked time, by a stop or a code change.
+		const unknowing = { ...timer, start: open.start };
+		await denied(stopTimer(db, OWNER, unknowing, now));
+		await denied(
+			switchTimer(db, OWNER, unknowing, { ...timer, subject: { kind: 'code', codeId: 'c2' } }, now)
+		);
+
+		// Ändra pausen: it began five minutes earlier, and the interval before follows.
+		const earlier = open.start - 5 * 60_000;
+		await savePause(db, OWNER, open, before, earlier, null);
+		const moved = { ...open, start: earlier, pausedSince: earlier };
+		expect(timerCodec.fromData('timer', (await getDoc(at(db, 'state/timer'))).data()!)).toEqual(
+			moved
+		);
+		const after = (await getDoc(at(db, `entries/timer-${timer.start}`))).data()!;
+		expect(entryCodec.fromData('x', after).time).toMatchObject({ end: earlier });
+
+		// An end ahead: the timer runs by itself from there, as a pause with an end.
+		const until = now + 20 * 60_000;
+		const movedBefore = { ...before, time: { ...before.time, end: earlier } } as Entry;
+		await savePause(db, OWNER, moved, movedBefore, earlier, until);
+		const ending = { ...timer, start: until };
+		expect(timerCodec.fromData('timer', (await getDoc(at(db, 'state/timer'))).data()!)).toEqual(
+			ending
+		);
+		// Back to open ("När jag trycker"), then back now.
+		await savePause(db, OWNER, ending, movedBefore, earlier, null);
+		const reopened = { ...timer, start: earlier, pausedSince: earlier, pauseKind: null };
+		const back = Date.now();
+		await moveTimerStart(db, OWNER, reopened, back);
+		expect(timerCodec.fromData('timer', (await getDoc(at(db, 'state/timer'))).data()!)).toEqual({
+			...timer,
+			start: back
+		});
+		// A running timer is not stopped without its entry.
+		await denied(stopPausedTimer(db, OWNER));
+
+		// A second open pause is stopped without an entry.
+		const second = await startOpenPause(
+			db,
+			OWNER,
+			{ ...timer, start: back },
+			'errand',
+			back + 90_000,
+			[],
+			true
+		);
+		await stopPausedTimer(db, OWNER);
+		expect((await getDoc(at(db, 'state/timer'))).exists()).toBe(false);
+		expect((await getDoc(at(db, `entries/timer-${back}`))).data()).toBeDefined();
+		expect(second.pauseKind).toBe('errand');
+	});
+
+	it('deleting the pause the timer is in deletes the interval before and runs from its start (issue 115)', async () => {
+		const db = owner();
+		const now = Date.now();
+		const timer = {
+			assignmentId: 'a1',
+			subject: { kind: 'code' as const, codeId: 'c1' },
+			start: now - 2 * 3_600_000
+		};
+		await startTimer(db, OWNER, timer);
+		const open = await startOpenPause(db, OWNER, timer, 'lunch', now - 60_000);
+		const before = entryCodec.fromData(
+			`timer-${timer.start}`,
+			(await getDoc(at(db, `entries/timer-${timer.start}`))).data()!
+		);
+		await deleteTimerPause(db, OWNER, open, before);
+		expect(timerCodec.fromData('timer', (await getDoc(at(db, 'state/timer'))).data()!)).toEqual(
+			timer
+		);
+		expect((await getDoc(at(db, `entries/timer-${timer.start}`))).exists()).toBe(false);
+		// Without deleting the interval, the start cannot move back onto it.
+		const again = await startOpenPause(db, OWNER, timer, 'lunch', now - 30_000, [], true);
+		await denied(
+			updateDoc(at(db, 'state/timer'), {
+				...timerCodec.toData({ ...again, start: timer.start, pausedSince: null }),
+				...updateMeta()
+			})
+		);
+
+		// A pause with an end is deleted the same way.
+		const stored = await getDoc(at(db, `entries/timer-${timer.start}`));
+		const interval = entryCodec.fromData(stored.id, stored.data()!);
+		const until = now + 10 * 60_000;
+		await savePause(db, OWNER, again, interval, again.start, until);
+		await deleteTimerPause(db, OWNER, { ...timer, start: until }, interval);
+		expect(timerCodec.fromData('timer', (await getDoc(at(db, 'state/timer'))).data()!)).toEqual(
+			timer
+		);
+	});
+
+	it('movePause moves a pause that has been, and the running timer after it (issue 115)', async () => {
+		const db = owner();
+		const now = Date.now();
+		const timer = {
+			assignmentId: 'a1',
+			subject: { kind: 'code' as const, codeId: 'c1' },
+			start: now - 3 * 3_600_000
+		};
+		await startTimer(db, OWNER, timer);
+		const open = await startOpenPause(db, OWNER, timer, 'lunch', now - 60 * 60_000);
+		const backAt = now - 30 * 60_000;
+		await moveTimerStart(db, OWNER, open, backAt);
+		const running = { ...timer, start: backAt };
+		const beforeDoc = await getDoc(at(db, `entries/timer-${timer.start}`));
+		const before = entryCodec.fromData(beforeDoc.id, beforeDoc.data()!);
+		const after = timerEntry(running, now);
+		await movePause(
+			db,
+			OWNER,
+			before,
+			after,
+			now - 55 * 60_000,
+			now - 25 * 60_000,
+			[],
+			'',
+			running
+		);
+		expect(timerCodec.fromData('timer', (await getDoc(at(db, 'state/timer'))).data()!)).toEqual({
+			...timer,
+			start: now - 25 * 60_000
+		});
+		const moved = (await getDoc(at(db, `entries/timer-${timer.start}`))).data()!;
+		expect(entryCodec.fromData('x', moved).time).toMatchObject({ end: now - 55 * 60_000 });
 	});
 
 	it('saveEntry refuses to change an entry’s id', async () => {

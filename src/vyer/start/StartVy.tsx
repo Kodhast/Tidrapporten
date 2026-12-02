@@ -9,7 +9,7 @@ import type { CodeColour, WheelArc } from '../../domain/hjul.ts';
 import type { Span } from '../../domain/intervall.ts';
 import { billingLabel, type Billing } from '../../domain/debitering.ts';
 import { flexLabel, isFlexNegative, type Overview } from '../../domain/oversikt.ts';
-import { clockOf, isoWeekOf } from '../../domain/tid.ts';
+import { isoWeekOf } from '../../domain/tid.ts';
 import {
 	choiceNames,
 	elapsedLabel,
@@ -29,7 +29,8 @@ import {
 	WarningIcon,
 	WorkIcon
 } from '../ikoner';
-import { DagRader } from '../dag/DagRader';
+import { DagRader, type TimerPauseRow } from '../dag/DagRader';
+import type { DeleteTarget } from '../dag/useRadera';
 import { Sidhuvud } from '../konto';
 import { href } from '../rutter.ts';
 import { DebiteringArk } from './DebiteringArk';
@@ -72,6 +73,12 @@ export interface StartVyProps {
 	onFill?: (gap: Span) => void;
 	/** A press on the running timer's row: the dialog that moves its start (issue 78). */
 	onMoveStart?: () => void;
+	/** A press on another of today's entries: its sheet (issue 115). */
+	onOpenEntry?: (entry: Entry) => void;
+	/** A press on a pause among today's rows: its sheet (issue 115). */
+	onOpenPause?: (gap: Span) => void;
+	/** A swipe on one of today's intervals or pauses: the question before it is deleted (issue 115). */
+	onDelete?: (target: DeleteTarget) => void;
 	/** The interval sheet for a gap that is filled, when open. */
 	sheet?: ReactNode;
 	/** Lunch or Ärende on the running timer (issue 95); none while the timer cannot take a pause. */
@@ -80,12 +87,16 @@ export interface StartVyProps {
 	pause?: TimerPause | null;
 }
 
-/** The pause the timer is in (issue 95). */
+/** The pause the timer is in: with an end (issue 95), or open (issue 115). */
 export interface TimerPause {
-	/** Where the pause ends and the timer goes on. */
-	until: UtcMillis;
-	/** The time of the interval before the pause, which the timer showed when it began. */
+	/** "Lunch sedan 11:52", or "Paus till 12:30". */
+	label: string;
+	/**
+	 * The big number: an open pause's length so far, which counts; else the time of the interval
+	 * before the pause, which the timer showed when it began, dimmed.
+	 */
 	shown: string;
+	counting: boolean;
 	/** The pause on the wheel, thin. */
 	arc: WheelArc | null;
 	onResume: () => void;
@@ -100,6 +111,8 @@ export interface StartDay {
 	paused: boolean;
 	/** The running timer's entry among the rows. */
 	runningId: Id | null;
+	/** The pause the timer is in, at the top of the rows (issue 115). */
+	timerPause?: TimerPauseRow | null;
 	describe: (entry: Entry) => string;
 	accent: (entry: Entry) => string;
 }
@@ -128,6 +141,9 @@ export function StartVy({
 	onPause = () => {},
 	onFill = () => {},
 	onMoveStart,
+	onOpenEntry,
+	onOpenPause,
+	onDelete,
 	sheet,
 	onPauseTimer = null,
 	pause = null
@@ -215,13 +231,15 @@ export function StartVy({
 							>
 								{names?.code || 'Välj tidkod'}
 							</Chip>
-							<span className={`kh-text-big-number tabular${pause ? ' dampad' : ''}`}>
+							<span
+								className={`kh-text-big-number tabular${pause && !pause.counting ? ' dampad' : ''}`}
+							>
 								{pause ? pause.shown : timer ? elapsedLabel(timer.start, now) : '0 min'}
 							</span>
 							{pause ? (
 								<Pill>
 									<PauseIcon />
-									{`Paus till ${clockOf(pause.until)}`}
+									{pause.label}
 								</Pill>
 							) : (
 								overview && (
@@ -233,7 +251,7 @@ export function StartVy({
 						</Hjul>
 						{pause && (
 							<div className="knapprad centrerad">
-								<Button isDisabled={!pause.online} onPress={pause.onResume}>
+								<Button variant="primary" isDisabled={!pause.online} onPress={pause.onResume}>
 									Tillbaka nu
 								</Button>
 								<Button variant="text" isDisabled={!pause.online} onPress={pause.onChange}>
@@ -261,13 +279,18 @@ export function StartVy({
 								accent={day.accent}
 								paused={day.paused}
 								runningId={day.runningId}
+								timerPause={day.timerPause ?? null}
 								open={(entry) =>
 									entry.id === day.runningId && onMoveStart
 										? { onPress: onMoveStart }
-										: { href: href({ view: 'dag', date: today }) }
+										: onOpenEntry
+											? { onPress: () => onOpenEntry(entry) }
+											: { href: href({ view: 'dag', date: today }) }
 								}
 								onFill={onFill}
 								onPause={onPause}
+								onOpenPause={onOpenPause}
+								onDelete={onDelete}
 							/>
 						)}
 						<a

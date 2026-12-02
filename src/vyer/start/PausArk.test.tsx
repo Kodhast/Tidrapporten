@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The sheet that puts a lunch or an errand on the running timer (issue 95), with made-up data in jsdom.
+// The sheet that puts a lunch that has been on the running timer (issues 95 and 115), with made-up data in jsdom.
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -33,7 +33,6 @@ const props = (overrides: Partial<PausArkProps> = {}): PausArkProps => ({
 	timer: running,
 	now: at('2026-11-25', '11:52'),
 	code: 'Utveckling',
-	online: true,
 	onSave: () => {},
 	onClose: () => {},
 	...overrides
@@ -111,43 +110,11 @@ describe('PausArk', () => {
 		expect(screen.getByRole('button', { name: 'Lunch' }).hasAttribute('disabled')).toBe(true);
 	});
 
-	it('changes a pause of a length of its own, with no button chosen', () => {
-		const inPause: Timer = { ...running, start: at('2026-11-25', '12:29') };
-		render(<PausArk {...props({ kind: null, timer: inPause, from: at('2026-11-25', '11:52') })} />);
-		expect(screen.getByRole('button', { name: 'Paus 11:52–12:29' })).toBeTruthy();
-		for (const radio of screen.getAllByRole('radio')) {
-			expect(radio.getAttribute('aria-checked')).toBe('false');
-		}
-	});
-
 	it('refuses a start before the timer’s first minute', async () => {
 		const user = userEvent.setup();
 		render(<PausArk {...props()} />);
 		await pickTime(user, 'Började', '08:00');
 		expect(screen.getByText('Pausen kan börja tidigast 08:16')).toBeTruthy();
 		expect(screen.getByRole('button', { name: 'Lunch' }).hasAttribute('disabled')).toBe(true);
-	});
-
-	it('changes the pause the timer is in from where it began, with the network only', async () => {
-		const user = userEvent.setup();
-		const onSave = vi.fn();
-		const inPause: Timer = { ...running, start: at('2026-11-25', '12:22') };
-		const change = props({ kind: null, timer: inPause, from: at('2026-11-25', '11:52'), onSave });
-		const { rerender } = render(<PausArk {...change} />);
-		const changing = sheet('Ändra pausen');
-		expect(within(changing).getByText('Började 11:52')).toBeTruthy();
-		expect(
-			within(changing).getByRole('radio', { name: '30 min' }).getAttribute('aria-checked')
-		).toBe('true');
-		await user.click(within(changing).getByRole('radio', { name: '1 h' }));
-		await user.click(within(changing).getByRole('button', { name: 'Paus 11:52–12:52' }));
-		expect(onSave).toHaveBeenCalledWith({
-			from: at('2026-11-25', '11:52'),
-			until: at('2026-11-25', '12:52')
-		});
-
-		rerender(<PausArk {...change} online={false} />);
-		expect(screen.getByText('Ingen uppkoppling')).toBeTruthy();
-		expect(screen.getByRole('button', { name: /^Paus / }).hasAttribute('disabled')).toBe(true);
 	});
 });

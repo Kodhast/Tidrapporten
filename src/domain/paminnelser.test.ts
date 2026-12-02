@@ -165,6 +165,15 @@ describe('reminderNotice', () => {
 				settings
 			)
 		).toBeNull();
+		// An open lunch since 12:05 (issue 115) waits for the owner, so it is reminded of.
+		const lunch = { ...timer('2026-11-26', '12:05'), pausedSince: at('2026-11-26', '12:05') };
+		expect(
+			reminderNotice(check('timerRunning'), data({ now, timer: lunch }), settings)
+		).toMatchObject({
+			title: 'Pausen pågår fortfarande',
+			body: 'Sedan 12:05. Arbetad tid är sparad.',
+			url: '/?gor=stoppa'
+		});
 	});
 
 	it('empty day: the latest workday, also Friday on a Monday', () => {

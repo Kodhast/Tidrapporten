@@ -9,18 +9,27 @@ import {
 	setDoc,
 	writeBatch,
 	type DocumentData,
+	type DocumentReference,
+	type Transaction,
 	type WriteBatch,
 	type Firestore
 } from 'firebase/firestore';
 import { entryChange, reportChange } from '../domain/lasning.ts';
 import { dateOf } from '../domain/tid.ts';
-import { timerEnd, timerEntry, type Pause } from '../domain/timer.ts';
+import {
+	openPauseFrom,
+	stopsWithoutEntry,
+	timerEnd,
+	timerEntry,
+	type Pause
+} from '../domain/timer.ts';
 import type {
 	ChangeAction,
 	Entry,
 	Id,
 	IsoDate,
 	IsoWeek,
+	PauseKind,
 	Report,
 	Timer,
 	UtcMillis
@@ -135,17 +144,38 @@ export const saveEntry = async (
 	reports: readonly Report[],
 	reason = ''
 ): Promise<void> => {
+	const batch = writeBatch(db);
+	writeEntry(db, uid, batch, before, after, reports, reason);
+	await batch.commit();
+};
+
+/** What a batch and a transaction both do, so that a change can go into either. */
+interface Writes {
+	set(ref: DocumentReference, data: DocumentData): unknown;
+	update(ref: DocumentReference, data: DocumentData): unknown;
+	delete(ref: DocumentReference): unknown;
+}
+
+/** Puts an entry's change, and its log entry in a sent week, into the batch or transaction. */
+const writeEntry = (
+	db: Firestore,
+	uid: Id,
+	writes: Writes,
+	before: Entry | null,
+	after: Entry | null,
+	reports: readonly Report[],
+	reason = ''
+): void => {
 	const id = after?.id ?? before?.id;
 	if (!id) throw new Error('An entry change needs an entry');
 	if (before && after && before.id !== after.id) throw new Error('An entry keeps its id');
 	const ref = userDoc(db, uid, userPath('entries', id));
-	const batch = writeBatch(db);
-	if (after === null) batch.delete(ref);
-	else if (before === null) batch.set(ref, { ...entryCodec.toData(after), ...createMeta() });
-	else batch.update(ref, { ...entryCodec.toData(after), ...updateMeta() });
+	if (after === null) writes.delete(ref);
+	else if (before === null) writes.set(ref, { ...entryCodec.toData(after), ...createMeta() });
+	else writes.update(ref, { ...entryCodec.toData(after), ...updateMeta() });
 	const change = entryChange(before, after, reports);
 	if (change.logged) {
-		batch.set(
+		writes.set(
 			doc(collection(db, 'users', uid, 'changeLog')),
 			logData({
 				path: userPath('entries', id),
@@ -157,7 +187,6 @@ export const saveEntry = async (
 			})
 		);
 	}
-	await batch.commit();
 };
 
 /**
@@ -290,7 +319,7 @@ export const pauseTimer = async (
  * Changes the running timer's code: the entry so far is written and the timer goes on with the
  * new code from the entry's end, in one batch, so that the two intervals meet. Within the first
  * minute there is nothing to write yet (an entry is at least a minute), so the code changes in
- * place and the start stays. If another device stopped or changed the timer first, the rules
+ * place and the start stays, as it does in a pause. If another device stopped or changed the timer first, the rules
  * refuse the whole batch.
  */
 export const switchTimer = async (
@@ -302,8 +331,9 @@ export const switchTimer = async (
 	reports: readonly Report[] = []
 ): Promise<Timer> => {
 	const batch = writeBatch(db);
-	let nextTimer: Timer = { ...next, start: timer.start };
-	if (at >= timer.start + MINUTE) {
+	// In a pause, and within the first minute, the code changes in place and the pause stays.
+	let nextTimer: Timer = { ...timer, ...next };
+	if (!stopsWithoutEntry(timer, at) && at >= timer.start + MINUTE) {
 		addTimerEntry(db, uid, batch, timer, at, reports);
 		nextTimer = { ...next, start: timerEnd(timer, at) };
 	}
@@ -317,23 +347,160 @@ export const switchTimer = async (
 
 export class TimerChangedError extends Error {}
 
+/** Whether the stored timer is the one the device showed, so that a change does not overwrite another device's. */
+const sameTimer = (current: Timer | null, timer: Timer): boolean =>
+	current?.start === timer.start &&
+	current.assignmentId === timer.assignmentId &&
+	JSON.stringify(current.subject) === JSON.stringify(timer.subject) &&
+	(current.pausedSince ?? null) === (timer.pausedSince ?? null);
+
 /**
- * Moves the running timer's start (issue 78), and in a pause the pause's end (issue 95). A
- * transaction, so it needs the network: it reads the timer first and refuses when another device
- * has stopped it or changed it meanwhile, rather than overwriting what that device did. The rules
- * allow the move only to a time between a day ago and now, or ahead when the timer is in a pause.
+ * Runs `change` in a transaction after checking that the timer is still the one the device showed;
+ * refuses with TimerChangedError when another device has stopped or changed it meanwhile. Needs
+ * the network.
  */
-export const moveTimerStart = (db: Firestore, uid: Id, timer: Timer, start: UtcMillis) =>
+const withTimer = (
+	db: Firestore,
+	uid: Id,
+	timer: Timer,
+	change: (transaction: Transaction, ref: DocumentReference) => void
+) =>
 	runTransaction(db, async (transaction) => {
 		const ref = userDoc(db, uid, timerPath);
 		const stored = await transaction.get(ref);
 		const current = stored.exists() ? timerCodec.fromData(stored.id, stored.data()) : null;
-		const same =
-			current?.start === timer.start &&
-			current.assignmentId === timer.assignmentId &&
-			JSON.stringify(current.subject) === JSON.stringify(timer.subject);
-		if (!same) {
+		if (!sameTimer(current, timer)) {
 			throw new TimerChangedError('The timer changed on another device');
 		}
-		transaction.update(ref, { ...timerCodec.toData({ ...timer, start }), ...updateMeta() });
+		change(transaction, ref);
 	});
+
+/**
+ * Moves the running timer's start (issue 78), and in a pause the pause's end (issue 95): an open
+ * pause (issue 115) then ends there, and the timer runs from it. A transaction, so it needs the
+ * network: it refuses when another device has stopped or changed the timer meanwhile, rather than
+ * overwriting what that device did. The rules allow the move only to a time between a day ago and
+ * now, or ahead when the timer is in a pause.
+ */
+export const moveTimerStart = (db: Firestore, uid: Id, timer: Timer, start: UtcMillis) =>
+	withTimer(db, uid, timer, (transaction, ref) =>
+		transaction.update(ref, {
+			...timerCodec.toData({ ...timer, start, pausedSince: null }),
+			...updateMeta()
+		})
+	);
+
+/**
+ * Starts an open pause on the running timer with one press (issue 115), in one batch: the entry so
+ * far ends where the pause begins, the timer waits there with `pausedSince` set and counts
+ * nothing, and the day is marked as paused unless it is (`marked`). A plain batch, so it works
+ * offline like a stop; the caller blocks it offline in a sent week, as a stop.
+ */
+export const startOpenPause = async (
+	db: Firestore,
+	uid: Id,
+	timer: Timer,
+	kind: PauseKind,
+	at: UtcMillis,
+	reports: readonly Report[] = [],
+	marked = false
+): Promise<Timer> => {
+	const from = openPauseFrom(timer, at);
+	const batch = writeBatch(db);
+	addTimerEntry(db, uid, batch, timer, from, reports);
+	const next: Timer = { ...timer, start: from, pausedSince: from, pauseKind: kind };
+	batch.update(userDoc(db, uid, timerPath), { ...timerCodec.toData(next), ...updateMeta() });
+	if (!marked) batch.set(userDoc(db, uid, userPath('pauses', dateOf(from))), createMeta());
+	await batch.commit();
+	return next;
+};
+
+/**
+ * Changes the pause the timer is in (issue 115): it begins at `from`, so the interval before it
+ * (`before`, null when there is none) now ends there, and it ends at `until`, after which the timer
+ * runs by itself, or stays open (`until` null) until the owner comes back. The interval's change
+ * is logged in a sent week. One transaction with the timer.
+ */
+export const savePause = (
+	db: Firestore,
+	uid: Id,
+	timer: Timer,
+	before: Entry | null,
+	from: UtcMillis,
+	until: UtcMillis | null,
+	reports: readonly Report[] = []
+) =>
+	withTimer(db, uid, timer, (transaction, ref) => {
+		if (before?.time.kind === 'interval' && before.time.end !== from) {
+			const moved: Entry = { ...before, time: { ...before.time, end: from } };
+			writeEntry(db, uid, transaction, before, moved, reports);
+		}
+		const next: Timer =
+			until === null
+				? { ...timer, start: from, pausedSince: from, pauseKind: timer.pauseKind ?? null }
+				: { ...timer, start: until, pausedSince: null };
+		transaction.update(ref, { ...timerCodec.toData(next), ...updateMeta() });
+	});
+
+/**
+ * Deletes the pause the timer is in (issue 115), as if it had never started: the interval before it
+ * is deleted and the timer runs again from that interval's start, in one transaction. The deletion
+ * is logged in a sent week, with the reason. `before` is the interval the pause split the timer at
+ * (pauseSplit). The timer keeps
+ * its code: the rules move a start only with the code unchanged.
+ */
+export const deleteTimerPause = (
+	db: Firestore,
+	uid: Id,
+	timer: Timer,
+	before: Entry,
+	reports: readonly Report[] = [],
+	reason = ''
+) =>
+	withTimer(db, uid, timer, (transaction, ref) => {
+		if (before.time.kind !== 'interval') throw new Error('A pause follows an interval');
+		writeEntry(db, uid, transaction, before, null, reports, reason);
+		const next: Timer = {
+			...timer,
+			start: before.time.start,
+			pausedSince: null
+		};
+		transaction.update(ref, { ...timerCodec.toData(next), ...updateMeta() });
+	});
+
+/**
+ * Moves a pause that has been (issue 115): the interval before it ends at `from` and the one after
+ * it begins at `until`, with the reason logged in a sent week. When the one after is the running
+ * timer (`timer`), its start moves instead, in a transaction that checks the timer; else a batch.
+ */
+export const movePause = async (
+	db: Firestore,
+	uid: Id,
+	before: Entry,
+	after: Entry,
+	from: UtcMillis,
+	until: UtcMillis,
+	reports: readonly Report[],
+	reason = '',
+	timer: Timer | null = null
+): Promise<void> => {
+	if (before.time.kind !== 'interval' || after.time.kind !== 'interval') {
+		throw new Error('A pause lies between intervals');
+	}
+	const movedBefore: Entry = { ...before, time: { ...before.time, end: from } };
+	if (timer && after.id === timerEntryId(timer)) {
+		await withTimer(db, uid, timer, (transaction, ref) => {
+			writeEntry(db, uid, transaction, before, movedBefore, reports, reason);
+			transaction.update(ref, {
+				...timerCodec.toData({ ...timer, start: until, pausedSince: null }),
+				...updateMeta()
+			});
+		});
+		return;
+	}
+	const batch = writeBatch(db);
+	writeEntry(db, uid, batch, before, movedBefore, reports, reason);
+	const movedAfter: Entry = { ...after, time: { ...after.time, start: until } };
+	writeEntry(db, uid, batch, after, movedAfter, reports, reason);
+	await batch.commit();
+};
