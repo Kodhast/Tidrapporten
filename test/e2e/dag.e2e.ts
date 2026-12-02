@@ -128,6 +128,35 @@ test('a swipe to the left on the phone, or Radera in the sheet, deletes an inter
 		.toEqual(['e1']);
 });
 
+test('vacation on three workdays in one go (issue 118)', async ({ page, request }) => {
+	const user = uid('franvaro-dagar');
+	await seedAssignment(request, user, ['Utveckling']);
+	await signIn(page, user);
+	// Monday 30 November: 30 November, 1 and 2 December.
+	await page.goto('/#/dag/2026-11-30');
+	await expect(page.getByRole('button', { name: /Måndag 30 november/ })).toBeVisible();
+
+	await page.getByRole('button', { name: 'Lägg till intervall' }).click();
+	const sheet = page.getByRole('dialog', { name: 'Nytt intervall' });
+	await sheet.getByRole('button', { name: 'Semester' }).click();
+	await sheet.getByText('Hela dagen').click();
+	const more = sheet.getByRole('button', { name: 'Öka arbetsdagar' });
+	await more.click();
+	await more.click();
+	await expect(sheet.getByText('Till och med onsdag 2 december')).toBeVisible();
+	await expect(
+		sheet.getByText(/3 arbetsdagar läggs in: 30 november, 1 och 2 december\./)
+	).toBeVisible();
+	await sheet.getByRole('button', { name: 'Lägg in 3 dagar' }).click();
+	await expect(sheet).toBeHidden();
+
+	for (const day of ['2026-11-30', '2026-12-01', '2026-12-02']) {
+		await page.goto(`/#/dag/${day}`);
+		await expect(page.getByText(/Semester/)).toBeVisible();
+	}
+	await expect.poll(async () => (await stored(request, user, 'entries')).length).toBe(3);
+});
+
 test('two overlapping intervals warn but are saved', async ({ page, request }) => {
 	const user = uid('overlapp');
 	await seedAssignment(request, user, ['Utveckling']);

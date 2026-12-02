@@ -47,6 +47,7 @@ import {
 	saveReceiver
 } from '../../src/data/installningar.ts';
 import {
+	addAbsenceDays,
 	addEntries,
 	LockedChangeError,
 	saveEntry,
@@ -862,6 +863,27 @@ describe('the data layer’s writes pass the rules', () => {
 		const logs = await getDocs(collection(db, 'users', OWNER, 'changeLog'));
 		expect(logs.docs.map((d) => d.data().action).sort()).toEqual(['create', 'delete', 'update']);
 		expect(logs.docs.every((d) => d.data().path === 'entries/e-sent')).toBe(true);
+	});
+
+	it('addAbsenceDays writes five days in one batch and logs those in a sent week (issue 118)', async () => {
+		const db = owner();
+		const dates = ['2026-11-18', '2026-11-19', '2026-11-20', '2026-11-23', '2026-11-24'];
+		const days = dates.map((date) => ({
+			id: `ledig-${date}`,
+			assignmentId: 'a1',
+			subject: { kind: 'absence' as const, absenceTypeId: 'semester' },
+			time: { kind: 'allDay' as const, date },
+			note: ''
+		}));
+		await addAbsenceDays(db, OWNER, days, [sent()], 'Semester inlagd i efterhand');
+		const entries = await getDocs(collection(db, 'users', OWNER, 'entries'));
+		expect(entries.docs.map((d) => d.id).sort()).toEqual(days.map((d) => d.id));
+		const logs = await getDocs(collection(db, 'users', OWNER, 'changeLog'));
+		expect(logs.docs.map((d) => d.data().path).sort()).toEqual([
+			'entries/ledig-2026-11-23',
+			'entries/ledig-2026-11-24'
+		]);
+		expect(logs.docs.every((d) => d.data().reason === 'Semester inlagd i efterhand')).toBe(true);
 	});
 
 	it('addEntries writes the standard day in one batch without a log', async () => {

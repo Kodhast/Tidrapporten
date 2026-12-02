@@ -1,10 +1,11 @@
 // The interval sheet as the day view and the basis for a week (issue 102) open it: for an entry or
 // a new one on a given day, with the codes that day offers plus the entry's own assignment, and
-// saved through saveEntry, which logs a change in a sent week.
+// saved through saveEntry, which logs a change in a sent week. A new entry also reads the days
+// ahead, so that whole-day absence can be added on several workdays (issue 118).
 import type { Firestore } from 'firebase/firestore';
-import { useState } from 'react';
-import { newEntryId } from '../../data/dag.ts';
-import { saveEntry } from '../../data/skrivning.ts';
+import { useEffect, useState } from 'react';
+import { newEntryId, watchDaysAhead, type DaysAhead } from '../../data/dag.ts';
+import { addAbsenceDays, saveEntry } from '../../data/skrivning.ts';
 import type { Span } from '../../domain/intervall.ts';
 import { timerCodeGroups, type CodeChoice } from '../../domain/timer.ts';
 import type {
@@ -62,6 +63,8 @@ export function useIntervallArk(input: IntervallArkInput) {
 		return [...offered, { assignment: own, codes: [...(codes[own.id] ?? [])] }];
 	};
 
+	const ahead = useDaysAhead(db, uid, sheet && !sheet.entry ? sheet.date : null);
+
 	const element = sheet && (
 		<IntervallArk
 			key={sheet.key}
@@ -80,7 +83,33 @@ export function useIntervallArk(input: IntervallArkInput) {
 			onSave={(before, after, reason) =>
 				input.write(() => saveEntry(db, uid, before, after, input.reports, reason))
 			}
+			ahead={ahead}
+			onSaveDays={(entry, dates, reason) =>
+				input.write(() =>
+					addAbsenceDays(
+						db,
+						uid,
+						dates.map((date, i) => ({
+							...entry,
+							id: i === 0 ? entry.id : newEntryId(db, uid),
+							time: { kind: 'allDay', date }
+						})),
+						ahead?.reports ?? [],
+						reason
+					)
+				)
+			}
 		/>
 	);
 	return { open, sheet: element };
+}
+
+/** The days ahead while a new entry's sheet is open on `date` (issue 118); null while they load. */
+function useDaysAhead(db: Firestore, uid: Id, date: IsoDate | null): DaysAhead | null {
+	const [ahead, setAhead] = useState<{ date: IsoDate; value: DaysAhead } | null>(null);
+	useEffect(() => {
+		if (!date) return;
+		return watchDaysAhead(db, uid, date, (value) => setAhead({ date, value }));
+	}, [db, uid, date]);
+	return date && ahead?.date === date ? ahead.value : null;
 }

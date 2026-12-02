@@ -149,6 +149,23 @@ export const saveEntry = async (
 	await batch.commit();
 };
 
+/**
+ * Adds whole-day absence on several days in one batch (issue 118), each entry with a log entry
+ * when its week is sent, with the reason. As saveEntry, a batch is queued offline, so the caller
+ * must not offer it in a sent week while offline.
+ */
+export const addAbsenceDays = async (
+	db: Firestore,
+	uid: Id,
+	entries: readonly Entry[],
+	reports: readonly Report[],
+	reason = ''
+): Promise<void> => {
+	const batch = writeBatch(db);
+	for (const entry of entries) writeEntry(db, uid, batch, null, entry, reports, reason);
+	await batch.commit();
+};
+
 /** What a batch and a transaction both do, so that a change can go into either. */
 interface Writes {
 	set(ref: DocumentReference, data: DocumentData): unknown;

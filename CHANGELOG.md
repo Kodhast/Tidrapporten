@@ -3,6 +3,12 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 1.20.0
+
+- Frånvaro för flera dagar: med Hela dagen på visar arket Antal arbetsdagar. Arket säger vilka dagar som läggs in,
+  och Lägg in N dagar lägger en heldag på var och en. Helger, helgdagar, dina lediga dagar och dagar som redan har
+  tid hoppas över. En dag i en skickad vecka kräver skäl och loggas.
+
 ## 1.19.0
 
 - Lunch och Ärende startar med ett tryck: pausen börjar nu och räknar upp tills du trycker Tillbaka nu. Ett slut går

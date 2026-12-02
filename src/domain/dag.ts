@@ -1,8 +1,9 @@
 // The day view (issue 29): the day's intervals, whole-day absence and gaps in order, which
 // intervals overlap, the day's sum per assignment, and the clock times typed in the interval sheet.
+import { isDayOff, type FreeDays } from './helgdagar.ts';
 import { clipToDay, gapsOnDay, overlaps, splitByDay, type Span } from './intervall.ts';
 import { longDate } from './installningar.ts';
-import { QUARTER } from './norm.ts';
+import { isWithinAssignment, QUARTER } from './norm.ts';
 import { addDays, atLocalTime, clockOf, clockToMinutes, minutesToClock } from './tid.ts';
 import type {
 	AbsenceType,
@@ -233,4 +234,68 @@ export const entryName = (
 					?.name;
 	const assignment = assignments.find((a) => a.id === entry.assignmentId)?.name;
 	return [assignment, subject].filter(Boolean).join(' · ');
+};
+
+/** The most workdays absence can be added for in one go (issue 118). */
+export const ABSENCE_DAYS_MAX = 30;
+/** How far ahead the days are looked for, in calendar days; the sheet reads the entries this far. */
+export const ABSENCE_DAYS_HORIZON = 92;
+
+export interface AbsenceDays {
+	/** The workdays the absence is added on, in order. */
+	dates: IsoDate[];
+	/** Workdays passed over because they already have time or absence. */
+	taken: IsoDate[];
+	/** Workdays passed over because they are before the assignment starts. */
+	outside: IsoDate[];
+	/** The assignment's last day, when it ends before all the days were found. */
+	ended: IsoDate | null;
+}
+
+/**
+ * The workdays whole-day absence is added on, from `start` and `count` of them (issue 118):
+ * weekends, holidays, free eves and the owner's days off are passed over (`isDayOff`), and so are
+ * days outside the assignment and days that already have an entry, so that nothing is written
+ * over. Those do not count. Stops at the assignment's end and after the horizon.
+ */
+export const absenceDays = (
+	start: IsoDate,
+	count: number,
+	assignment: Assignment,
+	freeDays: FreeDays,
+	entries: readonly Entry[]
+): AbsenceDays => {
+	const result: AbsenceDays = { dates: [], taken: [], outside: [], ended: null };
+	const wanted = Math.min(Math.max(count, 1), ABSENCE_DAYS_MAX);
+	for (let i = 0; i < ABSENCE_DAYS_HORIZON && result.dates.length < wanted; i++) {
+		const date = addDays(start, i);
+		if (isDayOff(date, freeDays)) continue;
+		if (assignment.endDate !== null && date > assignment.endDate) {
+			result.ended = assignment.endDate;
+			break;
+		}
+		if (!isWithinAssignment(assignment, date)) result.outside.push(date);
+		else if (entries.some((e) => isOnDay(e, date))) result.taken.push(date);
+		else result.dates.push(date);
+	}
+	return result;
+};
+
+const monthName = new Intl.DateTimeFormat('sv-SE', { month: 'long', timeZone: 'UTC' });
+
+/** `a, b och c`. */
+const listed = (items: readonly string[]): string =>
+	items.length < 2 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} och ${items.at(-1)}`;
+
+/** Days in words, month by month: `21, 22 och 23 december`, `30 och 31 december, 2 januari`. */
+export const datesLabel = (dates: readonly IsoDate[]): string => {
+	const months: { month: string; days: string[] }[] = [];
+	for (const date of dates) {
+		const month = monthName.format(new Date(`${date}T12:00:00Z`));
+		const day = String(Number(date.slice(8, 10)));
+		const last = months.at(-1);
+		if (last?.month === month) last.days.push(day);
+		else months.push({ month, days: [day] });
+	}
+	return months.map((m) => `${listed(m.days)} ${m.month}`).join(', ');
 };

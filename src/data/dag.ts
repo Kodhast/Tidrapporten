@@ -11,11 +11,15 @@ import {
 	where,
 	type Firestore
 } from 'firebase/firestore';
-import { addDays, startOfDay } from '../domain/tid.ts';
-import type { Entry, Id, IsoDate } from '../domain/types.ts';
-import { entryCodec } from './dokument.ts';
+import { ABSENCE_DAYS_HORIZON } from '../domain/dag.ts';
+import { freeDaysByDate } from '../domain/helgdagar.ts';
+import { addDays, isoWeekOf, startOfDay } from '../domain/tid.ts';
+import type { Entry, FreeDay, Id, IsoDate, Report } from '../domain/types.ts';
+import { entryCodec, freeDayCodec } from './dokument.ts';
+import { freeDaysPath, watchCollection } from './installningar.ts';
 import { createMeta } from './kodning.ts';
 import { userDoc, userPath } from './skrivning.ts';
+import { watchReportsFrom } from './timer.ts';
 
 const DAY_BEFORE = 24 * 60 * 60_000;
 
@@ -98,3 +102,47 @@ export const setPause = (db: Firestore, uid: Id, date: IsoDate, paused: boolean)
 	paused
 		? setDoc(userDoc(db, uid, pausePath(date)), createMeta())
 		: deleteDoc(userDoc(db, uid, pausePath(date)));
+
+export interface DaysAhead {
+	freeDays: ReturnType<typeof freeDaysByDate>;
+	/** The entries from the day on, as far as absence days are looked for. */
+	entries: Entry[];
+	/** The reports from the day's week on. */
+	reports: Report[];
+}
+
+/**
+ * Follows what adding whole-day absence on several days from `date` needs (issue 118): the entries
+ * as far ahead as the days are looked for, the reports from the day's week and the days off.
+ * Calls back once all three have come.
+ */
+export const watchDaysAhead = (
+	db: Firestore,
+	uid: Id,
+	date: IsoDate,
+	onChange: (ahead: DaysAhead) => void
+) => {
+	let entries: Entry[] | null = null;
+	let reports: Report[] | null = null;
+	let freeDays: FreeDay[] | null = null;
+	const emit = () => {
+		if (entries && reports && freeDays) {
+			onChange({ entries, reports, freeDays: freeDaysByDate(freeDays) });
+		}
+	};
+	const stops = [
+		watchEntriesIn(db, uid, date, addDays(date, ABSENCE_DAYS_HORIZON), (value) => {
+			entries = value;
+			emit();
+		}),
+		watchReportsFrom(db, uid, isoWeekOf(date), (value) => {
+			reports = value;
+			emit();
+		}),
+		watchCollection(db, uid, freeDaysPath, freeDayCodec, (value) => {
+			freeDays = value;
+			emit();
+		})
+	];
+	return () => stops.forEach((stop) => stop());
+};
