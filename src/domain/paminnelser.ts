@@ -75,8 +75,9 @@ export function dueChecks(
 		.map(([kind, , key]) => ({ kind, key }));
 }
 
-/** What a reminder looks at: the user's data, as the start page has it, and the pause marks. */
+/** What a reminder looks at: the user's data, as the start page has it, and the days with a pause. */
 export interface ReminderData extends OverviewInput {
+	/** The days with the old mark or a pause of its own (ADR 0022). */
 	pauses: ReadonlySet<IsoDate>;
 }
 
@@ -86,7 +87,7 @@ const activeOn = (assignments: readonly Assignment[], date: IsoDate) =>
 const isWorkday = (data: ReminderData, date: IsoDate, freeDays: FreeDays = data.freeDays) =>
 	activeOn(data.assignments, date).some((a) => normMinutes(a, date, freeDays) > 0);
 
-/** A day with an entry or a pause mark has been seen to. */
+/** A day with an entry or a pause has been seen to. */
 const hasTime = (data: ReminderData, date: IsoDate) =>
 	data.pauses.has(date) || data.entries.some((entry) => isOnDay(entry, date));
 

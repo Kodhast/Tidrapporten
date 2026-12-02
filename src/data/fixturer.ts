@@ -6,6 +6,7 @@ import type { ChangeLogEntry, Settings, Timer } from '../domain/types.ts';
 import {
 	absenceTypeCodec,
 	assignmentCodec,
+	breakCodec,
 	codeCodec,
 	type Codec,
 	customerCodec,
@@ -136,6 +137,17 @@ export const roundTrips: [string, Codec<never>, unknown, string, string?][] = [
 	['timer', timerCodec as Codec<never>, timer, 'timer'],
 	['paused timer', timerCodec as Codec<never>, pausedTimer, 'timer'],
 	['pause', pauseCodec as Codec<never>, { date: '2026-11-25' }, '2026-11-25'],
+	[
+		'break',
+		breakCodec as Codec<never>,
+		{
+			id: 'timer-1795604400000',
+			start: Date.UTC(2026, 10, 25, 11, 0),
+			end: Date.UTC(2026, 10, 25, 11, 40),
+			kind: 'lunch'
+		},
+		'timer-1795604400000'
+	],
 	[
 		'draft report',
 		reportCodec as Codec<never>,

@@ -33,7 +33,9 @@ rules_version = '2';
 //   absenceTypeId}, time {kind 'interval', start, end: timestamp, 0 < end − start ≤ 24 h} |
 //   {kind 'allDay', date: day, only for absence}, note string ≤ 500. Interval times lie between
 //   2020-01-01 and a year from now.
-// pauses/{day}: only the common fields
+// pauses/{day}: only the common fields; no longer written, read for days without breaks (ADR 0022)
+// breaks/{id}: start, end timestamp, 0 < end − start ≤ 24 h, start between 2020-01-01 and a year
+//   from now, kind 'lunch'|'errand'|'other' (ADR 0022). Not locked and not logged: never time.
 // reports/{assignmentId_receiverId_week}: assignmentId, receiverId, week, status
 //   'draft'|'sent'|'unlocked', mode, lines list ≤ 100, snapshot map|null (set when sent),
 //   lastChangeId string|null
@@ -277,6 +279,14 @@ service cloud.firestore {
         && data().note is string && data().note.size() <= 500;
     }
 
+    function isValidBreak() {
+      return hasExactly(['start', 'end', 'kind'])
+        && isTimeFrom2020(data().start, duration.value(366, 'd'))
+        && data().end is timestamp
+        && data().end > data().start && data().end <= data().start + duration.value(24, 'h')
+        && data().kind in ['lunch', 'errand', 'other'];
+    }
+
     function isValidTimer() {
       return hasExactlyOrOlder(['assignmentId', 'subject', 'start'], ['pausedSince', 'pauseKind'])
         && isId(data().assignmentId)
@@ -511,6 +521,12 @@ service cloud.firestore {
       match /pauses/{day} {
         allow read, delete: if isOwner(uid);
         allow create, update: if isOwner(uid) && isDay(day) && isValidMeta() && hasExactly([]);
+      }
+
+      // A pause is not time, so neither a sent week nor the log concerns it (ADR 0022).
+      match /breaks/{breakId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) && isValidMeta() && isValidBreak();
       }
 
       match /reports/{reportId} {

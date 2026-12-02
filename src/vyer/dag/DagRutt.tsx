@@ -1,9 +1,9 @@
-// Connects the day view to Firestore (issue 29): follows the day's entries and pause mark, the
+// Connects the day view to Firestore (issue 29): follows the day's entries and pauses, the
 // assignments with their codes, the absence types and the reports from the day's week, and saves
 // through saveEntry, which logs a change in a sent week.
 import type { Firestore } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
-import { newEntryId, setPause, watchDayEntries, watchPause } from '../../data/dag.ts';
+import { newBreakId, newEntryId, watchDayEntries, watchDayPauses } from '../../data/dag.ts';
 import { absenceTypeCodec, assignmentCodec, freeDayCodec } from '../../data/dokument.ts';
 import {
 	absenceTypesPath,
@@ -23,7 +23,8 @@ import {
 } from '../../domain/dag.ts';
 import { freeDaysByDate } from '../../domain/helgdagar.ts';
 import { codeColour } from '../../domain/hjul.ts';
-import { gapsOnDay, type Span } from '../../domain/intervall.ts';
+import { gapsOnDay, subtract, type Span } from '../../domain/intervall.ts';
+import { markedDay, NO_PAUSES, pauseSpans, type DayPauses } from '../../domain/pauser.ts';
 import {
 	standardDayPauses,
 	standardDayRest,
@@ -46,7 +47,7 @@ import { useCodes } from '../lyssnare.ts';
 import { replaceRoute } from '../rutter.ts';
 import { DagVy } from './DagVy';
 import { useIntervallArk } from './useIntervallArk';
-import { usePausEfterhand } from './usePausEfterhand';
+import { newPause, usePausEfterhand } from './usePausEfterhand';
 import { useRadera } from './useRadera';
 
 export interface DagRuttProps {
@@ -58,7 +59,7 @@ export interface DagRuttProps {
 
 export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 	const [day, setDay] = useState<{ date: IsoDate; entries: Entry[] } | null>(null);
-	const [pause, setPaused] = useState<{ date: IsoDate; paused: boolean } | null>(null);
+	const [dayPauses, setDayPauses] = useState<{ date: IsoDate; pauses: DayPauses } | null>(null);
 	const [assignments, setAssignments] = useState<Assignment[] | null>(null);
 	const [absenceTypes, setAbsenceTypes] = useState<AbsenceType[]>([]);
 	const [freeDays, setFreeDays] = useState<FreeDay[] | null>(null);
@@ -75,7 +76,7 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 		[db, uid, date]
 	);
 	useEffect(
-		() => watchPause(db, uid, date, (paused) => setPaused({ date, paused }), fail),
+		() => watchDayPauses(db, uid, date, (pauses) => setDayPauses({ date, pauses }), fail),
 		[db, uid, date]
 	);
 	useEffect(
@@ -104,7 +105,8 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 	const knownReports = reports?.week === week ? reports.values : null;
 	const loading = entries === null || assignments === null || knownReports === null;
 	const shown = entries ?? [];
-	const paused = pause?.date === date && pause.paused;
+	const pauses = dayPauses?.date === date ? dayPauses.pauses : NO_PAUSES;
+	const pauseDay = { entries: shown, pauses };
 
 	const groups = timerCodeGroups(assignments ?? [], codes, date);
 	const assignmentName = (id: Id) => (assignments ?? []).find((a) => a.id === id)?.name ?? '';
@@ -134,22 +136,30 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 	});
 
 	const fill = (gap: Span) => sheet.open(date, null, gap, choiceBefore(gap.start));
-	const unmark = () => write(() => setPause(db, uid, date, false));
 	const pauseSheet = usePausEfterhand({
 		db,
 		uid,
 		reports: knownReports ?? [],
 		online,
+		day: pauseDay,
 		write,
-		onFill: fill,
-		onUnmark: unmark
+		onFill: fill
 	});
-	const radera = useRadera({ db, uid, reports: knownReports ?? [], online, describe, write });
-	const rows = dayRows(shown, date);
+	const radera = useRadera({
+		db,
+		uid,
+		reports: knownReports ?? [],
+		online,
+		describe,
+		day: pauseDay,
+		write
+	});
+	const rows = dayRows(shown, date, pauses);
+	const daysPauses = pauseSpans(shown, pauses, date);
 
 	// The standard day as intervals, with their ids set when they are added.
 	const suggestionInput =
-		loading || freeDays === null || pause?.date !== date
+		loading || freeDays === null || dayPauses?.date !== date
 			? null
 			: {
 					date,
@@ -157,7 +167,7 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 					assignments,
 					codes,
 					entries: shown,
-					paused,
+					pauses: daysPauses,
 					freeDays: freeDaysByDate(freeDays),
 					reports: knownReports
 				};
@@ -177,17 +187,18 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 				time: { kind: 'interval', start: s.start, end: s.end },
 				note: ''
 			}));
-	// The standard day's pauses, and the gaps between passes, mark the day once added (issue 104).
-	// For the rest of a begun day, the gaps left between its time and the suggestion (issue 117).
-	const pauses = suggestionInput && !rest ? standardDayPauses(suggestionInput) : [];
+	// The standard day's pauses, and the gaps between passes, become pauses once added (issue 104,
+	// ADR 0022). For the rest of a begun day, the gaps left between its time and the suggestion
+	// (issue 117), less what is a pause already.
+	const standardPauses = suggestionInput && !rest ? standardDayPauses(suggestionInput) : [];
 	const suggestedPauses =
 		suggested.length === 0
 			? []
 			: [
-					...pauses,
-					...gapsOnDay(rest ? [...shown, ...suggested] : suggested, date).filter(
-						(g) => !pauses.some((p) => p.start < g.end && g.start < p.end)
-					)
+					...standardPauses,
+					...gapsOnDay(rest ? [...shown, ...suggested] : suggested, date)
+						.filter((g) => !standardPauses.some((p) => p.start < g.end && g.start < p.end))
+						.flatMap((g) => subtract(g, daysPauses))
 				];
 	const suggestion =
 		suggested.length > 0
@@ -206,7 +217,12 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 				db,
 				uid,
 				suggested.map((e) => ({ ...e, id: newEntryId(db, uid) })),
-				suggestedPauses.length > 0 && !paused ? date : undefined
+				suggestedPauses.map((span) => ({
+					...span,
+					id: newBreakId(db, uid),
+					kind: 'other' as const
+				})),
+				suggestedPauses.length > 0 ? markedDay(shown, pauses, date, null) : null
 			)
 		);
 
@@ -219,7 +235,6 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 			assignmentName={assignmentName}
 			overlap={firstOverlap(shown, date)}
 			sum={daySum(shown, date)}
-			paused={paused}
 			online={online}
 			problem={problem}
 			loading={loading}
@@ -228,8 +243,8 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 			onDay={(other) => replaceRoute({ view: 'dag', date: other })}
 			onOpen={(entry) => sheet.open(date, entry)}
 			onFill={fill}
-			onPause={(on) => write(() => setPause(db, uid, date, on))}
-			onOpenPause={(gap) => pauseSheet.open(rows, gap)}
+			onPause={(gap) => write(() => newPause(db, uid, gap, pauseDay))}
+			onOpenPause={(row) => pauseSheet.open(rows, row)}
 			onDelete={radera.ask}
 			onAdd={() => {
 				const choice = choiceBefore(null);

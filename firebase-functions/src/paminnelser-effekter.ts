@@ -6,6 +6,7 @@ import { getMessaging } from 'firebase-admin/messaging';
 import { logger } from 'firebase-functions';
 import {
 	absenceTypeCodec,
+	breakCodec,
 	assignmentCodec,
 	deviceCodec,
 	employerCodec,
@@ -19,6 +20,7 @@ import {
 } from '../../src/data/dokument.ts';
 import { absenceCountings } from '../../src/domain/flex.ts';
 import { freeDaysByDate } from '../../src/domain/helgdagar.ts';
+import { splitByDay } from '../../src/domain/intervall.ts';
 import type { Receiver } from '../../src/domain/types.ts';
 import type { ReminderEffects } from './paminnelser.ts';
 
@@ -57,17 +59,27 @@ export const reminderEffects: ReminderEffects = {
 	},
 	load: async (uid, now) => {
 		const base = `users/${uid}`;
-		const [assignments, entries, reports, freeDays, absenceTypes, pauses, timer, employers] =
-			await Promise.all([
-				all(`${base}/assignments`, assignmentCodec),
-				all(`${base}/entries`, entryCodec),
-				all(`${base}/reports`, reportCodec),
-				all(`${base}/freeDays`, freeDayCodec),
-				all(`${base}/absenceTypes`, absenceTypeCodec),
-				getFirestore().collection(`${base}/pauses`).select().get(),
-				userDoc(uid, 'state/timer').get(),
-				all(`${base}/employers`, employerCodec)
-			]);
+		const [
+			assignments,
+			entries,
+			reports,
+			freeDays,
+			absenceTypes,
+			pauses,
+			breaks,
+			timer,
+			employers
+		] = await Promise.all([
+			all(`${base}/assignments`, assignmentCodec),
+			all(`${base}/entries`, entryCodec),
+			all(`${base}/reports`, reportCodec),
+			all(`${base}/freeDays`, freeDayCodec),
+			all(`${base}/absenceTypes`, absenceTypeCodec),
+			getFirestore().collection(`${base}/pauses`).select().get(),
+			all(`${base}/breaks`, breakCodec),
+			userDoc(uid, 'state/timer').get(),
+			all(`${base}/employers`, employerCodec)
+		]);
 		const receivers: Record<string, Receiver[]> = Object.fromEntries(
 			await Promise.all(
 				assignments.map(
@@ -86,7 +98,11 @@ export const reminderEffects: ReminderEffects = {
 			countings: absenceCountings(absenceTypes),
 			timer: timer.exists ? timerCodec.fromData('timer', timer.data()!) : null,
 			now,
-			pauses: new Set(pauses.docs.map((d) => d.id))
+			// The days with the old mark or a pause of its own (ADR 0022).
+			pauses: new Set([
+				...pauses.docs.map((d) => d.id),
+				...breaks.flatMap((b) => splitByDay(b).map((part) => part.date))
+			])
 		};
 	},
 	devices: (uid) => all(`users/${uid}/devices`, deviceCodec),

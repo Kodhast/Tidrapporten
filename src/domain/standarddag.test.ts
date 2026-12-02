@@ -26,7 +26,7 @@ const input = (overrides: Partial<SuggestionInput> = {}): SuggestionInput => ({
 	assignments: [a1],
 	codes,
 	entries: [],
-	paused: false,
+	pauses: [],
 	freeDays: new Map(),
 	reports: [],
 	...overrides
@@ -70,7 +70,11 @@ describe('standardDaySuggestion', () => {
 		expect(standardDaySuggestion(input({ entries: [absentAllDay(MONDAY, 'semester')] }))).toEqual(
 			[]
 		);
-		expect(standardDaySuggestion(input({ paused: true }))).toEqual([]);
+		expect(
+			standardDaySuggestion(
+				input({ pauses: [{ start: at(MONDAY, '12:00'), end: at(MONDAY, '12:30') }] })
+			)
+		).toEqual([]);
 	});
 
 	it('leaves out an assignment whose week is sent or unlocked', () => {
@@ -183,7 +187,14 @@ describe('standardDaySuggestion with pauses (issue 104)', () => {
 		]);
 		const archived = { a1: [code('c1', { archived: true })] };
 		expect(standardDayPauses(input({ assignments: [a], codes: archived }))).toEqual([]);
-		expect(standardDayPauses(input({ assignments: [a], paused: true }))).toEqual([]);
+		expect(
+			standardDayPauses(
+				input({
+					assignments: [a],
+					pauses: [{ start: at(MONDAY, '12:00'), end: at(MONDAY, '12:30') }]
+				})
+			)
+		).toEqual([]);
 	});
 
 	it('places the pause in Swedish summer time', () => {
@@ -281,12 +292,10 @@ describe('standardDayRest (issue 117)', () => {
 		expect(rest({ entries: [work(MONDAY, '10:00', '18:30')] })).toEqual([]);
 	});
 
-	it('on a day marked as paused, its gaps are pauses and are not filled', () => {
+	it('the day’s pauses are not filled', () => {
 		const entries = [work(MONDAY, '09:00', '10:00'), work(MONDAY, '11:00', '12:00')];
-		expect(rest({ entries, paused: true })).toEqual([
-			span('08:00', '09:00'),
-			span('12:30', '17:00')
-		]);
+		const pauses = [{ start: at(MONDAY, '10:00'), end: at(MONDAY, '11:00') }];
+		expect(rest({ entries, pauses })).toEqual([span('08:00', '09:00'), span('12:30', '17:00')]);
 		expect(rest({ entries })).toEqual([
 			span('08:00', '09:00'),
 			span('10:00', '11:00'),

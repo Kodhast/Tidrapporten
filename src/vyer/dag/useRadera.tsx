@@ -5,20 +5,26 @@ import { ConfirmDialog, TextField } from '@kodhast/web-ui-react';
 import type { Firestore } from 'firebase/firestore';
 import { useState } from 'react';
 import { deleteTimerPause, saveEntry } from '../../data/skrivning.ts';
-import { gapNeighbours, minutesLabel, spanLabel, withEnd, type DayRow } from '../../domain/dag.ts';
-import type { Span } from '../../domain/intervall.ts';
+import {
+	minutesLabel,
+	pauseRowName,
+	spanLabel,
+	type DayRow,
+	type PauseRow
+} from '../../domain/dag.ts';
 import { entryChange } from '../../domain/lasning.ts';
 import { clockOf } from '../../domain/tid.ts';
 import { pauseSplit } from '../../domain/timer.ts';
-import type { Entry, Id, Report, Timer } from '../../domain/types.ts';
+import type { Break, Entry, Id, Report, Timer } from '../../domain/types.ts';
 import { Stodtext } from '../start/Stodtext';
+import { pauseDeletion, type PauseDay } from './usePausEfterhand';
 
 const MINUTE = 60_000;
 
 /** What a swipe asks to delete. */
 export type DeleteTarget =
 	| { kind: 'entry'; entry: Entry }
-	| { kind: 'pause'; gap: Span; rows: readonly DayRow[] }
+	| { kind: 'pause'; row: PauseRow; rows: readonly DayRow[] }
 	| { kind: 'timerPause' };
 
 export interface RaderaInput {
@@ -31,6 +37,10 @@ export interface RaderaInput {
 	/** The running timer and the entries, for the pause the timer is in; none in the day view. */
 	timer?: Timer | null;
 	entries?: readonly Entry[];
+	/** The day the pauses are on (ADR 0022). */
+	day: PauseDay;
+	/** The pause of its own the timer is in, which goes with it. */
+	timerBreak?: Break | null;
 	/** Runs a save, so that the caller can say when it fails. */
 	write: (save: () => Promise<void>) => void;
 }
@@ -47,7 +57,18 @@ interface Question {
 }
 
 export function useRadera(input: RaderaInput) {
-	const { db, uid, reports, online, describe, timer = null, entries = [], write } = input;
+	const {
+		db,
+		uid,
+		reports,
+		online,
+		describe,
+		timer = null,
+		entries = [],
+		day,
+		timerBreak = null,
+		write
+	} = input;
 	const [target, setTarget] = useState<{ what: DeleteTarget; key: number } | null>(null);
 	const [reason, setReason] = useState('');
 
@@ -70,15 +91,16 @@ export function useRadera(input: RaderaInput) {
 			};
 		}
 		if (what.kind === 'pause') {
-			const around = gapNeighbours(what.rows, what.gap);
-			if (!around || around.after.time.kind !== 'interval') return null;
-			const longer = withEnd(around.before, around.after.time.start);
-			const minutes = Math.round((what.gap.end - what.gap.start) / MINUTE);
+			const { row } = what;
+			const deletion = pauseDeletion(db, uid, what.rows, row, day, reports);
+			const name = `${pauseRowName(row)} ${spanLabel(row)}`;
 			return {
 				title: 'Radera pausen?',
-				text: `Paus ${spanLabel(what.gap)} försvinner. ${describe(around.before)} före pausen går fram till ${clockOf(what.gap.end)}, så ${minutesLabel(minutes)} räknas som arbetad tid.`,
-				run: (why) => saveEntry(db, uid, around.before, longer, reports, why),
-				locked: entryChange(around.before, longer, reports).logged,
+				text: deletion.before
+					? `${name} försvinner. ${describe(deletion.before)} före pausen går fram till ${clockOf(row.end)}, så ${minutesLabel(row.minutes)} räknas som arbetad tid.`
+					: `${name} försvinner. Ingen tid ändras.`,
+				run: deletion.run,
+				locked: deletion.locked,
 				needsNetwork: false
 			};
 		}
@@ -87,7 +109,7 @@ export function useRadera(input: RaderaInput) {
 		return {
 			title: 'Radera pausen?',
 			text: `Timern går vidare från ${clockOf(before.time.start)} som om pausen aldrig startats.`,
-			run: (why) => deleteTimerPause(db, uid, timer, before, reports, why),
+			run: (why) => deleteTimerPause(db, uid, timer, before, reports, why, timerBreak),
 			locked: entryChange(before, null, reports).logged,
 			needsNetwork: true
 		};

@@ -1,10 +1,17 @@
 // The day's rows (mockups "Dagvy" and "Idag"): an interval with its time and code, whole-day
-// absence, a gap with Paus and Fyll i, and a pause that opens its own sheet (issue 115). A press on
-// an interval opens it in its sheet; the start page shows the running timer as "Pågår" and the
-// pause the timer is in at the top. A swipe to the left on an interval or a pause asks to delete it.
+// absence, a gap with Paus and Fyll i, and a pause with its kind that opens its own sheet (issues
+// 115 and 116). A press on an interval opens it in its sheet; the start page shows the running
+// timer as "Pågår" and the pause the timer is in at the top. A swipe to the left on an interval or
+// a pause asks to delete it.
 import { Button, Pill, Row, Swipe } from '@kodhast/web-ui-react';
 import type { ReactNode } from 'react';
-import { gapNeighbours, minutesLabel, spanLabel, type DayRow } from '../../domain/dag.ts';
+import {
+	minutesLabel,
+	pauseRowName,
+	spanLabel,
+	type DayRow,
+	type PauseRow
+} from '../../domain/dag.ts';
 import type { Span } from '../../domain/intervall.ts';
 import { clockOf } from '../../domain/tid.ts';
 import type { Entry, Id, UtcMillis } from '../../domain/types.ts';
@@ -19,16 +26,15 @@ export interface DagRaderProps {
 	describe: (entry: Entry) => string;
 	/** The class that colours an entry's stripe (`accent-kod-1` …). */
 	accent: (entry: Entry) => string;
-	/** The day's gaps are pauses. */
-	paused: boolean;
 	/** What a press on an entry does: opens it, or links somewhere. */
 	open: (entry: Entry) => { onPress: () => void } | { href: string };
 	onFill: (gap: Span) => void;
-	onPause: (paused: boolean) => void;
+	/** Makes the gap a pause of its own (ADR 0022). */
+	onPause: (gap: Span) => void;
 	/** The running timer's entry, shown without an end. */
 	runningId?: Id | null;
-	/** A press on a pause (a gap between two intervals on a paused day) opens its sheet (issue 115). */
-	onOpenPause?: (gap: Span) => void;
+	/** A press on a pause opens its sheet (issues 115 and 116). */
+	onOpenPause?: (row: PauseRow) => void;
 	/** The pause the timer is in, first (issue 115); its end is null while it is open. */
 	timerPause?: TimerPauseRow | null;
 	/** A swipe to the left on an interval or a pause: the question before it is deleted (issue 115). */
@@ -53,7 +59,13 @@ export function DagRader(props: DagRaderProps) {
 			)}
 			{props.rows.map((row) => (
 				<DayRowView
-					key={row.kind === 'gap' ? `gap-${row.start}` : row.entry.id}
+					key={
+						row.kind === 'gap'
+							? `gap-${row.start}`
+							: row.kind === 'pause'
+								? `pause-${row.pause?.id ?? row.start}`
+								: row.entry.id
+					}
 					row={row}
 					{...props}
 				/>
@@ -64,7 +76,6 @@ export function DagRader(props: DagRaderProps) {
 
 function DayRowView({
 	row,
-	paused,
 	describe,
 	accent,
 	open,
@@ -111,22 +122,16 @@ function DayRowView({
 			</Swiped>
 		);
 	}
-	// A pause lies between two intervals; any other gap on a paused day keeps Fyll i and Ångra paus.
-	const around = paused && onOpenPause ? gapNeighbours(rows, row) : null;
-	if (
-		onOpenPause &&
-		around?.before.time.kind === 'interval' &&
-		around.after.time.kind === 'interval'
-	) {
+	if (row.kind === 'pause') {
 		return (
-			<Swiped target={{ kind: 'pause', gap: row, rows }} onDelete={onDelete}>
+			<Swiped target={{ kind: 'pause', row, rows }} onDelete={onDelete}>
 				<Row
 					tinted
 					accentClass="accent-lucka"
 					leading={<PauseIcon className="kh-icon" />}
-					title={<span className="tabular">{`Paus ${spanLabel(row)}`}</span>}
+					title={<span className="tabular">{`${pauseRowName(row)} ${spanLabel(row)}`}</span>}
 					subtitle={minutesLabel(row.minutes)}
-					onPress={() => onOpenPause(row)}
+					onPress={onOpenPause && (() => onOpenPause(row))}
 				/>
 			</Swiped>
 		);
@@ -135,12 +140,16 @@ function DayRowView({
 		<Row
 			tinted
 			accentClass="accent-lucka"
-			title={<span className="tabular">{`${paused ? 'Paus' : 'Lucka'} ${spanLabel(row)}`}</span>}
-			subtitle={paused ? minutesLabel(row.minutes) : `${minutesLabel(row.minutes)} utan tid`}
+			title={<span className="tabular">{`Lucka ${spanLabel(row)}`}</span>}
+			subtitle={`${minutesLabel(row.minutes)} utan tid`}
 			trailing={
 				<span className="knappar">
-					<Button variant="text" compact onPress={() => onPause(!paused)}>
-						{paused ? 'Ångra paus' : 'Paus'}
+					<Button
+						variant="text"
+						compact
+						onPress={() => onPause({ start: row.start, end: row.end })}
+					>
+						Paus
 					</Button>
 					<Button compact onPress={() => onFill(row)}>
 						Fyll i

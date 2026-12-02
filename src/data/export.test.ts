@@ -58,6 +58,7 @@ const collectionOf: Record<string, string> = {
 	timer: 'state',
 	'paused timer': 'state',
 	pause: 'pauses',
+	break: 'breaks',
 	'draft report': 'reports',
 	'sent report': 'reports',
 	settings: 'state',

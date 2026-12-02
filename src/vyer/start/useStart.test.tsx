@@ -16,7 +16,8 @@ import {
 	report,
 	work
 } from '../../domain/testdata.ts';
-import type { Assignment, Entry, Report, TimeCode, Timer } from '../../domain/types.ts';
+import { NO_PAUSES, type DayPauses } from '../../domain/pauser.ts';
+import type { Assignment, Break, Entry, Report, TimeCode, Timer } from '../../domain/types.ts';
 import { pendingShortcut, type PendingShortcut, type ShortcutAction } from '../genvagar';
 import { pickTime } from '../tidshjul.test-helper.ts';
 import { STOPPED_NOTICE, useStart } from './useStart';
@@ -25,7 +26,7 @@ const listeners = vi.hoisted(() => ({
 	timer: (() => {}) as (timer: Timer | null) => void,
 	entries: (() => {}) as (entries: Entry[]) => void,
 	reports: (() => {}) as (reports: Report[]) => void,
-	pause: (() => {}) as (paused: boolean) => void,
+	pause: (() => {}) as (pauses: DayPauses) => void,
 	collections: new Map<string, (values: unknown[]) => void>()
 }));
 
@@ -44,15 +45,16 @@ vi.mock('../../data/timer.ts', () => ({
 	}
 }));
 
-const pauses = vi.hoisted(() => ({ setPause: vi.fn() }));
+const pauses = vi.hoisted(() => ({ unmarkDay: vi.fn() }));
 
 vi.mock('../../data/dag.ts', () => ({
-	watchPause: (_db: unknown, _uid: unknown, _date: string, on: typeof listeners.pause) => {
+	watchDayPauses: (_db: unknown, _uid: unknown, _date: string, on: typeof listeners.pause) => {
 		listeners.pause = on;
 		return () => {};
 	},
-	setPause: pauses.setPause,
-	newEntryId: () => 'ny1'
+	unmarkDay: pauses.unmarkDay,
+	newEntryId: () => 'ny1',
+	newBreakId: () => 'paus-1'
 }));
 
 vi.mock('../../data/installningar.ts', () => ({
@@ -85,7 +87,9 @@ const writes = vi.hoisted(() => ({
 	startOpenPause: vi.fn(),
 	savePause: vi.fn(),
 	deleteTimerPause: vi.fn(),
-	movePause: vi.fn()
+	movePause: vi.fn(),
+	saveEntries: vi.fn(),
+	savePauses: vi.fn()
 }));
 
 vi.mock('../../data/skrivning.ts', () => writes);
@@ -107,7 +111,7 @@ beforeEach(() => {
 	// Only the clock stands still; the timers run, so that Testing Library's clicks can wait.
 	vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
 	for (const write of Object.values(writes)) write.mockReset().mockResolvedValue(undefined);
-	pauses.setPause.mockReset().mockResolvedValue(undefined);
+	pauses.unmarkDay.mockReset().mockResolvedValue(undefined);
 	listeners.collections.clear();
 });
 
@@ -156,7 +160,7 @@ const feed = (values: {
 		listeners.collections.get('freeDays')?.([]);
 		listeners.collections.get('employers')?.([]);
 		listeners.entries(values.entries ?? []);
-		listeners.pause(false);
+		listeners.pause(NO_PAUSES);
 	});
 	// The codes and receivers are followed once the assignments have come.
 	act(() => {
@@ -225,7 +229,7 @@ describe('useStart', () => {
 	});
 
 	describe('a pause on the timer (issue 95)', () => {
-		it('puts a lunch on the running timer from now and marks the day', async () => {
+		it('puts a lunch on the running timer from now, as a pause of its own (ADR 0022)', async () => {
 			const u = user();
 			render(<Harness />);
 			const timer = running(at('2026-11-25', '08:05'));
@@ -237,31 +241,45 @@ describe('useStart', () => {
 				'testperson-1',
 				timer,
 				{ from: NOW, until: at('2026-11-25', '10:17') },
+				'lunch',
 				[],
-				false
+				null
 			);
 		});
 
-		it('leaves a day already marked as paused as it is', async () => {
+		it('ends the old mark of the day, and keeps its other gaps as pauses (ADR 0022)', async () => {
 			const u = user();
 			render(<Harness />);
-			feed({ timer: running(at('2026-11-25', '08:05')) });
-			act(() => listeners.pause(true));
+			feed({
+				timer: running(at('2026-11-25', '08:05')),
+				entries: [work('2026-11-25', '06:00', '07:00')]
+			});
+			act(() => listeners.pause({ breaks: [], marked: true }));
 			await u.click(screen.getByRole('button', { name: 'Lunch' }));
 			await u.click(screen.getByRole('button', { name: 'Lunch 09:47–10:17' }));
-			expect(writes.pauseTimer.mock.calls[0]![5]).toBe(true);
+			expect(writes.pauseTimer.mock.calls[0]![6]).toEqual({
+				date: '2026-11-25',
+				gaps: [{ start: at('2026-11-25', '07:00'), end: at('2026-11-25', '08:05') }]
+			});
 		});
 
 		it('shows the pause, comes back now, and stops without an interval', async () => {
 			const u = user();
 			render(<Harness />);
 			const timer = running(at('2026-11-25', '10:15'));
+			const pause: Break = {
+				id: 'timer-x',
+				start: at('2026-11-25', '09:45'),
+				end: at('2026-11-25', '10:15'),
+				kind: 'lunch'
+			};
 			feed({ timer, entries: [{ ...work('2026-11-25', '08:05', '09:45'), id: 'timer-1' }] });
+			act(() => listeners.pause({ breaks: [pause], marked: false }));
 			expect(screen.getByText('Paus till 10:15')).toBeTruthy();
 			expect(screen.getByText('1 h 40')).toBeTruthy();
 			expect(screen.queryByRole('button', { name: 'Lunch' })).toBeNull();
 			await u.click(screen.getByRole('button', { name: 'Tillbaka nu' }));
-			expect(writes.moveTimerStart).toHaveBeenCalledWith({}, 'testperson-1', timer, NOW);
+			expect(writes.moveTimerStart).toHaveBeenCalledWith({}, 'testperson-1', timer, NOW, pause);
 			await u.click(screen.getByRole('button', { name: 'Ändra pausen' }));
 			await u.click(screen.getByRole('radio', { name: '1 h' }));
 			await u.click(screen.getByRole('button', { name: 'Spara' }));
@@ -272,10 +290,11 @@ describe('useStart', () => {
 				{ ...work('2026-11-25', '08:05', '09:45'), id: 'timer-1' },
 				at('2026-11-25', '09:45'),
 				at('2026-11-25', '10:45'),
-				[]
+				[],
+				pause
 			);
 			await u.click(screen.getByRole('button', { name: 'Stoppa timern' }));
-			expect(writes.stopPausedTimer).toHaveBeenCalledWith({}, 'testperson-1');
+			expect(writes.stopPausedTimer).toHaveBeenCalledWith({}, 'testperson-1', timer, NOW, pause);
 			expect(writes.stopTimer).not.toHaveBeenCalled();
 		});
 
@@ -311,8 +330,7 @@ describe('useStart', () => {
 				timer,
 				'lunch',
 				lunchTime,
-				[],
-				false
+				[]
 			);
 			vi.setSystemTime(at('2026-11-25', '15:10'));
 			await u.click(screen.getByRole('button', { name: 'Ärende' }));
@@ -349,7 +367,8 @@ describe('useStart', () => {
 				{},
 				'testperson-1',
 				open,
-				at('2026-11-25', '12:10')
+				at('2026-11-25', '12:10'),
+				null
 			);
 			// The pause's row opens the same sheet as Ändra pausen.
 			await u.click(screen.getByRole('button', { name: /^11:52–/ }));
@@ -363,10 +382,17 @@ describe('useStart', () => {
 				open,
 				before,
 				[],
-				''
+				'',
+				null
 			);
 			await u.click(screen.getByRole('button', { name: 'Stoppa timern' }));
-			expect(writes.stopPausedTimer).toHaveBeenCalledWith({}, 'testperson-1');
+			expect(writes.stopPausedTimer).toHaveBeenCalledWith(
+				{},
+				'testperson-1',
+				open,
+				at('2026-11-25', '12:10'),
+				null
+			);
 			expect(writes.stopTimer).not.toHaveBeenCalled();
 		});
 
@@ -394,7 +420,8 @@ describe('useStart', () => {
 				{},
 				'testperson-1',
 				open,
-				at('2026-11-24', '22:35')
+				at('2026-11-24', '22:35'),
+				null
 			);
 			// The stop writes nothing, so it does not ask first.
 			await u.click(screen.getByRole('button', { name: 'Stoppa timern' }));
@@ -408,7 +435,13 @@ describe('useStart', () => {
 			feed({ timer: { ...running(since), pausedSince: since, pauseKind: 'lunch' } });
 			await u.click(screen.getByRole('button', { name: 'Tillbaka 12:30' }));
 			expect(writes.moveTimerStart).not.toHaveBeenCalled();
-			expect(writes.stopPausedTimer).toHaveBeenCalledWith({}, 'testperson-1');
+			expect(writes.stopPausedTimer).toHaveBeenCalledWith(
+				{},
+				'testperson-1',
+				{ ...running(since), pausedSince: since, pauseKind: 'lunch' },
+				at('2026-11-23', '12:30'),
+				null
+			);
 		});
 	});
 
@@ -427,7 +460,7 @@ describe('useStart', () => {
 			const first = { ...work('2026-11-25', '06:00', '07:00'), id: 'e1' };
 			const second = { ...work('2026-11-25', '07:30', '09:00'), id: 'e2' };
 			feed({ entries: [first, second] });
-			act(() => listeners.pause(true));
+			act(() => listeners.pause({ breaks: [], marked: true }));
 			await u.click(screen.getByRole('button', { name: /^Paus 07:00–07:30/ }));
 			const sheet = screen.getByRole('dialog', { name: 'Paus' });
 			await u.click(within(sheet).getByRole('button', { name: 'Spara' }));
@@ -440,7 +473,17 @@ describe('useStart', () => {
 				at('2026-11-25', '07:30'),
 				[],
 				'',
-				null
+				null,
+				{
+					before: null,
+					after: {
+						id: 'paus-1',
+						kind: 'other',
+						start: at('2026-11-25', '07:00'),
+						end: at('2026-11-25', '07:30')
+					},
+					marked: { date: '2026-11-25', gaps: [] }
+				}
 			);
 		});
 
@@ -450,14 +493,14 @@ describe('useStart', () => {
 			feed({
 				entries: [work('2026-11-25', '06:00', '07:00'), work('2026-11-25', '07:30', '09:00')]
 			});
-			act(() => listeners.pause(true));
+			act(() => listeners.pause({ breaks: [], marked: true }));
 			await u.click(screen.getByRole('button', { name: /^Paus 07:00–07:30/ }));
 			await u.click(
 				within(screen.getByRole('dialog', { name: 'Paus' })).getByRole('button', {
 					name: 'Ingen paus i dag'
 				})
 			);
-			expect(pauses.setPause).toHaveBeenCalledWith({}, 'testperson-1', '2026-11-25', false);
+			expect(pauses.unmarkDay).toHaveBeenCalledWith({}, 'testperson-1', '2026-11-25');
 			expect(screen.queryByRole('dialog', { name: 'Paus' })).toBeNull();
 
 			await u.click(screen.getByRole('button', { name: /^Paus 07:00–07:30/ }));
@@ -742,7 +785,16 @@ describe('the overview', () => {
 		});
 		expect(screen.getByText('Lucka 09:00–09:30')).toBeTruthy();
 		await user().click(screen.getByRole('button', { name: 'Paus' }));
-		expect(pauses.setPause).toHaveBeenCalledWith({}, 'testperson-1', '2026-11-25', true);
+		expect(writes.savePauses).toHaveBeenCalledWith({}, 'testperson-1', {
+			before: null,
+			after: {
+				id: 'paus-1',
+				start: at('2026-11-25', '09:00'),
+				end: at('2026-11-25', '09:30'),
+				kind: 'other'
+			},
+			marked: null
+		});
 	});
 
 	it('fills today’s gap in the interval sheet with the code before it', async () => {

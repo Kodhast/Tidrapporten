@@ -61,9 +61,11 @@ test('an interval is corrected and a gap marked as a pause', async ({ page, requ
 	await page.getByRole('button', { name: 'Paus', exact: true }).click();
 	await expect(page.getByText('Paus 12:00–12:30')).toBeVisible();
 	await expect(page.getByText(/^Lucka/)).toBeHidden();
+	// A pause of its own with the kind other (ADR 0022), and no mark for the day.
 	await expect
-		.poll(async () => (await stored(request, user, 'pauses')).map((p) => p.id))
-		.toEqual([DAY]);
+		.poll(async () => (await stored(request, user, 'breaks')).map((p) => p.fields.kind))
+		.toEqual([{ stringValue: 'other' }]);
+	expect(await stored(request, user, 'pauses')).toEqual([]);
 });
 
 test('a pause is moved and deleted from its own sheet (issue 115)', async ({ page, request }) => {
@@ -86,6 +88,9 @@ test('a pause is moved and deleted from its own sheet (issue 115)', async ({ pag
 	await expect(sheet).toBeHidden();
 	await expect(page.getByRole('button', { name: /Paus 12:00–12:30/ })).toBeVisible();
 	await expect(page.getByRole('button', { name: /12:30–17:00/ })).toBeVisible();
+	// The old mark has become a pause of its own (ADR 0022).
+	await expect.poll(async () => (await stored(request, user, 'breaks')).length).toBe(1);
+	await expect.poll(async () => (await stored(request, user, 'pauses')).length).toBe(0);
 
 	await page.getByRole('button', { name: /Paus 12:00–12:30/ }).click();
 	await page
@@ -95,6 +100,7 @@ test('a pause is moved and deleted from its own sheet (issue 115)', async ({ pag
 	await expect(page.getByText(/^Paus/)).toBeHidden();
 	await expect(page.getByRole('button', { name: /08:00–12:30/ })).toBeVisible();
 	await expect.poll(() => endOnServer(request, user, 'e1')).toBe(atLocalTime(DAY, '12:30'));
+	await expect.poll(async () => (await stored(request, user, 'breaks')).length).toBe(0);
 });
 
 test('a swipe to the left on the phone, or Radera in the sheet, deletes an interval (issue 115)', async ({

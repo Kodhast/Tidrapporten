@@ -54,7 +54,7 @@ export const receiverBasis = (view: WeekView): ReceiverBasis[] =>
 export interface DayBasis {
 	date: IsoDate;
 	/** The day's intervals and whole-day absence, without the gaps. */
-	rows: Exclude<DayRow, { kind: 'gap' }>[];
+	rows: Exclude<DayRow, { kind: 'gap' | 'pause' }>[];
 	/** The interval time on the day, cut at midnight. */
 	total: Minutes;
 }
@@ -63,7 +63,7 @@ export interface DayBasis {
 export const dayBasis = (entries: readonly Entry[], week: IsoWeek): DayBasis[] =>
 	daysOfWeek(week).flatMap((date) => {
 		const rows = dayRows(entries, date).filter(
-			(r): r is DayBasis['rows'][number] => r.kind !== 'gap'
+			(r): r is DayBasis['rows'][number] => r.kind !== 'gap' && r.kind !== 'pause'
 		);
 		return rows.length === 0 ? [] : [{ date, rows, total: daySum(entries, date).total }];
 	});

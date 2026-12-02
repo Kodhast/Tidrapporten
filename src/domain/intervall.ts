@@ -61,6 +61,21 @@ export const gapsOnDay = (entries: readonly Entry[], date: IsoDate): Span[] => {
 	return gaps;
 };
 
+/** The parts of the span the others do not cover. */
+export const subtract = (span: Span, others: readonly Span[]): Span[] =>
+	others.reduce<Span[]>(
+		(parts, other) =>
+			parts.flatMap((part) =>
+				other.end <= part.start || part.end <= other.start
+					? [part]
+					: [
+							{ start: part.start, end: other.start },
+							{ start: other.end, end: part.end }
+						].filter((p) => p.end > p.start)
+			),
+		[span]
+	);
+
 /** Pairs of intervals that overlap; touching end to start is not an overlap. */
 export const overlaps = (entries: readonly Entry[]): [Id, Id][] => {
 	const spans = intervalSpans(entries).sort((a, b) => a.start - b.start);

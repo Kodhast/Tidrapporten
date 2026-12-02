@@ -23,6 +23,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
 	absenceTypeCodec,
 	assignmentCodec,
+	breakCodec,
 	codeCodec,
 	customerCodec,
 	deviceCodec,
@@ -65,16 +66,22 @@ import {
 	TimerChangedError
 } from '../../src/data/skrivning.ts';
 import { timerEntry } from '../../src/domain/timer.ts';
-import { dateOf } from '../../src/domain/tid.ts';
 import { startDocuments } from '../../src/domain/komigang.ts';
 import { assignment, code, receiver, report, work } from '../../src/domain/testdata.ts';
 import { removeDevice, saveDevice, saveSettings } from '../../src/data/paminnelser.ts';
-import type { Entry, Report } from '../../src/domain/types.ts';
+import type { Break, Entry, Report } from '../../src/domain/types.ts';
 import { EMULATOR_HOST, EMULATOR_PORTS, EMULATOR_PROJECT_ID } from '../../src/firebase/config.ts';
 
 // Made-up users and data only.
 const OWNER = 'testperson-1';
 const OTHER = 'testperson-2';
+
+const lunchBreak: Break = {
+	id: 'b1',
+	start: Date.UTC(2026, 10, 25, 11),
+	end: Date.UTC(2026, 10, 25, 11, 40),
+	kind: 'lunch'
+};
 
 let env: RulesTestEnvironment;
 
@@ -100,6 +107,11 @@ const anonymous = (): Firestore => env.unauthenticatedContext().firestore() as u
 const at = (db: Firestore, path: string, uid = OWNER) => doc(db, 'users', uid, path);
 const create = (db: Firestore, path: string, data: DocumentData) =>
 	setDoc(at(db, path), { ...data, ...createMeta() });
+
+const breakAt = async (db: Firestore, id: string): Promise<Break | null> => {
+	const snapshot = await getDoc(at(db, `breaks/${id}`));
+	return snapshot.exists() ? breakCodec.fromData(snapshot.id, snapshot.data()) : null;
+};
 
 const denied = (promise: Promise<unknown>) => expect(assertFails(promise)).resolves.toBeDefined();
 const allowed = (promise: Promise<unknown>) =>
@@ -193,6 +205,7 @@ const valid: [string, DocumentData][] = [
 	],
 	['entries/e1', entryCodec.toData(work('2026-11-25', '08:00', '17:00'))],
 	['pauses/2026-11-25', {}],
+	['breaks/b1', breakCodec.toData(lunchBreak)],
 	[
 		'reports/a1_r1_2026-W48',
 		reportCodec.toData(report('2026-W48', 'draft', [60, 0, 0, 0, 0, 0, 0]))
@@ -481,6 +494,36 @@ describe('field validation', () => {
 		],
 		['a free day under a malformed id', 'freeDays/julafton', { free: true, name: 'Jul' }],
 		['a pause with data', 'pauses/2026-11-25', { note: 'lunch' }],
+		[
+			'a pause of its own without a kind',
+			'breaks/b1',
+			without(breakCodec.toData(lunchBreak), 'kind')
+		],
+		[
+			'a pause of its own of an unknown kind',
+			'breaks/b1',
+			{ ...breakCodec.toData(lunchBreak), kind: 'fika' }
+		],
+		[
+			'a pause of its own that ends where it begins',
+			'breaks/b1',
+			breakCodec.toData({ ...lunchBreak, end: lunchBreak.start })
+		],
+		[
+			'a pause of its own longer than 24 hours',
+			'breaks/b1',
+			breakCodec.toData({ ...lunchBreak, end: lunchBreak.start + 24 * 3_600_000 + 60_000 })
+		],
+		[
+			'a pause of its own with an extra field',
+			'breaks/b1',
+			{ ...breakCodec.toData(lunchBreak), note: 'x' }
+		],
+		[
+			'a pause of its own with a number for its start',
+			'breaks/b1',
+			{ ...breakCodec.toData(lunchBreak), start: 1 }
+		],
 		[
 			'a malformed clock time',
 			'state/settings',
@@ -916,15 +959,49 @@ describe('the data layer’s writes pass the rules', () => {
 		expect((await getDocs(collection(db, 'users', OWNER, 'changeLog'))).size).toBe(0);
 	});
 
-	it('addEntries marks the day as paused in the same batch (issue 104)', async () => {
+	it('addEntries writes the standard day’s pauses and ends the old mark in the same batch (issue 104, ADR 0022)', async () => {
 		const db = owner();
+		await allowed(create(db, 'pauses/2026-11-23', {}));
 		const day = [
 			{ ...work('2026-11-23', '08:00', '12:00'), id: 'std-1' },
 			{ ...work('2026-11-23', '12:30', '17:00'), id: 'std-2' }
 		];
-		await addEntries(db, OWNER, day, '2026-11-23');
-		expect((await getDoc(at(db, 'pauses/2026-11-23'))).exists()).toBe(true);
+		const lunch: Break = {
+			id: 'std-paus',
+			start: Date.UTC(2026, 10, 23, 11),
+			end: Date.UTC(2026, 10, 23, 11, 30),
+			kind: 'other'
+		};
+		const gap = { start: Date.UTC(2026, 10, 23, 6), end: Date.UTC(2026, 10, 23, 6, 30) };
+		await addEntries(db, OWNER, day, [lunch], { date: '2026-11-23', gaps: [gap] });
+		expect((await getDoc(at(db, 'pauses/2026-11-23'))).exists()).toBe(false);
 		expect((await getDocs(collection(db, 'users', OWNER, 'entries'))).size).toBe(2);
+		const breaks = (await getDocs(collection(db, 'users', OWNER, 'breaks'))).docs.map((d) =>
+			breakCodec.fromData(d.id, d.data())
+		);
+		expect(breaks.map(({ start, end, kind }) => ({ start, end, kind }))).toEqual(
+			expect.arrayContaining([
+				{ start: lunch.start, end: lunch.end, kind: 'other' },
+				{ ...gap, kind: 'other' }
+			])
+		);
+		expect(breaks).toHaveLength(2);
+	});
+
+	it('a pause of its own is the owner’s: changed and deleted without a log (ADR 0022)', async () => {
+		const db = owner();
+		await allowed(create(db, 'breaks/b1', breakCodec.toData(lunchBreak)));
+		await denied(getDoc(at(other(), 'breaks/b1')));
+		await denied(create(other(), 'breaks/b2', breakCodec.toData(lunchBreak)));
+		await denied(deleteDoc(at(other(), 'breaks/b1')));
+		await allowed(
+			updateDoc(at(db, 'breaks/b1'), {
+				...breakCodec.toData({ ...lunchBreak, end: lunchBreak.end + 600_000 }),
+				...updateMeta()
+			})
+		);
+		await allowed(deleteDoc(at(db, 'breaks/b1')));
+		expect((await getDocs(collection(db, 'users', OWNER, 'changeLog'))).size).toBe(0);
 	});
 
 	it('stopTimer writes one entry and empties the timer; a second stop is refused', async () => {
@@ -1117,7 +1194,7 @@ describe('the data layer’s writes pass the rules', () => {
 		);
 	});
 
-	it('pauseTimer splits the timer: the entry so far, the timer again after the pause, the day marked (issue 95)', async () => {
+	it('pauseTimer splits the timer: the entry so far, the timer again after the pause, the pause of its own (issue 95, ADR 0022)', async () => {
 		const db = owner();
 		const now = Date.now();
 		const timer = {
@@ -1127,7 +1204,7 @@ describe('the data layer’s writes pass the rules', () => {
 		};
 		await startTimer(db, OWNER, timer);
 		const pause = { from: now - 60_000, until: now + 29 * 60_000 };
-		const next = await pauseTimer(db, OWNER, timer, pause);
+		const next = await pauseTimer(db, OWNER, timer, pause, 'lunch');
 		expect(next).toEqual({ ...timer, start: pause.until });
 		const stored = timerCodec.fromData('timer', (await getDoc(at(db, 'state/timer'))).data()!);
 		expect(stored).toEqual(next);
@@ -1136,9 +1213,14 @@ describe('the data layer’s writes pass the rules', () => {
 			(await getDoc(at(db, `entries/timer-${timer.start}`))).data()!
 		);
 		expect(entry.time).toEqual({ kind: 'interval', start: timer.start, end: pause.from });
-		expect((await getDoc(at(db, `pauses/${dateOf(pause.from)}`))).exists()).toBe(true);
+		expect(await breakAt(db, `timer-${pause.from}`)).toEqual({
+			id: `timer-${pause.from}`,
+			start: pause.from,
+			end: pause.until,
+			kind: 'lunch'
+		});
 		// A device that had not seen the pause cannot pause or stop the old timer again.
-		await denied(pauseTimer(db, OWNER, timer, pause));
+		await denied(pauseTimer(db, OWNER, timer, pause, 'lunch'));
 		await denied(stopTimer(db, OWNER, timer, now));
 	});
 
@@ -1151,36 +1233,37 @@ describe('the data layer’s writes pass the rules', () => {
 			start: now - 2 * 3_600_000
 		};
 		await startTimer(db, OWNER, timer);
-		const paused = await pauseTimer(db, OWNER, timer, {
-			from: now - 5 * 60_000,
-			until: now + 10 * 60_000
-		});
-		// Ändra pausen: a later end.
+		const first = { from: now - 5 * 60_000, until: now + 10 * 60_000 };
+		const paused = await pauseTimer(db, OWNER, timer, first, 'errand');
+		const pause = (await breakAt(db, `timer-${first.from}`))!;
+		// Ändra pausen: a later end, and the pause follows.
 		const longer = now + 40 * 60_000;
-		await moveTimerStart(db, OWNER, paused, longer);
+		await moveTimerStart(db, OWNER, paused, longer, pause);
 		const later = { ...paused, start: longer };
 		expect(timerCodec.fromData('timer', (await getDoc(at(db, 'state/timer'))).data()!)).toEqual(
 			later
 		);
+		expect(await breakAt(db, pause.id)).toEqual({ ...pause, end: longer });
 		// Not more than a day ahead.
 		await denied(moveTimerStart(db, OWNER, later, now + 25 * 3_600_000));
-		// Stopped in the pause: the timer goes, and only the entry before the pause is left.
-		await stopPausedTimer(db, OWNER);
+		// Stopped in the pause: the timer goes, only the entry before the pause is left, and the
+		// pause ends at the stop.
+		await stopPausedTimer(db, OWNER, later, now, { ...pause, end: longer });
 		expect((await getDoc(at(db, 'state/timer'))).exists()).toBe(false);
 		expect((await getDocs(collection(db, 'users', OWNER, 'entries'))).size).toBe(1);
+		expect(await breakAt(db, pause.id)).toEqual({ ...pause, end: now });
 
 		// Tillbaka nu: the start moves to now, and the timer runs again.
 		const again = { ...timer, start: now - 60 * 60_000 };
 		await startTimer(db, OWNER, again);
 		const second = { from: now - 2 * 60_000, until: now + 20 * 60_000 };
-		// The day is marked already: writing the mark again would change its createdAt.
-		await denied(pauseTimer(db, OWNER, again, second));
-		const inPause = await pauseTimer(db, OWNER, again, second, [], true);
+		const inPause = await pauseTimer(db, OWNER, again, second, 'lunch');
 		const back = Date.now();
-		await moveTimerStart(db, OWNER, inPause, back);
+		await moveTimerStart(db, OWNER, inPause, back, (await breakAt(db, `timer-${second.from}`))!);
+		expect(await breakAt(db, `timer-${second.from}`)).toMatchObject({ end: back });
 		const running = { ...inPause, start: back };
 		// A running timer is not stopped without its entry.
-		await denied(stopPausedTimer(db, OWNER));
+		await denied(stopPausedTimer(db, OWNER, running, Date.now()));
 		await stopTimer(db, OWNER, running, Date.now() + 120_000);
 		expect((await getDoc(at(db, `entries/timer-${back}`))).exists()).toBe(true);
 	});
@@ -1204,6 +1287,8 @@ describe('the data layer’s writes pass the rules', () => {
 		expect(timerCodec.fromData('timer', (await getDoc(at(db, 'state/timer'))).data()!)).toEqual(
 			open
 		);
+		// An open pause has no post until it ends (ADR 0022).
+		expect((await getDocs(collection(db, 'users', OWNER, 'breaks'))).size).toBe(0);
 		const before = entryCodec.fromData(
 			`timer-${timer.start}`,
 			(await getDoc(at(db, `entries/timer-${timer.start}`))).data()!
@@ -1229,7 +1314,7 @@ describe('the data layer’s writes pass the rules', () => {
 		const after = (await getDoc(at(db, `entries/timer-${timer.start}`))).data()!;
 		expect(entryCodec.fromData('x', after).time).toMatchObject({ end: earlier });
 
-		// An end ahead: the timer runs by itself from there, as a pause with an end.
+		// An end ahead: the timer runs by itself from there, as a pause with an end and a post.
 		const until = now + 20 * 60_000;
 		const movedBefore = { ...before, time: { ...before.time, end: earlier } } as Entry;
 		await savePause(db, OWNER, moved, movedBefore, earlier, until);
@@ -1237,32 +1322,49 @@ describe('the data layer’s writes pass the rules', () => {
 		expect(timerCodec.fromData('timer', (await getDoc(at(db, 'state/timer'))).data()!)).toEqual(
 			ending
 		);
-		// Back to open ("När jag trycker"), then back now.
-		await savePause(db, OWNER, ending, movedBefore, earlier, null);
-		const reopened = { ...timer, start: earlier, pausedSince: earlier, pauseKind: null };
+		const withEnd = (await breakAt(db, `timer-${earlier}`))!;
+		expect(withEnd).toEqual({ id: `timer-${earlier}`, start: earlier, end: until, kind: 'lunch' });
+		// Back to open ("När jag trycker"): the post goes, and the kind stays with the timer.
+		await savePause(db, OWNER, ending, movedBefore, earlier, null, [], withEnd);
+		expect(await breakAt(db, withEnd.id)).toBeNull();
+		const reopened = {
+			...timer,
+			start: earlier,
+			pausedSince: earlier,
+			pauseKind: 'lunch' as const
+		};
+		expect(timerCodec.fromData('timer', (await getDoc(at(db, 'state/timer'))).data()!)).toEqual(
+			reopened
+		);
+		// Back now: the open pause is written up to now.
 		const back = Date.now();
 		await moveTimerStart(db, OWNER, reopened, back);
 		expect(timerCodec.fromData('timer', (await getDoc(at(db, 'state/timer'))).data()!)).toEqual({
 			...timer,
 			start: back
 		});
+		expect(await breakAt(db, withEnd.id)).toEqual({ ...withEnd, end: back });
 		// A running timer is not stopped without its entry.
-		await denied(stopPausedTimer(db, OWNER));
+		await denied(stopPausedTimer(db, OWNER, { ...timer, start: back }, Date.now()));
 
-		// A second open pause is stopped without an entry.
+		// A second open pause is stopped without an entry, and written up to the stop.
 		const second = await startOpenPause(
 			db,
 			OWNER,
 			{ ...timer, start: back },
 			'errand',
-			back + 90_000,
-			[],
-			true
+			back + 90_000
 		);
-		await stopPausedTimer(db, OWNER);
+		const stop = second.start + 5 * 60_000;
+		await stopPausedTimer(db, OWNER, second, stop);
 		expect((await getDoc(at(db, 'state/timer'))).exists()).toBe(false);
 		expect((await getDoc(at(db, `entries/timer-${back}`))).data()).toBeDefined();
-		expect(second.pauseKind).toBe('errand');
+		expect(await breakAt(db, `timer-${second.start}`)).toEqual({
+			id: `timer-${second.start}`,
+			start: second.start,
+			end: stop,
+			kind: 'errand'
+		});
 	});
 
 	it('deleting the pause the timer is in deletes the interval before and runs from its start (issue 115)', async () => {
@@ -1285,7 +1387,7 @@ describe('the data layer’s writes pass the rules', () => {
 		);
 		expect((await getDoc(at(db, `entries/timer-${timer.start}`))).exists()).toBe(false);
 		// Without deleting the interval, the start cannot move back onto it.
-		const again = await startOpenPause(db, OWNER, timer, 'lunch', now - 30_000, [], true);
+		const again = await startOpenPause(db, OWNER, timer, 'lunch', now - 30_000);
 		await denied(
 			updateDoc(at(db, 'state/timer'), {
 				...timerCodec.toData({ ...again, start: timer.start, pausedSince: null }),
@@ -1293,18 +1395,20 @@ describe('the data layer’s writes pass the rules', () => {
 			})
 		);
 
-		// A pause with an end is deleted the same way.
+		// A pause with an end is deleted the same way, and its post with it.
 		const stored = await getDoc(at(db, `entries/timer-${timer.start}`));
 		const interval = entryCodec.fromData(stored.id, stored.data()!);
 		const until = now + 10 * 60_000;
 		await savePause(db, OWNER, again, interval, again.start, until);
-		await deleteTimerPause(db, OWNER, { ...timer, start: until }, interval);
+		const pause = (await breakAt(db, `timer-${again.start}`))!;
+		await deleteTimerPause(db, OWNER, { ...timer, start: until }, interval, [], '', pause);
 		expect(timerCodec.fromData('timer', (await getDoc(at(db, 'state/timer'))).data()!)).toEqual(
 			timer
 		);
+		expect(await breakAt(db, pause.id)).toBeNull();
 	});
 
-	it('movePause moves a pause that has been, and the running timer after it (issue 115)', async () => {
+	it('movePause moves a pause that has been, its post and the running timer after it (issue 115)', async () => {
 		const db = owner();
 		const now = Date.now();
 		const timer = {
@@ -1316,27 +1420,23 @@ describe('the data layer’s writes pass the rules', () => {
 		const open = await startOpenPause(db, OWNER, timer, 'lunch', now - 60 * 60_000);
 		const backAt = now - 30 * 60_000;
 		await moveTimerStart(db, OWNER, open, backAt);
+		const pause = (await breakAt(db, `timer-${open.start}`))!;
 		const running = { ...timer, start: backAt };
 		const beforeDoc = await getDoc(at(db, `entries/timer-${timer.start}`));
 		const before = entryCodec.fromData(beforeDoc.id, beforeDoc.data()!);
 		const after = timerEntry(running, now);
-		await movePause(
-			db,
-			OWNER,
-			before,
-			after,
-			now - 55 * 60_000,
-			now - 25 * 60_000,
-			[],
-			'',
-			running
-		);
+		const span = { start: now - 55 * 60_000, end: now - 25 * 60_000 };
+		await movePause(db, OWNER, before, after, span.start, span.end, [], '', running, {
+			before: pause,
+			after: { ...pause, ...span }
+		});
 		expect(timerCodec.fromData('timer', (await getDoc(at(db, 'state/timer'))).data()!)).toEqual({
 			...timer,
-			start: now - 25 * 60_000
+			start: span.end
 		});
 		const moved = (await getDoc(at(db, `entries/timer-${timer.start}`))).data()!;
-		expect(entryCodec.fromData('x', moved).time).toMatchObject({ end: now - 55 * 60_000 });
+		expect(entryCodec.fromData('x', moved).time).toMatchObject({ end: span.start });
+		expect(await breakAt(db, pause.id)).toEqual({ ...pause, ...span });
 	});
 
 	it('saveEntry refuses to change an entry’s id', async () => {
@@ -1383,7 +1483,7 @@ describe('the data layer’s writes pass the rules', () => {
 		};
 		await create(db, 'state/timer', timerCodec.toData(timer));
 		const pause = { from: Date.UTC(2026, 10, 25, 11), until: Date.UTC(2026, 10, 25, 11, 30) };
-		await pauseTimer(db, OWNER, timer, pause, [saved!]);
+		await pauseTimer(db, OWNER, timer, pause, 'lunch', [saved!]);
 		const logs = await getDocs(collection(db, 'users', OWNER, 'changeLog'));
 		expect(logs.docs.map((d) => d.data().path)).toEqual([`entries/timer-${timer.start}`]);
 		expect(logs.docs[0]?.data().week).toBe('2026-W48');

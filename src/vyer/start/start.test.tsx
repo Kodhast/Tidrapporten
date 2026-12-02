@@ -237,13 +237,12 @@ describe('the overview', () => {
 	});
 	const earlier = work('2026-11-25', '08:12', '09:00', 'c2');
 	const timerEntry = { ...work('2026-11-25', '09:00', '09:47'), id: 'timer-1' };
-	const day = (paused = false): StartDay => ({
+	const day = (): StartDay => ({
 		rows: dayRows([earlier, timerEntry], '2026-11-25').reverse(),
 		arcs: [
 			{ from: 30, degrees: 20, colour: 2, running: false },
 			{ from: 50, degrees: 19.6, colour: 1, running: true }
 		],
-		paused,
 		runningId: 'timer-1',
 		describe: (e) =>
 			e.subject.kind === 'code' && e.subject.codeId === 'c2' ? 'Möten' : 'Utveckling',
@@ -419,7 +418,10 @@ describe('the overview', () => {
 		};
 		render(<StartVy {...props({ overview: overview(0, 0), day: gappy, onPause, onFill })} />);
 		await user.click(screen.getByRole('button', { name: 'Paus' }));
-		expect(onPause).toHaveBeenCalledWith(true);
+		expect(onPause).toHaveBeenCalledWith({
+			start: at('2026-11-25', '09:00'),
+			end: at('2026-11-25', '09:30')
+		});
 		await user.click(screen.getByRole('button', { name: 'Fyll i' }));
 		expect(onFill).toHaveBeenCalledWith(
 			expect.objectContaining({ start: at('2026-11-25', '09:00') })

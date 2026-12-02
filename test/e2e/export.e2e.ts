@@ -19,6 +19,7 @@ const COLLECTIONS = [
 	'freeDays',
 	'entries',
 	'pauses',
+	'breaks',
 	'reports',
 	'changeLog',
 	'devices'
@@ -58,6 +59,11 @@ const seedEverything = async (request: APIRequestContext, user: string) => {
 		schemaVersion: 1
 	});
 	await seed(request, user, 'pauses/2026-11-16', {});
+	await seed(request, user, 'breaks/b1', {
+		start: new Date('2026-11-16T11:00:00Z'),
+		end: new Date('2026-11-16T11:40:00Z'),
+		kind: 'lunch'
+	});
 	await seed(request, user, 'changeLog/l1', {
 		path: 'reports/a1_r1_2026-W47',
 		action: 'unlock',
@@ -123,6 +129,7 @@ test('the export holds every document the server has', async ({ page, request })
 			'devices/d1',
 			'employers/g1',
 			'pauses/2026-11-16',
+			'breaks/b1',
 			'reports/a1_r1_2026-W47',
 			'state/settings'
 		])

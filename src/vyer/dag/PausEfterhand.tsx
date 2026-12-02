@@ -1,14 +1,16 @@
-// The sheet for a pause that has been (issue 115, mockup "Pausen i efterhand"): when it began and
-// ended, which moves the interval before it and the one after. Radera pausen lets the interval
-// before run up to the one after, so the time counts as worked. In a sent week the change needs a
-// reason and is logged, as for an interval (ADR 0012). Fyll i gives the gap an interval of its own,
-// and Ingen paus i dag takes away the day's mark, as the gap rows' buttons did before.
+// The sheet for a pause that has been (issues 115 and 116, mockup "Pausen i efterhand"): when it
+// began and ended. A pause between two intervals moves them with it, and Radera pausen lets the
+// interval before run up to the one after, so the time counts as worked; in a sent week that change
+// needs a reason and is logged, as for an interval (ADR 0012). Any other pause is not time and moves
+// alone, within the gap it may not overlap (ADR 0022). Fyll i gives the time an interval of its own,
+// and Ingen paus i dag takes away a day's old mark.
 import { BottomSheet, Button, Notice, TextField, TimeField } from '@kodhast/web-ui-react';
 import { useState } from 'react';
 import {
 	ACTUAL_TIME_STEP,
 	dayName,
 	parsePauseSpan,
+	parseSpan,
 	withEnd,
 	spanLabel,
 	type SpanResult
@@ -19,10 +21,17 @@ import { clockOf, dateOf } from '../../domain/tid.ts';
 import type { Entry, Report, UtcMillis } from '../../domain/types.ts';
 import { OfflineIcon, WarningIcon } from '../ikoner';
 
+type Interval = Entry & { time: Span };
+
 export interface PausEfterhandProps {
-	/** The interval before the pause and the one after; both intervals. */
-	before: Entry & { time: Span };
-	after: Entry & { time: Span };
+	/** The pause as it is. */
+	pause: Span;
+	/** "Lunch", "Ärende" or "Paus". */
+	name: string;
+	/** The intervals the pause lies between, which move with it; null when it does not. */
+	around: { before: Interval; after: Interval } | null;
+	/** Why the span cannot be the pause's (it overlaps something), or null; only without `around`. */
+	conflict?: (span: Span) => string | null;
 	reports: readonly Report[];
 	online: boolean;
 	/** The change needs the network: the interval after is the running timer. */
@@ -36,14 +45,16 @@ export interface PausEfterhandProps {
 	onClose: () => void;
 }
 
-const withStart = (entry: Entry & { time: Span }, start: UtcMillis): Entry => ({
+const withStart = (entry: Interval, start: UtcMillis): Entry => ({
 	...entry,
 	time: { kind: 'interval', start, end: entry.time.end }
 });
 
 export function PausEfterhand({
-	before,
-	after,
+	pause,
+	name,
+	around,
+	conflict = () => null,
 	reports,
 	online,
 	needsNetwork = false,
@@ -53,22 +64,29 @@ export function PausEfterhand({
 	onUnmark,
 	onClose
 }: PausEfterhandProps) {
-	const [start, setStart] = useState(() => clockOf(before.time.end));
-	const [end, setEnd] = useState(() => clockOf(after.time.start));
+	const [start, setStart] = useState(() => clockOf(pause.start));
+	const [end, setEnd] = useState(() => clockOf(pause.end));
 	const [reason, setReason] = useState('');
-	const date = dateOf(before.time.end);
-	const parsed: SpanResult = parsePauseSpan(date, start, end, before.time, after.time);
+	const date = dateOf(pause.start);
+	const typed: SpanResult = around
+		? parsePauseSpan(date, start, end, around.before.time, around.after.time)
+		: parseSpan(date, start, end);
+	const clash = 'span' in typed && !around ? conflict(typed.span) : null;
+	const parsed: SpanResult = clash ? { error: { field: 'end', message: clash } } : typed;
 	const span = 'span' in parsed ? parsed.span : null;
 	const fieldError = (field: 'start' | 'end') =>
 		'error' in parsed && parsed.error.field === field ? parsed.error.message : undefined;
 
 	const logged = (b: Entry | null, a: Entry | null) => entryChange(b, a, reports).logged;
 	// A change in a sent week is logged with a reason, and needs the network so that the log goes
-	// with it. Deleting the pause changes the interval before; moving it changes both.
+	// with it. Deleting the pause changes the interval before; moving it changes both. A pause
+	// between no intervals changes no time and is never logged.
 	const locked =
-		logged(before, withEnd(before, after.time.start)) ||
-		(span !== null &&
-			(logged(before, withEnd(before, span.start)) || logged(after, withStart(after, span.end))));
+		around !== null &&
+		(logged(around.before, withEnd(around.before, around.after.time.start)) ||
+			(span !== null &&
+				(logged(around.before, withEnd(around.before, span.start)) ||
+					logged(around.after, withStart(around.after, span.end)))));
 	const blocked = (locked || needsNetwork) && !online;
 	const reasonMissing = locked && reason.trim() === '';
 
@@ -76,8 +94,12 @@ export function PausEfterhand({
 		<BottomSheet
 			isOpen
 			onOpenChange={(open) => !open && onClose()}
-			title="Paus"
-			subtitle={`${dayName(date)}. Mellan ${spanLabel(before.time)} och ${spanLabel(after.time)}. Intervallen före och efter följer med.`}
+			title={name}
+			subtitle={
+				around
+					? `${dayName(date)}. Mellan ${spanLabel(around.before.time)} och ${spanLabel(around.after.time)}. Intervallen före och efter följer med.`
+					: `${dayName(date)}.`
+			}
 			footer={
 				<div className="ark-fot">
 					<Button

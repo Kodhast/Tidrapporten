@@ -14,6 +14,7 @@ import type {
 	EntryTime,
 	FreeDay,
 	Id,
+	Break,
 	PauseMark,
 	Receiver,
 	ReceiverCode,
@@ -227,6 +228,17 @@ export const timerCodec: Codec<Timer> = {
 			pauseKind: d.pauseKind === 'lunch' || d.pauseKind === 'errand' ? d.pauseKind : null
 		};
 	}
+};
+
+// A pause of its own (ADR 0022). An unknown kind, from a newer app, reads as other.
+export const breakCodec: Codec<Break> = {
+	toData: (b) => ({ start: timestamp(b.start), end: timestamp(b.end), kind: b.kind }),
+	fromData: (id, d) => ({
+		id,
+		start: millis(d.start),
+		end: millis(d.end),
+		kind: d.kind === 'lunch' || d.kind === 'errand' ? d.kind : 'other'
+	})
 };
 
 export const pauseCodec: Codec<PauseMark> = {

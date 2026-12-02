@@ -3,7 +3,14 @@
 // it to Firestore.
 import { Button, Notice, PeriodPicker, Row, TopBar } from '@kodhast/web-ui-react';
 import type { ReactNode } from 'react';
-import { dayName, minutesLabel, spanLabel, type DayRow, type DaySum } from '../../domain/dag.ts';
+import {
+	dayName,
+	minutesLabel,
+	spanLabel,
+	type DayRow,
+	type DaySum,
+	type PauseRow
+} from '../../domain/dag.ts';
 import type { Span } from '../../domain/intervall.ts';
 import type { Entry, IsoDate } from '../../domain/types.ts';
 import { OfflineIcon, PauseIcon, WarningIcon } from '../ikoner';
@@ -21,8 +28,6 @@ export interface DagVyProps {
 	assignmentName: (id: string) => string;
 	overlap: [Span, Span] | null;
 	sum: DaySum;
-	/** The day's gaps are pauses. */
-	paused: boolean;
 	online: boolean;
 	/** A read or the last save failed. */
 	problem: 'read' | 'save' | null;
@@ -33,9 +38,9 @@ export interface DagVyProps {
 	next: IsoDate;
 	onOpen: (entry: Entry) => void;
 	onFill: (gap: Span) => void;
-	onPause: (paused: boolean) => void;
+	onPause: (gap: Span) => void;
 	/** A press on a pause opens its sheet (issue 115). */
-	onOpenPause?: (gap: Span) => void;
+	onOpenPause?: (row: PauseRow) => void;
 	/** A swipe on an interval or a pause: the question before it is deleted (issue 115). */
 	onDelete?: (target: DeleteTarget) => void;
 	onAdd: () => void;
@@ -107,7 +112,6 @@ export function DagVy(props: DagVyProps) {
 							rows={rows}
 							describe={props.describe}
 							accent={props.accent}
-							paused={props.paused}
 							open={(entry) => ({ onPress: () => props.onOpen(entry) })}
 							onFill={props.onFill}
 							onPause={props.onPause}
