@@ -69,6 +69,32 @@ jobs:
           path: test-results/
           retention-days: 7
 
+  # The Android shell (decision 0023): built only when android/ changes, so that any other PR costs
+  # what it did before. The job itself always runs and passes, which keeps the check from waiting.
+  android:
+    name: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read # dorny/paths-filter reads the PR's changed files
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3.0.4
+        id: filter
+        with:
+          filters: |
+            android:
+              - 'android/**'
+              - '.github/actions/android/**'
+      - if: steps.filter.outputs.android == 'true'
+        uses: ./.github/actions/android
+      - if: steps.filter.outputs.android == 'true'
+        working-directory: android
+        run: ./gradlew --no-daemon assembleProvDebug assembleDriftDebug
+
   # Previews and the test environment (issue 12). A PR gets <branch>.tidrapporten.pages.dev, main
   # gets test.tid.kodhast.com (the alias main.tidrapporten.pages.dev) and the Firestore rules and
   # indexes in the test project. Dependabot and forks get no secrets, so they get no preview.

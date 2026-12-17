@@ -9,6 +9,17 @@ import pkg from './package.json' with { type: 'json' };
 const background = '#fbf4ef';
 const shortcutIcon = { src: '/icon-192.png', sizes: '192x192', type: 'image/png' };
 
+/**
+ * A long press on the installed app's icon (issue 59). The notification buttons of issue 22 open
+ * the same addresses, and the Android shell has the same shortcuts (android/app/src/<flavour>/
+ * res/xml/shortcuts.xml, decision 0023), which test/android.spec.ts holds to this list.
+ */
+export const appShortcuts = [
+	{ name: 'Starta timern', url: '/?gor=starta' },
+	{ name: 'Stoppa timern', url: '/?gor=stoppa' },
+	{ name: 'Idag', url: '/' }
+];
+
 /** The build writes version.json next to the app: useAppUpdate asks it which version is out. */
 export const versionJson = (version: string): Plugin => ({
 	name: 'version-json',
@@ -47,13 +58,7 @@ export default defineConfig({
 				display: 'standalone',
 				theme_color: background,
 				background_color: background,
-				// A long press on the installed app's icon (issue 59). The notification buttons of
-				// issue 22 open the same addresses.
-				shortcuts: [
-					{ name: 'Starta timern', url: '/?gor=starta', icons: [shortcutIcon] },
-					{ name: 'Stoppa timern', url: '/?gor=stoppa', icons: [shortcutIcon] },
-					{ name: 'Idag', url: '/', icons: [shortcutIcon] }
-				],
+				shortcuts: appShortcuts.map((shortcut) => ({ ...shortcut, icons: [shortcutIcon] })),
 				icons: [
 					{ src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
 					{ src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },

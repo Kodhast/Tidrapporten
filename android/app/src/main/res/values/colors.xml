@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Kanel theme's colours from src/tema.css (the background, light and dark, and the primary colour). -->
+<resources>
+    <color name="background">#FBF4EF</color>
+    <color name="background_dark">#1A1411</color>
+    <color name="cinnamon">#7A452A</color>
+</resources>

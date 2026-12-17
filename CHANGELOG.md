@@ -3,6 +3,11 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 1.23.1
+
+- Webbplatsen publicerar `/.well-known/assetlinks.json`, som knyter Android-appen till adressen så att
+  den öppnas utan adressfält (#129). Appen i webbläsaren ändras inte.
+
 ## 1.23.0
 
 - En paus sparas som en egen post med start, slut och sort, i stället för att hela dagen markeras.

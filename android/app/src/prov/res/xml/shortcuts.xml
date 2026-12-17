@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app icon's shortcuts (issue 59): the same addresses as the web manifest's in vite.config.ts.
+     A test checks that they agree. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="start_timer"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/start_timer">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="se.kodhast.tidrapporten.test"
+            android:targetClass="com.google.androidbrowserhelper.trusted.ShortcutTrampolineActivity"
+            android:data="https://test.tid.kodhast.com/?gor=starta" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="stop_timer"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/stop_timer">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="se.kodhast.tidrapporten.test"
+            android:targetClass="com.google.androidbrowserhelper.trusted.ShortcutTrampolineActivity"
+            android:data="https://test.tid.kodhast.com/?gor=stoppa" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="today"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/today">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="se.kodhast.tidrapporten.test"
+            android:targetClass="com.google.androidbrowserhelper.trusted.ShortcutTrampolineActivity"
+            android:data="https://test.tid.kodhast.com/" />
+    </shortcut>
+</shortcuts>

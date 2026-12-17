@@ -1,0 +1,73 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import assetLinks from '../public/.well-known/assetlinks.json' with { type: 'json' };
+import { appShortcuts } from '../vite.config.ts';
+
+// The Android shell around the PWA (decision 0023, issue 129). Each flavour is one app bound to one
+// address; assetlinks.json is the address's half of that bond. Read as text: the shell has no
+// JavaScript, and Gradle is not run by `npm run verify`.
+const read = (file: string): string => readFileSync(`android/app/${file}`, 'utf8');
+
+const flavours = [
+	{ name: 'drift', host: 'tid.kodhast.com', pkg: 'se.kodhast.tidrapporten' },
+	{ name: 'prov', host: 'test.tid.kodhast.com', pkg: 'se.kodhast.tidrapporten.test' }
+];
+
+const gradle = read('build.gradle.kts');
+/** The block of a flavour in build.gradle.kts, up to its closing brace. */
+const flavourBlock = (name: string): string =>
+	gradle.match(new RegExp(`create\\("${name}"\\) \\{([^}]*)\\}`))?.[1] ?? '';
+
+const FINGERPRINT = /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/;
+
+describe('the Android shell', () => {
+	it.each(flavours)('$name opens its own address under its own package', ({ name, host, pkg }) => {
+		const block = flavourBlock(name);
+		expect(block).toContain(`manifestPlaceholders["host"] = "${host}"`);
+		const suffix = pkg.slice('se.kodhast.tidrapporten'.length);
+		if (suffix) expect(block).toContain(`applicationIdSuffix = "${suffix}"`);
+		else expect(block).not.toContain('applicationIdSuffix');
+		expect(gradle).toContain('applicationId = "se.kodhast.tidrapporten"');
+		const statements = read(`src/${name}/res/values/strings.xml`);
+		expect(statements).toContain(`\\"site\\": \\"https://${host}\\"`);
+	});
+
+	it.each(flavours)('$name has the web manifest’s shortcuts', ({ name, host, pkg }) => {
+		const xml = read(`src/${name}/res/xml/shortcuts.xml`);
+		const labels = read('src/main/res/values/strings.xml');
+		const shortcuts = [...xml.matchAll(/<shortcut\b([\s\S]*?)<\/shortcut>/g)].map(([, body]) => {
+			const label = body!.match(/shortcutShortLabel="@string\/(\w+)"/)![1];
+			return {
+				name: labels.match(new RegExp(`<string name="${label}">([^<]*)</string>`))![1],
+				url: body!.match(/android:data="([^"]*)"/)![1]!.replace(`https://${host}`, ''),
+				target: body!.match(/android:targetPackage="([^"]*)"/)![1],
+				// A static shortcut clears the app's task; the library's trampoline keeps a running
+				// app open instead (android-browser-helper 2.8.0).
+				activity: body!.match(/android:targetClass="([^"]*)"/)![1]
+			};
+		});
+		expect(shortcuts.map(({ name, url }) => ({ name, url }))).toEqual(appShortcuts);
+		for (const shortcut of shortcuts) {
+			expect(shortcut.target).toBe(pkg);
+			expect(shortcut.activity).toBe(
+				'com.google.androidbrowserhelper.trusted.ShortcutTrampolineActivity'
+			);
+		}
+	});
+});
+
+describe('assetlinks.json', () => {
+	it('binds exactly the two packages, each with the same well-formed fingerprints', () => {
+		expect(assetLinks.map((link) => link.target.package_name).sort()).toEqual(
+			flavours.map((flavour) => flavour.pkg).sort()
+		);
+		for (const link of assetLinks) {
+			expect(link.relation).toEqual(['delegate_permission/common.handle_all_urls']);
+			expect(link.target.namespace).toBe('android_app');
+			for (const print of link.target.sha256_cert_fingerprints) expect(print).toMatch(FINGERPRINT);
+			expect(link.target.sha256_cert_fingerprints).toEqual(
+				assetLinks[0]!.target.sha256_cert_fingerprints
+			);
+		}
+	});
+});

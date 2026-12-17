@@ -1,0 +1,111 @@
+name: Android
+
+# Started by hand from the Actions tab (decision 0023, issue 129). Builds and signs the Android
+# shell for drift (Tidrapporten) and the test environment (Tid test) from main, checks that the key
+# that signed them is the one public/.well-known/assetlinks.json names, and publishes both APKs as
+# the GitHub Release android-v<versionName>. The web app's release.yml is not involved.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Provkör utan att skapa taggen och releasen
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+jobs:
+  apk:
+    name: APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Bara från main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Android-releasen startas från main, inte från ${GITHUB_REF_NAME}."
+          exit 1
+
+      # Gradle runs third-party build code; it gets no token in .git/config.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Version och tagg
+        id: version
+        run: |
+          version=$(grep '^versionName=' android/version.properties | cut -d= -f2)
+          tag="android-v$version"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then
+            echo "::error::$tag är redan släppt. Höj versionName och versionCode i android/version.properties."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - uses: ./.github/actions/android
+
+      # The key lives only in this file and is removed at the end of the job; the four secrets are
+      # described in docs/drift.md.
+      - name: Signeringsnyckeln
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          for name in SIGNING_KEYSTORE_BASE64 SIGNING_STORE_PASSWORD SIGNING_KEY_ALIAS SIGNING_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Hemligheten $name saknas (docs/drift.md → Android-appen)."
+              exit 1
+            fi
+          done
+          printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 --decode > android/app/tidrapporten.jks
+
+      - name: Bygg och signera
+        working-directory: android
+        env:
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon assembleDriftRelease assembleProvRelease
+
+      # An APK whose key assetlinks.json does not name opens with an address bar, so it is never
+      # published. The fingerprint is public; the error says what to put in the file.
+      - name: Nyckeln står i assetlinks.json
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
+          mkdir -p ut
+          for flavour in drift prov; do
+            apk=$(ls android/app/build/outputs/apk/$flavour/release/*.apk)
+            print=$("$apksigner" verify --print-certs "$apk" | grep -m1 'SHA-256 digest' | awk '{print $NF}' \
+              | tr 'a-f' 'A-F' | sed 's/../&:/g; s/:$//')
+            if [ -z "$print" ] || ! grep -q "\"$print\"" public/.well-known/assetlinks.json; then
+              echo "::error::APK:n är signerad med $print, som saknas i public/.well-known/assetlinks.json. Lägg in fingeravtrycket i båda posterna och merga först."
+              exit 1
+            fi
+            name=$([ "$flavour" = drift ] && echo tidrapporten || echo tid-test)
+            cp "$apk" "ut/$name-$VERSION.apk"
+          done
+          echo "Fingeravtryck: $print" >> "$GITHUB_STEP_SUMMARY"
+
+      # Not marked as latest: the web app's releases (release.yml) stay the repository's latest.
+      - name: Tagg och GitHub Release
+        if: ${{ !inputs.dry_run }}
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" ut/*.apk --target "$GITHUB_SHA" --title "Android $TAG" --latest=false \
+            --notes "Android-skalet (beslut 0023). tidrapporten-*.apk öppnar tid.kodhast.com, tid-test-*.apk test.tid.kodhast.com."
+
+      - name: Ta bort nyckeln
+        if: always()
+        run: rm -f android/app/tidrapporten.jks

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The shortcuts' names, as in the web manifest (vite.config.ts). -->
+<resources>
+    <string name="start_timer">Starta timern</string>
+    <string name="stop_timer">Stoppa timern</string>
+    <string name="today">Idag</string>
+</resources>
