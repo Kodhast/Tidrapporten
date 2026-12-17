@@ -9,7 +9,7 @@ Code. 0002–0010 sammanfattar intervjun i issue 1–7.
 | [0002](0002-syfte-och-omfang.md)                      | Syfte och omfång                                    | Beslutat                                                                                              |
 | [0003](0003-domanmodell.md)                           | Domänmodell                                         | Beslutat                                                                                              |
 | [0004](0004-floden-och-granssnitt.md)                 | Flöden och gränssnitt                               | Beslutat                                                                                              |
-| [0005](0005-teknik.md)                                | Teknik: React, Firebase och PWA                     | Beslutat                                                                                              |
+| [0005](0005-teknik.md)                                | Teknik: React, Firebase och PWA                     | Beslutat, kompletterat av 0023                                                                        |
 | [0006](0006-inloggning-och-hosting.md)                | Inloggning och hosting på Cloudflare                | Beslutat, Pages Function i stället för Worker, detaljer i 0017                                        |
 | [0007](0007-sakerhet-och-integritet.md)               | Säkerhet och integritet                             | Beslutat, backupen ersatt av 0018                                                                     |
 | [0008](0008-kvalitet-test-och-loggning.md)            | Kvalitet, test och loggning                         | Beslutat                                                                                              |
@@ -27,3 +27,4 @@ Code. 0002–0010 sammanfattar intervjun i issue 1–7.
 | [0020](0020-tomning-av-kontot.md)                     | Tömning av kontot raderar allt, också loggen        | Beslutat                                                                                              |
 | [0021](0021-omfattning-per-period.md)                 | Omfattning per period och flex mot anställningen    | Beslutat                                                                                              |
 | [0022](0022-paus-som-egen-post.md)                    | Paus som egen post                                  | Beslutat                                                                                              |
+| [0023](0023-android-skal-runt-pwan.md)                | Android-app: ett skal runt PWA:n med lite Kotlin    | Beslutat                                                                                              |
