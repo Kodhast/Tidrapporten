@@ -4,6 +4,10 @@ coverage
 dist
 dev-dist
 firebase-functions/lib
+android/.gradle
+android/.kotlin
+android/build
+android/app/build
 
 # Copied unchanged from upstream; see each SOURCE.md
 .claude/skills/vercel-react-best-practices/

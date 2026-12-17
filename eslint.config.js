@@ -12,6 +12,7 @@ export default defineConfig(
 		'coverage',
 		'firebase-functions/lib',
 		'.wrangler',
+		'android',
 		'.claude/skills/vercel-react-best-practices'
 	]),
 	js.configs.recommended,

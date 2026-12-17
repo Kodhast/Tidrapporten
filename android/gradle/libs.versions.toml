@@ -1,0 +1,11 @@
+# AGP and Gradle follow the Android apps (Dagboken); android-browser-helper is the Trusted Web
+# Activity library (decision 0023).
+[versions]
+agp = "9.5.2"
+androidBrowserHelper = "2.8.0"
+
+[libraries]
+android-browser-helper = { group = "com.google.androidbrowserhelper", name = "androidbrowserhelper", version.ref = "androidBrowserHelper" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }

@@ -16,3 +16,4 @@ Kräver Node 24.12 eller senare (`.nvmrc`); Cloud Functions kör Node 24.
     npm run dev        # http://localhost:5173
     npm run verify     # typkontroll, lint och enhetstester med täckning
     npm run test:e2e   # Playwright mot emulatorerna (Java 21; första gången: npx playwright install chromium)
+    cd android && ./gradlew assembleProvDebug assembleDriftDebug   # Android-skalet (docs/drift.md → Android-appen)

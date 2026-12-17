@@ -87,11 +87,15 @@ den visar avataren initialerna. Driftloggens `inloggning` säger `"bild": true` 
 
 ## Hemligheter i GitHub
 
-| Hemlighet               | Var            | Innehåll                                                  |
-| ----------------------- | -------------- | --------------------------------------------------------- |
-| `CLOUDFLARE_API_TOKEN`  | repot          | token `Tidrapporten Pages`: bara _Cloudflare Pages: Edit_ |
-| `FIREBASE_DEPLOY_TEST`  | repot          | nyckel för `tidrapporten-deploy` i testprojektet          |
-| `FIREBASE_DEPLOY_DRIFT` | miljön `drift` | nyckel för `tidrapporten-deploy` i driftprojektet         |
+| Hemlighet                 | Var            | Innehåll                                                  |
+| ------------------------- | -------------- | --------------------------------------------------------- |
+| `CLOUDFLARE_API_TOKEN`    | repot          | token `Tidrapporten Pages`: bara _Cloudflare Pages: Edit_ |
+| `FIREBASE_DEPLOY_TEST`    | repot          | nyckel för `tidrapporten-deploy` i testprojektet          |
+| `FIREBASE_DEPLOY_DRIFT`   | miljön `drift` | nyckel för `tidrapporten-deploy` i driftprojektet         |
+| `SIGNING_KEYSTORE_BASE64` | repot          | Android-skalets nyckelfil i base64 (se Android-appen)     |
+| `SIGNING_STORE_PASSWORD`  | repot          | nyckelfilens lösenord                                     |
+| `SIGNING_KEY_ALIAS`       | repot          | nyckelns alias, `tidrapporten`                            |
+| `SIGNING_KEY_PASSWORD`    | repot          | nyckelns lösenord                                         |
 
 `tidrapporten-deploy` har rollerna Firebase Rules Admin, Cloud Datastore Index Admin och
 Service Usage Consumer. I driftprojektet har det dessutom, för att driftsätta funktionerna,
@@ -358,3 +362,68 @@ Nyckeln ger läsning och skrivning av all data i båda projekten. Läcker den: r
 (`gcloud iam service-accounts keys list --iam-account=$SA` och `… keys delete <id>`) och gör en
 ny. Varje rättning står i ändringsloggen med `by: 'claude'`, och verktyget tar en JSON-backup
 före varje skrivning.
+
+## Android-appen
+
+Ett TWA-skal runt PWA:n (beslut 0023, issue 129): Chrome visar webbappen utan adressfält, och
+skalet har ingen egen logik. Gradle-projektet ligger i `android/` och har två varianter som kan
+vara installerade samtidigt:
+
+| Variant | Paketnamn                      | Öppnar                 | Namn på hemskärmen |
+| ------- | ------------------------------ | ---------------------- | ------------------ |
+| `drift` | `se.kodhast.tidrapporten`      | `tid.kodhast.com`      | Tidrapporten       |
+| `prov`  | `se.kodhast.tidrapporten.test` | `test.tid.kodhast.com` | Tid test           |
+
+Varianten för testmiljön heter `prov` i Gradle, eftersom Gradle inte tillåter namn som börjar på
+`test`. Skalet har en egen version i `android/version.properties`; höj `versionCode` och
+`versionName` när `android/` ändras. Webbappens version påverkas inte.
+
+**Bygga lokalt** (JDK 21 och Android SDK; i en molnsession finns SDK:n i `/opt/android-sdk`):
+
+    cd android
+    echo sdk.dir=/opt/android-sdk > local.properties
+    LC_ALL=C.UTF-8 ./gradlew assembleProvDebug assembleDriftDebug
+
+Ett debugbygge är signerat med en debugnyckel som `assetlinks.json` inte känner till, så det öppnas
+med adressfält. Bara APK:erna från `android.yml` öppnas utan.
+
+**Nyckeln** skapas en gång av ägaren, på den egna datorn eller i Cloud Shell, och passerar aldrig en
+Claude-session. Samma nyckel signerar båda varianterna. Tappas den går appen inte att uppdatera;
+den måste avinstalleras och installeras om med en ny nyckel, så spara filen och lösenorden på ett
+säkert ställe (till exempel en lösenordshanterare).
+
+    keytool -genkeypair -v -keystore tidrapporten.jks -alias tidrapporten \
+      -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Tidrapporten"
+    base64 -w0 tidrapporten.jks; echo
+    keytool -list -v -keystore tidrapporten.jks -alias tidrapporten | grep SHA256
+
+Lägg in de fyra hemligheterna i repot (Settings → Secrets and variables → Actions): den långa raden
+som `SIGNING_KEYSTORE_BASE64`, lösenorden som `SIGNING_STORE_PASSWORD` och `SIGNING_KEY_PASSWORD`
+(samma om keytool bara frågade efter ett) och `tidrapporten` som `SIGNING_KEY_ALIAS`.
+
+**Fingeravtrycket** (raden `SHA256:` ovan, versaler med kolon) är offentligt. Det ska stå i båda
+posterna i `public/.well-known/assetlinks.json`, mergat till main och publicerat på båda adresserna
+(test via `ci.yml`, drift vid nästa webbrelease) innan appen öppnas utan adressfält där. Prova:
+
+    curl -s https://test.tid.kodhast.com/.well-known/assetlinks.json
+
+**Bygga och släppa:** Actions → Android → Run workflow på main. Med _Provkör_ (förvalt) byggs och
+signeras båda APK:erna och fingeravtrycket jämförs med `assetlinks.json`, men ingen release skapas.
+Utan _Provkör_ skapas taggen `android-v<versionName>` och en GitHub Release med
+`tidrapporten-<version>.apk` och `tid-test-<version>.apk`. Releasen markeras inte som senaste, så
+webbens releaser står kvar överst. Workflowen stoppar om nyckeln inte är den som filen nämner.
+
+**Installera:** öppna release-sidan i Chrome på telefonen, hämta APK:n och tillåt installation från
+Chrome när Android frågar. Är PWA:n redan installerad från Chrome finns två ikoner; ta bort den gamla
+(långt tryck → Avinstallera). Chrome måste vara standardwebbläsare, annars öppnas en vanlig flik.
+
+**Provet på telefonen**, med Tid test först och sedan Tidrapporten:
+
+- Appen öppnas utan adressfält (adressfält = `assetlinks.json` stämmer inte med nyckeln).
+- Inloggad sedan tidigare utan ny inloggning, om PWA:n redan var inloggad i Chrome.
+- Logga ut och in igen genom Access och Google; tillbaka i appen efteråt.
+- Provnotisen i Inställningar → Påminnelser kommer fram, och ett tryck på den öppnar appen.
+- Flygplansläge: appen startar, timern går att starta och stoppa, och intervallet finns kvar när
+  nätet är tillbaka.
+- Långt tryck på ikonen: Starta timern och Stoppa timern gör det de säger.
+- Bakåtknappen och kantlös skärm ser rätt ut i ljust och mörkt.

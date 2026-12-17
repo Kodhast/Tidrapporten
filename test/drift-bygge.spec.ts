@@ -10,6 +10,10 @@ const marker = 'testSignIn';
 const outDirs: string[] = [];
 
 async function buildAndRead(mode: string, emulator: boolean): Promise<string> {
+	return readCode(await buildInto(mode, emulator));
+}
+
+async function buildInto(mode: string, emulator: boolean): Promise<string> {
 	const outDir = mkdtempSync(path.join(tmpdir(), 'tidrapporten-bygge-'));
 	outDirs.push(outDir);
 	const previous = process.env.VITE_FIREBASE_EMULATOR;
@@ -21,6 +25,10 @@ async function buildAndRead(mode: string, emulator: boolean): Promise<string> {
 		if (previous === undefined) delete process.env.VITE_FIREBASE_EMULATOR;
 		else process.env.VITE_FIREBASE_EMULATOR = previous;
 	}
+	return outDir;
+}
+
+function readCode(outDir: string): string {
 	return readdirSync(outDir, { recursive: true, encoding: 'utf8' })
 		.filter((file) => file.endsWith('.js'))
 		.map((file) => readFileSync(path.join(outDir, file), 'utf8'))
@@ -33,11 +41,17 @@ afterAll(() => {
 
 describe('the drift build', { timeout: 120_000 }, () => {
 	it('has no test sign-in, and lets the sign-in pass the service worker', async () => {
-		const code = await buildAndRead('drift', false);
+		const outDir = await buildInto('drift', false);
+		const code = readCode(outDir);
 		expect(code).not.toContain(marker);
 		// Decision 0017: /inloggning must reach Access, not the cached app.
 		expect(code).toContain('/^\\/inloggning/');
 		expect(code).toContain('/^\\/cdn-cgi\\//');
+		// The Android shell's Digital Asset Links (decision 0023) are published as they are, and
+		// the service worker never answers for them from its cache.
+		const links = readFileSync(path.join(outDir, '.well-known', 'assetlinks.json'), 'utf8');
+		expect(links).toBe(readFileSync('public/.well-known/assetlinks.json', 'utf8'));
+		expect(code).not.toContain('assetlinks');
 	});
 
 	it('is compared with an emulator build that has it', async () => {
