@@ -67,13 +67,15 @@ test('the back arrow of Inställningar goes back to Veckan when that is where it
 	await expect(page.getByRole('heading', { level: 1, name: 'Veckan' })).toBeVisible();
 });
 
-test('a newer version shows the snackbar above the tab row, once, and the menu and Om tell it', async ({
+test('a newer version reloads the app once by itself, then the snackbar, the menu and Om tell it', async ({
 	page
 }) => {
 	await page.route('**/version.json', (route) => route.fulfill({ json: { version: '99.0.0' } }));
 	await signIn(page, uid('konto'));
 	const snackbar = page.locator('.kh-snackbar');
 	await expect(snackbar).toContainText('Ny version 99.0.0 finns');
+	// The reload by itself (issue 128) happened, once: the made-up version cannot arrive.
+	expect(await page.evaluate(() => sessionStorage.getItem('tidrapporten.omladdad'))).toBe('99.0.0');
 	const [s, t] = [await snackbar.boundingBox(), await page.locator('kh-toolbar').boundingBox()];
 	expect(s!.y + s!.height).toBeLessThanOrEqual(t!.y);
 	await expect(page.locator('.kh-header__version')).toHaveAttribute('data-update', '');
