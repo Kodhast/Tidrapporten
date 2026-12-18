@@ -394,12 +394,14 @@ säkert ställe (till exempel en lösenordshanterare).
 
     keytool -genkeypair -v -keystore tidrapporten.jks -alias tidrapporten \
       -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Tidrapporten"
-    base64 -w0 tidrapporten.jks; echo
     keytool -list -v -keystore tidrapporten.jks -alias tidrapporten | grep SHA256
+    base64 tidrapporten.jks > nyckel.txt && cloudshell download nyckel.txt
 
-Lägg in de fyra hemligheterna i repot (Settings → Secrets and variables → Actions): den långa raden
-som `SIGNING_KEYSTORE_BASE64`, lösenorden som `SIGNING_STORE_PASSWORD` och `SIGNING_KEY_PASSWORD`
-(samma om keytool bara frågade efter ett) och `tidrapporten` som `SIGNING_KEY_ALIAS`.
+Lägg in de fyra hemligheterna i repot (Settings → Secrets and variables → Actions): hela innehållet i
+`nyckel.txt` (öppna den nedladdade filen i en textredigerare; en lång rad kopierad ur terminalen eller
+Cloud Shells redigerare blev ofullständig första gången) som `SIGNING_KEYSTORE_BASE64`, lösenorden som `SIGNING_STORE_PASSWORD` och `SIGNING_KEY_PASSWORD`
+(samma om keytool bara frågade efter ett) och `tidrapporten` som `SIGNING_KEY_ALIAS`. Ta sedan bort
+`nyckel.txt` på båda ställena. `android.yml` säger direkt om nyckeln inte går att läsa.
 
 **Fingeravtrycket** (raden `SHA256:` ovan, versaler med kolon) är offentligt. Det ska stå i båda
 posterna i `public/.well-known/assetlinks.json`, mergat till main och publicerat på båda adresserna
