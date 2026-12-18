@@ -3,6 +3,12 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 1.23.2
+
+- Den installerade appen laddar om sig själv till en ny version när den kommer fram och inget ark
+  är öppet, en gång per version. Annars står "Ny version finns · Ladda om" kvar tills den nya
+  versionen körs, i stället för att visas en gång (#128).
+
 ## 1.23.1
 
 - Webbplatsen publicerar `/.well-known/assetlinks.json`, som knyter Android-appen till adressen så att

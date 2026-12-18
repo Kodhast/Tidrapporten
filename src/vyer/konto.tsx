@@ -3,7 +3,7 @@
 // account comes from the Firebase user's profile through a context, so that every view's header
 // shows the same without passing it down.
 import { AccountMenu, Header, type AccountInfo } from '@kodhast/web-ui-react';
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, type ReactNode } from 'react';
 import { reloadApp } from './laddaom';
 import { href } from './rutter.ts';
 
@@ -79,34 +79,53 @@ export function Sidhuvud({ title, subtitle, bouncing = false }: SidhuvudProps) {
 	);
 }
 
-const SEEN_KEY = 'tidrapporten.nyversion';
+const RELOADED_KEY = 'tidrapporten.omladdad';
 
-function seenVersion(): string | null {
+/** Whether this tab has already reloaded by itself for `version`: a reload that did not bring it is not tried again. */
+function reloadedFor(version: string): boolean {
 	try {
-		return localStorage.getItem(SEEN_KEY);
+		return sessionStorage.getItem(RELOADED_KEY) === version;
 	} catch {
-		return null;
+		// Without storage a reload could repeat, so none is made by itself.
+		return true;
 	}
 }
 
-/** The snackbar "Ny version X finns · Ladda om", once per version (the reload brings the new one). */
-export function NyVersion() {
+/** Nothing the owner may be filling in: no sheet or dialog open and no field in focus. */
+const nothingOpen = () =>
+	!document.querySelector('[role="dialog"], [role="alertdialog"]') &&
+	!document.activeElement?.matches('input, textarea, select, [contenteditable="true"]');
+
+/**
+ * A newer version (issue 128): an installed app on a phone stays open for days and runs the code it
+ * loaded, so it reloads by itself when it shows and nothing is open, once per version in the tab,
+ * on the views without a form of their own on the page (`canReload`).
+ * Otherwise the snackbar "Ny version X finns · Ladda om" stays until the new version runs.
+ */
+export function NyVersion({ canReload = false }: { canReload?: boolean }) {
 	const { update } = useKonto();
-	const [shown, setShown] = useState<string | null>(null);
-	// Adjusted while rendering, as React advises for state that follows a prop.
-	if (update && update !== shown && seenVersion() !== update) setShown(update);
 	useEffect(() => {
-		if (!shown) return;
-		try {
-			localStorage.setItem(SEEN_KEY, shown);
-		} catch {
-			// Without storage the notice shows again at the next start, which is harmless.
-		}
-	}, [shown]);
-	if (!shown) return null;
+		if (!update || !canReload) return;
+		const tryReload = () => {
+			if (document.visibilityState !== 'visible' || !nothingOpen() || reloadedFor(update)) return;
+			try {
+				sessionStorage.setItem(RELOADED_KEY, update);
+			} catch {
+				return;
+			}
+			// A sheet opened while the new worker was awaited keeps the page.
+			void reloadApp(() => {
+				if (nothingOpen()) location.reload();
+			});
+		};
+		tryReload();
+		document.addEventListener('visibilitychange', tryReload);
+		return () => document.removeEventListener('visibilitychange', tryReload);
+	}, [update, canReload]);
+	if (!update) return null;
 	return (
 		<Snackbar
-			text={`Ny version ${shown} finns`}
+			text={`Ny version ${update} finns`}
 			action="Ladda om"
 			onAction={() => void reloadApp()}
 		/>
