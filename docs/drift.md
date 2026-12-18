@@ -412,7 +412,7 @@ posterna i `public/.well-known/assetlinks.json`, mergat till main och publicerat
 **Bygga och släppa:** Actions → Android → Run workflow på main. Med _Provkör_ (förvalt) byggs och
 signeras båda APK:erna och fingeravtrycket jämförs med `assetlinks.json`, men ingen release skapas.
 Utan _Provkör_ skapas taggen `android-v<versionName>` och en GitHub Release med
-`tidrapporten-<version>.apk` och `tid-test-<version>.apk`. Releasen markeras inte som senaste, så
+`Tidrapporten-<version>-<datum>-<tid>.apk` och `Tidrapporten-test-<version>-<datum>-<tid>.apk` (samma mönster som Dagbokens, tid i UTC). Releasen markeras inte som senaste, så
 webbens releaser står kvar överst. Workflowen stoppar om nyckeln inte är den som filen nämner.
 
 **Installera:** öppna release-sidan i Chrome på telefonen, hämta APK:n och tillåt installation från
