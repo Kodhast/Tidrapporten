@@ -91,13 +91,15 @@ function Root() {
 		});
 	}, []);
 	const shownUid = signingIn ? undefined : uid;
+	// The views whose forms are all sheets, where a reload by itself loses nothing (issue 128).
+	const reloadable = !shownUid || ['idag', 'dag', 'vecka', 'om'].includes(route.view);
 	const props: AppProps = { uid: shownUid, error, budget, route };
 	const konto = { account: shownUid ? account : null, online, onSignOut, update };
 	if (!shownUid)
 		return (
 			<KontoProvider value={konto}>
 				<App {...props} />
-				<NyVersion />
+				<NyVersion canReload={reloadable} />
 				{signedOut && <Snackbar text="Du är utloggad." />}
 			</KontoProvider>
 		);
@@ -148,7 +150,7 @@ function Root() {
 					) : null
 				}
 			/>
-			<NyVersion />
+			<NyVersion canReload={reloadable} />
 		</KontoProvider>
 	);
 }

@@ -91,18 +91,21 @@ function reloadedFor(version: string): boolean {
 	}
 }
 
-/** Nothing the owner may be filling in: no sheet and no dialog open. */
-const nothingOpen = () => !document.querySelector('[role="dialog"], [role="alertdialog"]');
+/** Nothing the owner may be filling in: no sheet or dialog open and no field in focus. */
+const nothingOpen = () =>
+	!document.querySelector('[role="dialog"], [role="alertdialog"]') &&
+	!document.activeElement?.matches('input, textarea, select, [contenteditable="true"]');
 
 /**
  * A newer version (issue 128): an installed app on a phone stays open for days and runs the code it
- * loaded, so it reloads by itself when it shows and nothing is open, once per version in the tab.
+ * loaded, so it reloads by itself when it shows and nothing is open, once per version in the tab,
+ * on the views without a form of their own on the page (`canReload`).
  * Otherwise the snackbar "Ny version X finns · Ladda om" stays until the new version runs.
  */
-export function NyVersion() {
+export function NyVersion({ canReload = false }: { canReload?: boolean }) {
 	const { update } = useKonto();
 	useEffect(() => {
-		if (!update) return;
+		if (!update || !canReload) return;
 		const tryReload = () => {
 			if (document.visibilityState !== 'visible' || !nothingOpen() || reloadedFor(update)) return;
 			try {
@@ -110,12 +113,15 @@ export function NyVersion() {
 			} catch {
 				return;
 			}
-			void reloadApp();
+			// A sheet opened while the new worker was awaited keeps the page.
+			void reloadApp(() => {
+				if (nothingOpen()) location.reload();
+			});
 		};
 		tryReload();
 		document.addEventListener('visibilitychange', tryReload);
 		return () => document.removeEventListener('visibilitychange', tryReload);
-	}, [update]);
+	}, [update, canReload]);
 	if (!update) return null;
 	return (
 		<Snackbar

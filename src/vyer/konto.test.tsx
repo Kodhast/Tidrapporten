@@ -90,10 +90,10 @@ describe('A newer version', () => {
 		const reload = vi.fn();
 		const setVisibility = (state: 'visible' | 'hidden') =>
 			Object.defineProperty(document, 'visibilityState', { configurable: true, value: state });
-		const show = (update: string | null) =>
+		const show = (update: string | null, canReload = true) =>
 			render(
 				<KontoProvider value={konto({ update })}>
-					<NyVersion />
+					<NyVersion canReload={canReload} />
 				</KontoProvider>
 			);
 		beforeEach(() => {
@@ -123,7 +123,7 @@ describe('A newer version', () => {
 			);
 			again.rerender(
 				<KontoProvider value={konto({ update: '1.99.0' })}>
-					<NyVersion />
+					<NyVersion canReload />
 				</KontoProvider>
 			);
 			expect(again.container.textContent).toContain('Ny version 1.99.0 finns');
@@ -142,6 +142,42 @@ describe('A newer version', () => {
 			expect(reload).not.toHaveBeenCalled();
 			fireEvent.click(screen.getByRole('button', { name: 'Ladda om' }));
 			await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+		});
+
+		it('does not reload on a view with a form, nor with a field in focus', async () => {
+			show('1.99.0', false).unmount();
+			const field = document.body.appendChild(document.createElement('input'));
+			field.focus();
+			show('1.99.0');
+			await Promise.resolve();
+			expect(reload).not.toHaveBeenCalled();
+			expect(screen.getByRole('button', { name: 'Ladda om' })).toBeTruthy();
+		});
+
+		it('keeps the page when a sheet opens while the new worker is awaited', async () => {
+			let done: () => void = () => {};
+			vi.stubGlobal('navigator', {
+				serviceWorker: {
+					getRegistration: async () => ({
+						installing: {},
+						waiting: null,
+						update: () => new Promise<void>((resolve) => (done = resolve))
+					}),
+					addEventListener: () => {},
+					removeEventListener: () => {}
+				}
+			});
+			vi.useFakeTimers();
+			try {
+				show('1.99.0');
+				await vi.advanceTimersByTimeAsync(0);
+				document.body.appendChild(document.createElement('div')).setAttribute('role', 'dialog');
+				done();
+				await vi.advanceTimersByTimeAsync(10_000);
+				expect(reload).not.toHaveBeenCalled();
+			} finally {
+				vi.useRealTimers();
+			}
 		});
 
 		it('reloads when the hidden app comes back to the front', async () => {
