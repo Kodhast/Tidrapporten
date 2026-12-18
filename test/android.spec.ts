@@ -64,6 +64,7 @@ describe('assetlinks.json', () => {
 		for (const link of assetLinks) {
 			expect(link.relation).toEqual(['delegate_permission/common.handle_all_urls']);
 			expect(link.target.namespace).toBe('android_app');
+			expect(link.target.sha256_cert_fingerprints.length).toBeGreaterThan(0);
 			for (const print of link.target.sha256_cert_fingerprints) expect(print).toMatch(FINGERPRINT);
 			expect(link.target.sha256_cert_fingerprints).toEqual(
 				assetLinks[0]!.target.sha256_cert_fingerprints

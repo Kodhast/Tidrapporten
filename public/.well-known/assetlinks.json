@@ -4,7 +4,9 @@
 		"target": {
 			"namespace": "android_app",
 			"package_name": "se.kodhast.tidrapporten",
-			"sha256_cert_fingerprints": []
+			"sha256_cert_fingerprints": [
+				"6E:FA:99:7D:6F:CC:7A:2C:3A:75:3B:CB:6A:20:EE:7E:4A:B8:C9:C6:66:A3:78:3D:8F:00:50:AB:04:1D:A5:55"
+			]
 		}
 	},
 	{
@@ -12,7 +14,9 @@
 		"target": {
 			"namespace": "android_app",
 			"package_name": "se.kodhast.tidrapporten.test",
-			"sha256_cert_fingerprints": []
+			"sha256_cert_fingerprints": [
+				"6E:FA:99:7D:6F:CC:7A:2C:3A:75:3B:CB:6A:20:EE:7E:4A:B8:C9:C6:66:A3:78:3D:8F:00:50:AB:04:1D:A5:55"
+			]
 		}
 	}
 ]
