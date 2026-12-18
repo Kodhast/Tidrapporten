@@ -95,6 +95,8 @@ jobs:
         run: |
           apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
           mkdir -p ut
+          # Named like the other apps' APKs (Dagboken-4.32.0-20261212-1543.apk): app, version, UTC time.
+          built=$(date -u +%Y%m%d-%H%M)
           for flavour in drift prov; do
             apk=$(ls android/app/build/outputs/apk/$flavour/release/*.apk)
             print=$("$apksigner" verify --print-certs "$apk" | grep -m1 'SHA-256 digest' | awk '{print $NF}' \
@@ -103,8 +105,8 @@ jobs:
               echo "::error::APK:n är signerad med $print, som saknas i public/.well-known/assetlinks.json. Lägg in fingeravtrycket i båda posterna och merga först."
               exit 1
             fi
-            name=$([ "$flavour" = drift ] && echo tidrapporten || echo tid-test)
-            cp "$apk" "ut/$name-$VERSION.apk"
+            name=$([ "$flavour" = drift ] && echo Tidrapporten || echo Tidrapporten-test)
+            cp "$apk" "ut/$name-$VERSION-$built.apk"
           done
           echo "Fingeravtryck: $print" >> "$GITHUB_STEP_SUMMARY"
 
@@ -116,7 +118,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$TAG" ut/*.apk --target "$GITHUB_SHA" --title "Android $TAG" --latest=false \
-            --notes "Android-skalet (beslut 0023). tidrapporten-*.apk öppnar tid.kodhast.com, tid-test-*.apk test.tid.kodhast.com."
+            --notes "Android-skalet (beslut 0023). Tidrapporten-*.apk öppnar tid.kodhast.com, Tidrapporten-test-*.apk test.tid.kodhast.com."
 
       - name: Ta bort nyckeln
         if: always()
