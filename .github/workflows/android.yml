@@ -66,6 +66,18 @@ jobs:
             fi
           done
           printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 --decode > android/app/tidrapporten.jks
+          # A half-copied key gives Gradle's unhelpful "Failed to read key ...: null"; say what is wrong.
+          # Trimmed like the Gradle build does (android/app/build.gradle.kts).
+          alias=$(printf '%s' "$SIGNING_KEY_ALIAS" | xargs)
+          STORE_PASSWORD=$(printf '%s' "$SIGNING_STORE_PASSWORD" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+          export STORE_PASSWORD
+          if ! keytool -list -keystore android/app/tidrapporten.jks -storepass:env STORE_PASSWORD \
+            -alias "$alias" > keytool.log 2>&1; then
+            echo "::error::Nyckeln går inte att läsa ($(grep -m1 'keytool error' keytool.log)). Fel i SIGNING_KEYSTORE_BASE64 (ofullständigt inklistrad), SIGNING_STORE_PASSWORD eller SIGNING_KEY_ALIAS."
+            rm -f keytool.log
+            exit 1
+          fi
+          rm -f keytool.log
 
       - name: Bygg och signera
         working-directory: android
