@@ -10,8 +10,9 @@ private val shellVersion = Properties().apply {
 
 // Signing as in Dagboken: the key file next to this file (never checked in) and its passwords from
 // the environment, which android.yml fills from the repository's secrets. Without them the release
-// build is unsigned and android.yml stops.
-private fun secret(name: String) = providers.environmentVariable(name).orNull
+// build is unsigned and android.yml stops. A secret pasted into GitHub often ends with a line break,
+// which would make the alias or a password wrong, so surrounding whitespace is dropped.
+private fun secret(name: String) = providers.environmentVariable(name).orNull?.trim()
 private val keystore = file("tidrapporten.jks")
 private val hasSigning = keystore.exists() && secret("SIGNING_STORE_PASSWORD") != null
 
