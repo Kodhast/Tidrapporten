@@ -150,9 +150,16 @@ test('vacation on three workdays in one go (issue 118)', async ({ page, request 
 	await more.click();
 	await more.click();
 	await expect(sheet.getByText('Till och med onsdag 2 december')).toBeVisible();
-	await expect(
-		sheet.getByText(/3 arbetsdagar läggs in: 30 november, 1 och 2 december\./)
-	).toBeVisible();
+	const summary = sheet.getByText(/3 arbetsdagar läggs in: 30 november, 1 och 2 december\./);
+	await expect(summary).toBeVisible();
+	// On a small phone the sheet is taller than the screen: it scrolls, and the row keeps its
+	// height instead of drawing its text over the summary (web-ui 3.14.1).
+	await page.setViewportSize({ width: 320, height: 640 });
+	const row = sheet.locator('.kh-row', { hasText: 'Antal arbetsdagar' });
+	const rowBox = (await row.boundingBox())!;
+	const textBox = (await row.locator('.kh-row__text').boundingBox())!;
+	expect(textBox.y + textBox.height).toBeLessThanOrEqual(rowBox.y + rowBox.height);
+	expect(rowBox.y + rowBox.height).toBeLessThanOrEqual((await summary.boundingBox())!.y);
 	await sheet.getByRole('button', { name: 'Lägg in 3 dagar' }).click();
 	await expect(sheet).toBeHidden();
 

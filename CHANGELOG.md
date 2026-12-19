@@ -3,6 +3,12 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 1.23.3
+
+- Ett ark som är längre än skärmen rullar i stället för att trycka ihop sina rader. Förut kunde texten
+  i en rad, som "Antal arbetsdagar" i frånvaroarket, ritas över texten under den på en liten telefon
+  (web-ui 3.14.1).
+
 ## 1.23.2
 
 - Den installerade appen laddar om sig själv till en ny version när den kommer fram och inget ark
