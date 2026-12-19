@@ -70,8 +70,16 @@ test('the back arrow of Inställningar goes back to Veckan when that is where it
 test('a newer version reloads the app once by itself, then the snackbar, the menu and Om tell it', async ({
 	page
 }) => {
-	await page.route('**/version.json', (route) => route.fulfill({ json: { version: '99.0.0' } }));
+	// The new version answers only once signed in: a reload during the sign-in would replace the
+	// page under testSignIn.
+	let signedIn = () => {};
+	const ready = new Promise<void>((resolve) => (signedIn = resolve));
+	await page.route('**/version.json', async (route) => {
+		await ready;
+		await route.fulfill({ json: { version: '99.0.0' } });
+	});
 	await signIn(page, uid('konto'));
+	signedIn();
 	const snackbar = page.locator('.kh-snackbar');
 	await expect(snackbar).toContainText('Ny version 99.0.0 finns');
 	// The reload by itself (issue 128) happened, once: the made-up version cannot arrive.
