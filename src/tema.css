@@ -254,7 +254,7 @@ body {
 
 .hjul__ring text {
 	fill: var(--kh-on-surface-variant);
-	font: 700 12px var(--kh-font-body);
+	font: 700 0.75rem var(--kh-font-body);
 }
 
 .hjul__mitt {
