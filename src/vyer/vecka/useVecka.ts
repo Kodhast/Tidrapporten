@@ -21,6 +21,7 @@ import type {
 	FreeDay,
 	Id,
 	IsoWeek,
+	Receiver,
 	Report,
 	TimeCode,
 	UtcMillis
@@ -33,6 +34,8 @@ export interface Week {
 	view: WeekView | null;
 	assignments: Assignment[];
 	codes: Record<Id, TimeCode[]>;
+	/** Each assignment's receivers, by assignment id. */
+	receivers: Record<Id, Receiver[]>;
 	/** The entries in and around the week, once they have come. */
 	entries: Entry[];
 	absenceTypes: AbsenceType[];
@@ -108,6 +111,7 @@ export function useVecka(db: Firestore, uid: Id, week: IsoWeek, now: UtcMillis):
 		view,
 		assignments: assignments ?? [],
 		codes,
+		receivers,
 		entries: entries?.week === week ? entries.value : [],
 		absenceTypes: absenceTypes ?? [],
 		freeDays: days,

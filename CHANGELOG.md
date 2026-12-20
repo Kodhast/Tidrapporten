@@ -3,6 +3,16 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 1.25.0
+
+- Sammanfattning för veckan: alla mottagares avskrifter på en sida, med veckans faktiska tid,
+  rapporterad tid, flex och saldo. Varje kodrad har en kopiera-ikon som lägger radens timmar i
+  urklipp, och varje mottagare har Markera som skickad (issue 141).
+- Pillret "ej skickad" på Idag går att trycka på och öppnar sammanfattningen för den äldsta veckan
+  som inte är skickad. Fredagsnotisen om veckorapporten öppnar också sammanfattningen.
+- Fliken Veckan öppnar förra veckan på måndag och tisdag så länge den har en rapport som inte är
+  skickad.
+
 ## 1.24.0
 
 - Texten följer telefonens textstorlek: Chrome på Android skalar nu appens text när du ställt in större

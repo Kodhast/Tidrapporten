@@ -3,15 +3,10 @@
 // is marked as sent here; a sent one shows as it was sent and can be unlocked with a reason.
 import { Button, ConfirmDialog, Notice, TextField, TopBar } from '@kodhast/web-ui-react';
 import { useState, type ReactNode } from 'react';
-import { formatHours } from '../../domain/installningar.ts';
-import type { ReportLine } from '../../domain/types.ts';
-import { lineMinutes, sentLabel } from '../../domain/vecka.ts';
+import { transcriptDays } from '../../domain/sammanfattning.ts';
+import { sentLabel } from '../../domain/vecka.ts';
 import { LockIcon } from '../ikoner';
-
-export interface AvskriftRow {
-	line: ReportLine;
-	name: string;
-}
+import { AvskriftTabell, type AvskriftRow } from './AvskriftTabell';
 
 export interface AvskriftVyProps {
 	title: string;
@@ -28,19 +23,13 @@ export interface AvskriftVyProps {
 	notices?: ReactNode;
 }
 
-const DAYS = ['Må', 'Ti', 'On', 'To', 'Fr', 'Lö', 'Sö'];
-
-/** A cell's hours: `7,5`, or a dash for none. */
-const cell = (minutes: number) => (minutes === 0 ? '–' : formatHours(minutes));
-
 export function AvskriftVy(props: AvskriftVyProps) {
 	const { rows } = props;
 	const [unlocking, setUnlocking] = useState(false);
 	const [reason, setReason] = useState('');
 	// Saturday and Sunday get their own columns only when they have time.
-	const weekend = rows.some((r) => r.line.minutesPerDay[5]! + r.line.minutesPerDay[6]! > 0);
-	const days = weekend ? [0, 1, 2, 3, 4, 5, 6] : [0, 1, 2, 3, 4];
-	const total = (day: number) => rows.reduce((sum, r) => sum + r.line.minutesPerDay[day]!, 0);
+	const days = transcriptDays(rows.map((r) => r.line));
+	const weekend = days.length === 7;
 	const locked = props.sentAt !== null;
 	return (
 		<>
@@ -63,39 +52,7 @@ export function AvskriftVy(props: AvskriftVyProps) {
 					<p className="kh-text-body dampad">Ingen tid att rapportera den här veckan.</p>
 				) : (
 					<div className="kh-card avskrift-kort">
-						<table className="avskrift">
-							<thead>
-								<tr>
-									<th scope="col">Kod</th>
-									{days.map((d) => (
-										<th key={d} scope="col">
-											{DAYS[d]}
-										</th>
-									))}
-									<th scope="col">Sum</th>
-								</tr>
-							</thead>
-							<tbody>
-								{rows.map((r) => (
-									<tr key={r.line.receiverCodeId}>
-										<th scope="row">{r.name}</th>
-										{days.map((d) => (
-											<td key={d}>{cell(r.line.minutesPerDay[d]!)}</td>
-										))}
-										<td>{cell(lineMinutes(r.line))}</td>
-									</tr>
-								))}
-							</tbody>
-							<tfoot>
-								<tr>
-									<th scope="row">Totalt</th>
-									{days.map((d) => (
-										<td key={d}>{cell(total(d))}</td>
-									))}
-									<td>{cell(rows.reduce((sum, r) => sum + lineMinutes(r.line), 0))}</td>
-								</tr>
-							</tfoot>
-						</table>
+						<AvskriftTabell rows={rows} days={days} />
 					</div>
 				)}
 				{!weekend && rows.length > 0 && (

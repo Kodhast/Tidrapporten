@@ -22,6 +22,7 @@ import { BudgetBanderoll } from './vyer/BudgetBanderoll';
 import { useRoute } from './vyer/rutter';
 import { pendingShortcut, takeShortcut } from './vyer/genvagar';
 import { useStart } from './vyer/start/useStart';
+import { SammanfattningRutt } from './vyer/vecka/SammanfattningRutt';
 import { UnderlagRutt } from './vyer/vecka/UnderlagRutt';
 import { RapportRutt, VeckaRutt } from './vyer/vecka/VeckaRutt';
 
@@ -114,6 +115,8 @@ function Root() {
 						<DagRutt db={db} uid={shownUid} date={route.date} online={online} />
 					) : route.view === 'vecka' ? (
 						<VeckaRutt db={db} uid={shownUid} week={route.week} />
+					) : route.view === 'sammanfattning' ? (
+						<SammanfattningRutt db={db} uid={shownUid} week={route.week} online={online} />
 					) : route.view === 'underlag' ? (
 						<UnderlagRutt db={db} uid={shownUid} week={route.week} online={online} />
 					) : route.view === 'rapport' ? (

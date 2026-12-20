@@ -6,8 +6,7 @@
 import { Notice, TopBar } from '@kodhast/web-ui-react';
 import type { Firestore } from 'firebase/firestore';
 import { useState } from 'react';
-import { reportId } from '../../data/dokument.ts';
-import { sendReport, unlockReport } from '../../data/reports.ts';
+import { unlockReport } from '../../data/reports.ts';
 import { dateOf, isoWeekOf } from '../../domain/tid.ts';
 import type { Id, IsoWeek, ReportLine, SuggestionMode } from '../../domain/types.ts';
 import {
@@ -17,17 +16,18 @@ import {
 	listNames,
 	mappedFrom,
 	otherWeek,
-	sentReport,
 	storedLines,
 	subjectName,
 	weekLabel,
 	workdaysOf
 } from '../../domain/vecka.ts';
+import { checksPreviousWeek } from '../../domain/sammanfattning.ts';
 import { suggestWeek } from '../../domain/veckoforslag.ts';
 import { OfflineIcon, WarningIcon } from '../ikoner';
 import { useNow } from '../lyssnare.ts';
 import { href, replaceRoute } from '../rutter.ts';
 import { AvskriftVy } from './AvskriftVy';
+import { sendReceiverWeek } from './skicka.ts';
 import { RapportVy } from './RapportVy';
 import { useVecka } from './useVecka';
 import { VeckaVy } from './VeckaVy';
@@ -42,13 +42,21 @@ export interface VeckaRuttProps {
 export function VeckaRutt({ db, uid, week }: VeckaRuttProps) {
 	const now = useNow();
 	const today = dateOf(now);
-	const shown = week ?? isoWeekOf(today);
+	const current = isoWeekOf(today);
+	// The tab on Monday and Tuesday looks at the week before first, and stays there while it has a
+	// report that is not sent (issue 141).
+	const [previousDone, setPreviousDone] = useState(false);
+	const looking = week === null && checksPreviousWeek(today) && !previousDone;
+	const shown = week ?? (looking ? otherWeek(current, -1) : current);
 	const data = useVecka(db, uid, shown, now);
+	const previousSent = looking && data.view !== null && data.view.toSend === 0;
+	// Set while rendering, as React allows for state that follows other state.
+	if (previousSent) setPreviousDone(true);
 	return (
 		<VeckaVy
 			week={shown}
 			label={weekLabel(shown, today)}
-			view={data.view}
+			view={previousSent ? null : data.view}
 			failed={data.failed}
 			onWeek={(step) => replaceRoute({ view: 'vecka', week: otherWeek(shown, step) })}
 		/>
@@ -155,31 +163,7 @@ export function RapportRutt(props: RapportRuttProps) {
 				online={online}
 				busy={busy}
 				notices={notices}
-				onSend={() =>
-					save('send', () =>
-						sendReport(
-							db,
-							uid,
-							sentReport(
-								{
-									id: reportId(assignmentId, receiverId, week),
-									assignmentId,
-									receiverId,
-									week,
-									mode: chosen,
-									lines,
-									lastChangeId: report?.lastChangeId ?? null
-								},
-								assignment,
-								receiver,
-								a.actual,
-								now,
-								report?.snapshot ?? null
-							),
-							report
-						)
-					)
-				}
+				onSend={() => save('send', () => sendReceiverWeek(db, uid, week, a, r, chosen, lines, now))}
 				onUnlock={(reason) =>
 					save('unlock', async () => {
 						await unlockReport(db, uid, report!, reason);

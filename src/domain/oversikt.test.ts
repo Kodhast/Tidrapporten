@@ -169,6 +169,21 @@ describe('overview', () => {
 		expect(overview(input({ receivers, reports: [sent, unlocked] })).unsent).toBe(1);
 	});
 
+	it('names the earliest ended week with a report not sent (issue 141)', () => {
+		// Week 46 (9–15 November) has time too, so the assignment starts a week earlier.
+		const early = assignment({ startDate: '2026-11-09' });
+		const week46 = work('2026-11-10', '08:00', '16:00');
+		const entries = [week46, ...week47, ...week48];
+		expect(overview(input({ assignments: [early], entries })).oldestUnsent).toBe('2026-W46');
+		const sent46 = report('2026-W46', 'sent', [480, 0, 0, 0, 0, 0, 0]);
+		expect(overview(input({ assignments: [early], entries, reports: [sent46] })).oldestUnsent).toBe(
+			'2026-W47'
+		);
+		// Week 48 has not ended: with week 47 sent nothing is waiting.
+		const sent47 = report('2026-W47', 'sent', [480, 480, 480, 480, 480, 0, 0]);
+		expect(overview(input({ reports: [sent47] })).oldestUnsent).toBeNull();
+	});
+
 	it('counts a week of only komptid as needing a report', () => {
 		const komp = absentAllDay('2026-11-17', 'komptid');
 		expect(overview(input({ entries: [komp, ...week48] })).unsent).toBe(1);

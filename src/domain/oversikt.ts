@@ -70,6 +70,8 @@ export interface Overview {
 	todayNorm: Minutes;
 	/** Reports per receiver and ended week with time that are not sent. */
 	unsent: number;
+	/** The earliest ended week with a report that is not sent, or null (issue 141). */
+	oldestUnsent: IsoWeek | null;
 }
 
 /**
@@ -106,6 +108,7 @@ export const overview = (input: OverviewInput): Overview => {
 	let todayActual = 0;
 	let todayNorm = 0;
 	let unsent = 0;
+	let oldestUnsent: IsoWeek | null = null;
 	const perAssignment = input.assignments
 		.filter((a) => !a.archived && a.startDate <= today)
 		.sort((a, b) => a.order - b.order)
@@ -128,7 +131,9 @@ export const overview = (input: OverviewInput): Overview => {
 					const sent = own.some(
 						(r) => r.receiverId === receiver.id && r.week === worked && r.status === 'sent'
 					);
-					if (!sent) unsent += 1;
+					if (sent) continue;
+					unsent += 1;
+					if (oldestUnsent === null || worked < oldestUnsent) oldestUnsent = worked;
 				}
 			}
 			return {
@@ -178,7 +183,8 @@ export const overview = (input: OverviewInput): Overview => {
 		perAssignment,
 		todayActual,
 		todayNorm,
-		unsent
+		unsent,
+		oldestUnsent
 	};
 };
 

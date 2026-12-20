@@ -19,6 +19,7 @@ export type Route =
 	| { view: 'dag'; date: IsoDate }
 	| { view: 'vecka'; week: IsoWeek | null } // null: the current week
 	| { view: 'underlag'; week: IsoWeek } // the basis for a week, for printing (issue 25)
+	| { view: 'sammanfattning'; week: IsoWeek } // every receiver's transcript of a week (issue 141)
 	| {
 			view: 'rapport';
 			week: IsoWeek;
@@ -52,7 +53,11 @@ export const parseRoute = (hash: string): Route => {
 	const day = /^\/dag\/(\d{4}-\d{2}-\d{2})$/.exec(path);
 	if (day && isValidDate(day[1]!)) return { view: 'dag', date: day[1]! };
 	if (path === '/vecka') return { view: 'vecka', week: null };
-	let m = new RegExp(`^/vecka/${WEEK}(?:/${ID}/${ID}(/avskrift)?)?$`).exec(path);
+	let m = new RegExp(`^/vecka/${WEEK}/sammanfattning$`).exec(path);
+	if (m && isValidWeek(`${m[1]}-W${m[2]}`)) {
+		return { view: 'sammanfattning', week: `${m[1]}-W${m[2]}` };
+	}
+	m = new RegExp(`^/vecka/${WEEK}(?:/${ID}/${ID}(/avskrift)?)?$`).exec(path);
 	if (m && isValidWeek(`${m[1]}-W${m[2]}`)) {
 		const week = `${m[1]}-W${m[2]}`;
 		if (!m[3]) return { view: 'vecka', week };
@@ -101,6 +106,8 @@ export const href = (route: Route): string => {
 			return route.week ? `#/vecka/${route.week}` : '#/vecka';
 		case 'underlag':
 			return `#/underlag/${route.week}`;
+		case 'sammanfattning':
+			return `#/vecka/${route.week}/sammanfattning`;
 		case 'rapport':
 			return `#/vecka/${route.week}/${route.assignmentId}/${route.receiverId}${route.transcript ? '/avskrift' : ''}`;
 		case 'mottagare':
