@@ -3,6 +3,14 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 1.24.0
+
+- Texten följer telefonens textstorlek: Chrome på Android skalar nu appens text när du ställt in större
+  text i telefonen, och knappar, rader och ark växer med den. Hjulets timetal skalar också
+  (web-ui 3.16.0).
+- Chip, segmentval och stegare har 48 i tryckyta, och flikraden tar hänsyn till telefonens nedre kant
+  (web-ui 3.16.0).
+
 ## 1.23.3
 
 - Ett ark som är längre än skärmen rullar i stället för att trycka ihop sina rader. Förut kunde texten
