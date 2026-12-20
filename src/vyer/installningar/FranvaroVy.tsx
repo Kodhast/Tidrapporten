@@ -22,7 +22,7 @@ import {
 	nextNumber
 } from '../../domain/installningar.ts';
 import type { AbsenceCounting, AbsenceType, FreeDay, IsoDate } from '../../domain/types.ts';
-import { href } from '../rutter.ts';
+import { goBackTo } from '../rutter.ts';
 import { ArchiveDelete, OfflineNotice, SaveFailed, useSave } from './delar';
 
 export interface FranvaroVyProps {
@@ -100,7 +100,10 @@ export function FranvaroVy({
 
 	return (
 		<>
-			<TopBar title="Frånvaro och lediga dagar" backHref={href({ view: 'installningar' })} />
+			<TopBar
+				title="Frånvaro och lediga dagar"
+				onBack={() => goBackTo({ view: 'installningar' })}
+			/>
 			<div className="innehall">
 				<OfflineNotice online={online} />
 				<SaveFailed failed={save.failed && absence === null && freeDay === null} />

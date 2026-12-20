@@ -7,6 +7,7 @@ import { genitive } from '../../domain/installningar.ts';
 import type { Minutes, ReportLine, SuggestionMode } from '../../domain/types.ts';
 import { hoursLabel, lineMinutes } from '../../domain/vecka.ts';
 import { CheckIcon, WarningIcon } from '../ikoner';
+import { goBackTo, type Route } from '../rutter.ts';
 
 export interface RapportRow {
 	line: ReportLine;
@@ -18,7 +19,8 @@ export interface RapportRow {
 export interface RapportVyProps {
 	/** `Kund A · vecka 47`. */
 	title: string;
-	backHref: string;
+	/** The view the back arrow returns to. */
+	back: Route;
 	receiverName: string;
 	assignmentName: string;
 	mode: SuggestionMode;
@@ -53,7 +55,7 @@ export function RapportVy(props: RapportVyProps) {
 			: `Faktisk tid ${hoursLabel(props.actual)}. Rapporten är ${hoursLabel(sum)}, ${toFlex(flex)}.`;
 	return (
 		<>
-			<TopBar title={props.title} backHref={props.backHref} />
+			<TopBar title={props.title} onBack={() => goBackTo(props.back)} />
 			<div className="innehall dag">
 				{props.notices}
 				<section className="sektion">

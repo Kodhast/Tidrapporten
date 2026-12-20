@@ -26,7 +26,7 @@ import { dateOf } from '../../domain/tid.ts';
 import type { IsoDate, SuggestionMode } from '../../domain/types.ts';
 import { OfflineNotice, SaveFailed, useSave } from '../installningar/delar';
 import { SUGGESTION_LABELS } from '../installningar/UppdragVy';
-import { href } from '../rutter.ts';
+import { goBackTo } from '../rutter.ts';
 
 export interface KomIgangVyProps {
 	/** Today by default; the day when the view opened. */
@@ -248,7 +248,7 @@ export function KomIgangVy({ today: givenToday, online, onSave }: KomIgangVyProp
 			<TopBar
 				title={STEPS[step]}
 				{...(step === 0
-					? { backHref: href({ view: 'idag' }) }
+					? { onBack: () => goBackTo({ view: 'idag' }) }
 					: { onBack: () => setStep(step - 1) })}
 				actions={
 					<span className="kh-text-label steg-nummer">

@@ -18,7 +18,7 @@ import { CLOCK_ERROR, parseClock, REMINDER_STEP } from '../../domain/dag.ts';
 import { formatHours, parseHours, plural } from '../../domain/installningar.ts';
 import type { Device, Settings } from '../../domain/types.ts';
 import type { EnableResult } from '../../firebase/notiser.ts';
-import { href } from '../rutter.ts';
+import { goBackTo } from '../rutter.ts';
 import { OfflineNotice, SaveFailed, useSave } from './delar';
 
 export interface PaminnelserVyProps {
@@ -171,7 +171,7 @@ export function PaminnelserVy({
 
 	return (
 		<>
-			<TopBar title="Påminnelser" backHref={href({ view: 'installningar' })} />
+			<TopBar title="Påminnelser" onBack={() => goBackTo({ view: 'installningar' })} />
 			<div className="innehall">
 				<OfflineNotice online={online} />
 				<SaveFailed failed={save.failed && sheet === null} />

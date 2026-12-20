@@ -14,7 +14,7 @@ import {
 import type { Span } from '../../domain/intervall.ts';
 import type { Entry, IsoDate } from '../../domain/types.ts';
 import { OfflineIcon, PauseIcon, WarningIcon } from '../ikoner';
-import { href } from '../rutter.ts';
+import { goBackTo } from '../rutter.ts';
 import { DagRader } from './DagRader';
 import type { DeleteTarget } from './useRadera';
 
@@ -66,7 +66,7 @@ export function DagVy(props: DagVyProps) {
 	const { date, rows, overlap, sum, loading = false } = props;
 	return (
 		<>
-			<TopBar title="Dagen" backHref={href({ view: 'idag' })} />
+			<TopBar title="Dagen" onBack={() => goBackTo({ view: 'idag' })} />
 			<div className="innehall dag">
 				<PeriodPicker
 					aria-label="Dag"

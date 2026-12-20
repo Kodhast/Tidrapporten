@@ -137,7 +137,7 @@ export function SammanfattningRutt({ db, uid, week, online }: SammanfattningRutt
 	return (
 		<SammanfattningVy
 			title={`Sammanfattning · vecka ${Number(week.slice(6))}`}
-			backHref={href({ view: 'vecka', week })}
+			back={{ view: 'vecka', week }}
 			figures={
 				view && {
 					actual: view.actual,

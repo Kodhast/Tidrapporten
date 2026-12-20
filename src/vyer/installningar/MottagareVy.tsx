@@ -29,7 +29,7 @@ import type {
 	TimeCode
 } from '../../domain/types.ts';
 import { DropdownIcon, WarningIcon } from '../ikoner';
-import { href } from '../rutter.ts';
+import { goBackTo } from '../rutter.ts';
 import { ArchiveDelete, OfflineNotice, SaveFailed, useSave } from './delar';
 import { SUGGESTION_LABELS } from './UppdragVy';
 
@@ -152,7 +152,7 @@ export function MottagareVy({
 		<>
 			<TopBar
 				title={receiver?.name ?? 'Ny mottagare'}
-				backHref={href({ view: 'uppdrag', id: assignmentId })}
+				onBack={() => goBackTo({ view: 'uppdrag', id: assignmentId })}
 				actions={
 					<Button
 						variant="primary"

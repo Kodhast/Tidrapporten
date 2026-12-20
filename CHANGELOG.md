@@ -3,6 +3,14 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 1.25.1
+
+- Tillbakapilen går inte längre runt i en slinga. Från ett uppdrag, Påminnelser eller Frånvaro gick
+  pilen till Inställningar som en ny sida, och Inställningars pil gick sedan tillbaka till uppdraget
+  igen. Nu går pilen tillbaka i historiken när sidan före är den pilen pekar på, annars dit utan en
+  ny sida, och Inställningars pil går alltid till fliken den öppnades från eller till Idag. Samma sak
+  i Dagen, veckans rapport, avskrift, sammanfattning och underlag.
+
 ## 1.25.0
 
 - Sammanfattning för veckan: alla mottagares avskrifter på en sida, med veckans faktiska tid,
