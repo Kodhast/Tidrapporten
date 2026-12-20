@@ -7,7 +7,7 @@ import { formatHours, nameError, newId, parseHours } from '../../domain/installn
 import type { Periods } from '../../domain/perioder.ts';
 import { dateOf } from '../../domain/tid.ts';
 import type { Customer, Employer, IsoDate, SuggestionMode } from '../../domain/types.ts';
-import { href } from '../rutter.ts';
+import { goBackTo } from '../rutter.ts';
 import { ArchiveDelete, OfflineNotice, SaveFailed, useSave } from './delar';
 import { Perioder } from './Perioder';
 import { SUGGESTION_LABELS } from './UppdragVy';
@@ -108,7 +108,7 @@ export function PartVy(props: PartVyProps) {
 		<>
 			<TopBar
 				title={value?.name ?? TITLES[kind].new}
-				backHref={href({ view: 'installningar' })}
+				onBack={() => goBackTo({ view: 'installningar' })}
 				actions={
 					<Button
 						variant="primary"

@@ -134,7 +134,7 @@ test('suggest, send and lock, then unlock with a reason and send again', async (
 		expect((entry.fields.reason as { stringValue: string }).stringValue).toBe('Fel antal timmar');
 	}
 
-	await page.getByRole('link', { name: 'Tillbaka' }).click();
+	await page.getByRole('button', { name: 'Tillbaka' }).click();
 	await expect(page.getByText('Inga rapporter att skicka')).toBeVisible();
 	await expect(page.getByText('Låst')).toBeVisible();
 });

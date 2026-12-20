@@ -11,7 +11,7 @@ vi.mock('@kodhast/web-ui-react', async (importOriginal) => ({
 
 import { KontoProvider, Snackbar, type Konto } from './konto';
 import { OmVy } from './om/OmVy';
-import { goBackOrHome, parseRoute, transitionType, useRoute } from './rutter.ts';
+import { goBackOrHome, goBackTo, parseRoute, transitionType, useRoute } from './rutter.ts';
 
 const konto: Konto = { account: null, online: true, onSignOut: () => {} };
 
@@ -60,11 +60,51 @@ describe('the back arrow', () => {
 		expect(location.hash).toBe('#/');
 	});
 
+	it('replaces with Idag when the previous page is not a tab, so Inställningar never returns to Uppdrag', () => {
+		navigationWith(`${location.origin}/#/installningar/uppdrag/a1`);
+		const back = vi.spyOn(history, 'back').mockImplementation(() => {});
+		location.hash = '#/installningar';
+		goBackOrHome();
+		expect(back).not.toHaveBeenCalled();
+		expect(location.hash).toBe('#/');
+	});
+
 	it('replaces when the page has no earlier entry', () => {
 		navigationWith(null);
 		location.hash = '#/om';
 		goBackOrHome();
 		expect(location.hash).toBe('#/');
+	});
+});
+
+describe('the back arrow of a view under another', () => {
+	it('goes back in the history when the previous entry is the parent', () => {
+		navigationWith(`${location.origin}/#/installningar`);
+		const back = vi.spyOn(history, 'back').mockImplementation(() => {});
+		location.hash = '#/installningar/uppdrag/a1';
+		goBackTo({ view: 'installningar' });
+		expect(back).toHaveBeenCalledOnce();
+		expect(location.hash).toBe('#/installningar/uppdrag/a1');
+	});
+
+	it('replaces the address with the parent otherwise, without a new history entry', () => {
+		navigationWith(`${location.origin}/#/`);
+		const back = vi.spyOn(history, 'back').mockImplementation(() => {});
+		const push = vi.spyOn(history, 'pushState');
+		location.hash = '#/installningar/uppdrag/a1';
+		goBackTo({ view: 'installningar' });
+		expect(back).not.toHaveBeenCalled();
+		expect(push).not.toHaveBeenCalled();
+		expect(location.hash).toBe('#/installningar');
+	});
+
+	it('replaces when the previous entry is another site', () => {
+		navigationWith('https://example.com/#/installningar');
+		const back = vi.spyOn(history, 'back').mockImplementation(() => {});
+		location.hash = '#/installningar/franvaro';
+		goBackTo({ view: 'installningar' });
+		expect(back).not.toHaveBeenCalled();
+		expect(location.hash).toBe('#/installningar');
 	});
 });
 

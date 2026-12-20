@@ -17,7 +17,7 @@ import {
 import { hoursLabel, sentLabel, type WeekView } from '../../domain/vecka.ts';
 import type { ReactNode } from 'react';
 import { WarningIcon } from '../ikoner';
-import { href } from '../rutter.ts';
+import { goBackTo } from '../rutter.ts';
 
 export interface Change {
 	log: ChangeLogEntry;
@@ -69,7 +69,7 @@ export function UnderlagVy(props: UnderlagVyProps) {
 		<>
 			<TopBar
 				title="Underlag"
-				backHref={href({ view: 'vecka', week })}
+				onBack={() => goBackTo({ view: 'vecka', week })}
 				actions={
 					<Button variant="primary" compact isDisabled={!view} onPress={props.onPrint}>
 						Skriv ut

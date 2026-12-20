@@ -31,7 +31,7 @@ const addReceiver = async (page: Page, name: string, code: string) => {
 	await save(page).click();
 	await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
 	await expect(save(page)).toBeDisabled();
-	await page.getByRole('link', { name: 'Tillbaka' }).click();
+	await page.getByRole('button', { name: 'Tillbaka' }).click();
 };
 
 const addParty = async (page: Page, link: string, field: string, name: string) => {
@@ -39,7 +39,7 @@ const addParty = async (page: Page, link: string, field: string, name: string) =
 	await page.getByLabel(field).fill(name);
 	await save(page).click();
 	await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
-	await page.getByRole('link', { name: 'Tillbaka' }).click();
+	await page.getByRole('button', { name: 'Tillbaka' }).click();
 };
 
 test('an employer, a customer and an assignment that gets both as receivers (ADR 0019)', async ({
@@ -93,8 +93,8 @@ test('an employer, a customer and an assignment that gets both as receivers (ADR
 	await expect(page.getByRole('button', { name: /^Utveckling/ })).toContainText('→ Utveckling');
 	await expect(page.getByRole('button', { name: /^Intern tid/ })).toContainText('→ Intern tid');
 
-	await page.getByRole('link', { name: 'Tillbaka' }).click();
-	await page.getByRole('link', { name: 'Tillbaka' }).click();
+	await page.getByRole('button', { name: 'Tillbaka' }).click();
+	await page.getByRole('button', { name: 'Tillbaka' }).click();
 	await expect(page.getByRole('heading', { level: 2, name: 'Exempelkonsult AB' })).toBeVisible();
 	await expect(page.getByRole('link', { name: /Exempeluppdraget/ })).toContainText('Kund A · 80 %');
 	await expect(page.getByRole('link', { name: /^Kund A/ })).toContainText('1 uppdrag');
@@ -192,4 +192,28 @@ test('a reminder that is turned off stays off after a reload (issue 22)', async 
 	await page.reload();
 	await expect(page.getByRole('switch', { name: 'Timern går sent' })).not.toBeChecked();
 	await expect(page.getByRole('switch', { name: 'Ingen timer igång' })).toBeChecked();
+});
+
+test('the back arrows lead out of the settings to Idag, never round in a loop', async ({
+	page
+}) => {
+	await signIn(page, uid('tillbaka'));
+	await page.getByRole('button', { name: /^Konto och inställningar/ }).click();
+	await page.getByRole('menuitem', { name: 'Inställningar' }).click();
+	for (let round = 0; round < 2; round++) {
+		await page.getByRole('link', { name: /^Påminnelser/ }).click();
+		await expect(page.getByRole('heading', { level: 1, name: 'Påminnelser' })).toBeVisible();
+		await page.getByRole('button', { name: 'Tillbaka' }).click();
+		await expect(page.getByRole('heading', { level: 1, name: 'Inställningar' })).toBeVisible();
+	}
+	await page.getByRole('button', { name: 'Tillbaka' }).click();
+	await expect(page).not.toHaveURL(/installningar/);
+	await expect(page.getByRole('button', { name: /^Konto och inställningar/ })).toBeVisible();
+	// A sub-view opened by its address, with no Inställningar before it.
+	await page.goto('/#/installningar/franvaro');
+	await page.getByRole('button', { name: 'Tillbaka' }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Inställningar' })).toBeVisible();
+	await page.getByRole('button', { name: 'Tillbaka' }).click();
+	await expect(page).not.toHaveURL(/installningar/);
+	await expect(page.getByRole('button', { name: /^Konto och inställningar/ })).toBeVisible();
 });

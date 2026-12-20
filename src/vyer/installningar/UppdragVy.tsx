@@ -36,7 +36,7 @@ import type {
 	TimeCode
 } from '../../domain/types.ts';
 import type { CodeChange } from '../../data/installningar.ts';
-import { href } from '../rutter.ts';
+import { goBackTo, href } from '../rutter.ts';
 import { ArchiveDelete, ChoiceRow, OfflineNotice, SaveFailed, useSave } from './delar';
 import { Perioder } from './Perioder';
 import { Standarddag } from './Standarddag';
@@ -254,7 +254,7 @@ export function UppdragVy({
 		<>
 			<TopBar
 				title={assignment?.name ?? 'Nytt uppdrag'}
-				backHref={href({ view: 'installningar' })}
+				onBack={() => goBackTo({ view: 'installningar' })}
 				actions={
 					<Button
 						variant="primary"

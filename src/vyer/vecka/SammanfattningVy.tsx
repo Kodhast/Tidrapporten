@@ -10,6 +10,7 @@ import { hoursLabel, sentLabel } from '../../domain/vecka.ts';
 import { LockIcon, WarningIcon } from '../ikoner';
 import { Snackbar } from '../konto';
 import { AvskriftTabell, type AvskriftRow } from './AvskriftTabell';
+import { goBackTo, type Route } from '../rutter.ts';
 
 export interface SummaryCard {
 	key: string;
@@ -37,7 +38,8 @@ export interface SummaryAssignment {
 export interface SammanfattningVyProps {
 	/** `Sammanfattning · vecka 51`. */
 	title: string;
-	backHref: string;
+	/** The view the back arrow returns to. */
+	back: Route;
 	/** Null while the week loads. */
 	figures: { actual: Minutes; reported: Minutes; flex: Minutes; balance: Minutes | null } | null;
 	assignments: readonly SummaryAssignment[] | null;
@@ -76,7 +78,7 @@ export function SammanfattningVy(props: SammanfattningVyProps) {
 	const firstOpen = assignments?.flatMap((a) => a.cards).find((c) => c.status !== 'sent')?.key;
 	return (
 		<>
-			<TopBar title={props.title} backHref={props.backHref} />
+			<TopBar title={props.title} onBack={() => goBackTo(props.back)} />
 			<div className="innehall dag">
 				{props.notices}
 				{figures && (

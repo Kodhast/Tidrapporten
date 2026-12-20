@@ -25,7 +25,7 @@ import { checksPreviousWeek } from '../../domain/sammanfattning.ts';
 import { suggestWeek } from '../../domain/veckoforslag.ts';
 import { OfflineIcon, WarningIcon } from '../ikoner';
 import { useNow } from '../lyssnare.ts';
-import { href, replaceRoute } from '../rutter.ts';
+import { goBackTo, href, replaceRoute, type Route } from '../rutter.ts';
 import { AvskriftVy } from './AvskriftVy';
 import { sendReceiverWeek } from './skicka.ts';
 import { RapportVy } from './RapportVy';
@@ -84,13 +84,13 @@ export function RapportRutt(props: RapportRuttProps) {
 	const [busy, setBusy] = useState(false);
 	const [problem, setProblem] = useState<'send' | 'unlock' | null>(null);
 
-	const weekHref = href({ view: 'vecka', week });
+	const weekRoute: Route = { view: 'vecka', week };
 	const a = data.view?.perAssignment.find((x) => x.assignment.id === assignmentId);
 	const r = a?.receivers.find((x) => x.receiver.id === receiverId);
 	if (!data.view || !a || !r) {
 		return (
 			<>
-				<TopBar title="Rapporten" backHref={weekHref} />
+				<TopBar title="Rapporten" onBack={() => goBackTo(weekRoute)} />
 				<div className="innehall">
 					{data.view && <p className="kh-text-body">Rapporten finns inte.</p>}
 				</div>
@@ -153,10 +153,8 @@ export function RapportRutt(props: RapportRuttProps) {
 		return (
 			<AvskriftVy
 				title={sent ? title : `Avskrift · ${receiver.name}`}
-				backHref={
-					sent
-						? weekHref
-						: href({ view: 'rapport', week, assignmentId, receiverId, transcript: false })
+				back={
+					sent ? weekRoute : { view: 'rapport', week, assignmentId, receiverId, transcript: false }
 				}
 				rows={shownLines.map((line) => ({ line, name: name(line) }))}
 				sentAt={sent ? (report.snapshot?.sentAt ?? 0) : null}
@@ -181,7 +179,7 @@ export function RapportRutt(props: RapportRuttProps) {
 	return (
 		<RapportVy
 			title={title}
-			backHref={weekHref}
+			back={weekRoute}
 			receiverName={receiver.name}
 			assignmentName={assignment.name}
 			mode={chosen}

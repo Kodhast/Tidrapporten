@@ -129,8 +129,8 @@ export const transitionType = (from: Route, to: Route): 'kh-forward' | 'kh-back'
 	return null;
 };
 
-/** Whether the entry before this one is a page of the app, so that Back stays in the app. */
-export const canGoBackInApp = (): boolean => {
+/** The route of the entry before this one when it is a page of the app, otherwise null. */
+const previousRoute = (): Route | null => {
 	const nav = (
 		window as {
 			navigation?: {
@@ -139,14 +139,29 @@ export const canGoBackInApp = (): boolean => {
 			};
 		}
 	).navigation;
-	if (!nav?.currentEntry) return false;
-	const previous = nav.entries()[nav.currentEntry.index - 1];
-	return Boolean(previous?.url && new URL(previous.url).origin === location.origin);
+	if (!nav?.currentEntry) return null;
+	const url = nav.entries()[nav.currentEntry.index - 1]?.url;
+	if (!url) return null;
+	const previous = new URL(url);
+	if (previous.origin !== location.origin || previous.pathname !== location.pathname) return null;
+	return parseRoute(previous.hash);
 };
 
-/** The back arrow of Inställningar and Om: back in the history when the app was the previous page, otherwise Idag without a new entry. */
+/**
+ * The back arrow of a view under another: back in the history when the previous entry is that view,
+ * otherwise to it without a new history entry. A link would push the parent again, and the parent's
+ * own back arrow would then return here: a loop.
+ */
+export const goBackTo = (parent: Route) => {
+	const previous = previousRoute();
+	if (previous && href(previous) === href(parent)) history.back();
+	else location.replace(href(parent));
+};
+
+/** The back arrow of Inställningar and Om: back in the history to the tab they were opened from, otherwise Idag without a new entry. */
 export const goBackOrHome = () => {
-	if (canGoBackInApp()) history.back();
+	const previous = previousRoute();
+	if (previous && isTab(previous)) history.back();
 	else location.replace(href({ view: 'idag' }));
 };
 

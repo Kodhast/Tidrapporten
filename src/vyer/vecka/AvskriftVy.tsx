@@ -7,10 +7,12 @@ import { transcriptDays } from '../../domain/sammanfattning.ts';
 import { sentLabel } from '../../domain/vecka.ts';
 import { LockIcon } from '../ikoner';
 import { AvskriftTabell, type AvskriftRow } from './AvskriftTabell';
+import { goBackTo, type Route } from '../rutter.ts';
 
 export interface AvskriftVyProps {
 	title: string;
-	backHref: string;
+	/** The view the back arrow returns to. */
+	back: Route;
 	rows: readonly AvskriftRow[];
 	/** When the report was sent; null for one that is not sent. */
 	sentAt: number | null;
@@ -33,7 +35,7 @@ export function AvskriftVy(props: AvskriftVyProps) {
 	const locked = props.sentAt !== null;
 	return (
 		<>
-			<TopBar title={props.title} backHref={props.backHref} />
+			<TopBar title={props.title} onBack={() => goBackTo(props.back)} />
 			<div className="innehall dag">
 				{props.notices}
 				{locked ? (
