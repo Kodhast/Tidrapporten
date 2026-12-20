@@ -225,6 +225,7 @@ describe('the overview', () => {
 	const a1 = groups[0]!.assignment;
 	const a2 = groups[1]!.assignment;
 	const overview = (total: number, unsent: number): Overview => ({
+		oldestUnsent: unsent > 0 ? '2026-W47' : null,
 		total,
 		employments: [],
 		perAssignment: [
@@ -357,7 +358,10 @@ describe('the overview', () => {
 	it('warns of a negative flex and the reports not sent', () => {
 		const { rerender } = render(<StartVy {...props({ overview: overview(-90, 2) })} />);
 		expect(screen.getByRole('button', { name: 'Flex −1,5 h' }).className).toContain('ton-varning');
-		expect(screen.getByText('2 rapporter ej skickade')).toBeTruthy();
+		// It opens the summary of the earliest week that is not sent (issue 141).
+		const pill = screen.getByRole('button', { name: /2 rapporter ej skickade · vecka 47/ });
+		pill.click();
+		expect(location.hash).toBe('#/vecka/2026-W47/sammanfattning');
 		rerender(<StartVy {...props({ overview: overview(-90, 0) })} />);
 		expect(screen.queryByText(/ej skickad/)).toBeNull();
 	});

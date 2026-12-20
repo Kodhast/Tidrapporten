@@ -182,7 +182,7 @@ export function reminderNotice(
 				kind: check.kind,
 				title: 'Veckorapporten är inte skickad',
 				body: `${count} mottagare väntar.`,
-				url: `/#/vecka/${isoWeekOf(today)}`,
+				url: `/#/vecka/${isoWeekOf(today)}/sammanfattning`,
 				action: 'Öppna veckan'
 			};
 		}

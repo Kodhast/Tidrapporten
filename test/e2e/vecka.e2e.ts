@@ -233,3 +233,36 @@ test('a row in the basis opens the day view’s sheet, with a reason once the we
 	await expect(page.getByText('Fredag 20 november · 8 h')).toBeVisible();
 	await expect(page.getByText(/16:30 → 08:00–16:00 · Skäl: Gick tidigare/)).toBeVisible();
 });
+
+test('the summary opens from the start page, copies a row and sends (issue 141)', async ({
+	page,
+	context,
+	request
+}) => {
+	const user = uid('sammanfattning');
+	await seedWeek(request, user);
+	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+	await signIn(page, user);
+	const pill = page.getByRole('button', { name: /1 rapport ej skickad · vecka 47/ });
+	// Enter rather than a click: on a wide screen the tab row scrolls with the app's frame and can
+	// lie over the pill, which is last on the page (Kodhast/web-ui#58).
+	await pill.press('Enter');
+	await expect(page.getByRole('heading', { name: 'Sammanfattning · vecka 47' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Uppdrag A · 42,5 h' })).toBeVisible();
+	// Filled to the norm: 8 h a day to the employer.
+	await expect(page.getByRole('row', { name: /^Totalt/ })).toContainText('40');
+
+	await page.getByRole('button', { name: 'Kopiera 1001 Arbete' }).click();
+	await expect(page.getByText('Kopierat: 1001 Arbete')).toBeVisible();
+	// The test project has no DOM types.
+	expect(await page.evaluate('navigator.clipboard.readText()')).toBe('8\t8\t8\t8\t8');
+
+	await page.getByRole('button', { name: 'Markera som skickad' }).click();
+	await expect(page.getByText(/^Skickad /)).toBeVisible();
+	await expect.poll(async () => status(await reportOnServer(request, user))).toBe('sent');
+	expect(sum(await reportOnServer(request, user))).toBe(40 * 60);
+
+	await page.goto('/#/');
+	await expect(page.getByRole('heading', { level: 1, name: 'Idag' })).toBeVisible();
+	await expect(page.getByText(/ej skickad/)).toBeHidden();
+});

@@ -865,6 +865,6 @@ describe('the overview', () => {
 			assignments: [assignment({ id: 'a1', name: 'Uppdrag A', startDate: '2026-11-16' })],
 			entries: [work('2026-11-17', '08:00', '16:00')]
 		});
-		expect(screen.getByText('1 rapport ej skickad')).toBeTruthy();
+		expect(screen.getByText(/^1 rapport ej skickad · vecka 47/)).toBeTruthy();
 	});
 });

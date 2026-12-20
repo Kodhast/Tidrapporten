@@ -120,7 +120,13 @@ export function VeckaVy({ week, label, view, failed, onWeek }: VeckaVyProps) {
 					</section>
 				))}
 				{view && (
-					<div>
+					<div className="knappar">
+						<a
+							className={buttonClass({ variant: 'tonal' })}
+							href={href({ view: 'sammanfattning', week })}
+						>
+							Sammanfattning
+						</a>
 						<a className={buttonClass({ variant: 'text' })} href={href({ view: 'underlag', week })}>
 							Underlag för veckan
 						</a>

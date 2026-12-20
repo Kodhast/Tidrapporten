@@ -203,7 +203,7 @@ describe('reminderNotice', () => {
 			kind: 'report',
 			title: 'Veckorapporten är inte skickad',
 			body: '2 mottagare väntar.',
-			url: '/#/vecka/2026-W48',
+			url: '/#/vecka/2026-W48/sammanfattning',
 			action: 'Öppna veckan'
 		});
 		const oneSent = data({

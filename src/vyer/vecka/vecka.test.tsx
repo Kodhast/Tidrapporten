@@ -16,6 +16,7 @@ import {
 	work
 } from '../../domain/testdata.ts';
 import type { ChangeLogEntry, Entry, Report } from '../../domain/types.ts';
+import { SammanfattningRutt } from './SammanfattningRutt';
 import { UnderlagRutt } from './UnderlagRutt';
 import { RapportRutt, VeckaRutt } from './VeckaRutt';
 
@@ -23,6 +24,8 @@ const feeds = vi.hoisted(() => ({
 	entries: (() => {}) as (entries: Entry[]) => void,
 	reports: (() => {}) as (reports: Report[]) => void,
 	reportsFrom: null as { week: string; on: (reports: Report[]) => void } | null,
+	allEntries: (() => {}) as (entries: Entry[]) => void,
+	allReports: (() => {}) as (reports: Report[]) => void,
 	log: (() => {}) as (log: ChangeLogEntry[]) => void,
 	collections: new Map<string, (values: unknown[]) => void>()
 }));
@@ -51,6 +54,14 @@ const writes = vi.hoisted(() => ({
 vi.mock('../../data/reports.ts', () => writes);
 
 vi.mock('../../data/timer.ts', () => ({
+	watchEntries: (_db: unknown, _uid: unknown, on: (e: Entry[]) => void) => {
+		feeds.allEntries = on;
+		return () => {};
+	},
+	watchReports: (_db: unknown, _uid: unknown, on: (r: Report[]) => void) => {
+		feeds.allReports = on;
+		return () => {};
+	},
 	watchReportsFrom: (_db: unknown, _uid: unknown, week: string, on: (r: Report[]) => void) => {
 		feeds.reportsFrom = { week, on };
 		return () => {};
@@ -64,6 +75,7 @@ vi.mock('../../data/installningar.ts', () => ({
 	assignmentsPath: 'assignments',
 	absenceTypesPath: 'absenceTypes',
 	freeDaysPath: 'freeDays',
+	employersPath: 'employers',
 	codesPath: (id: string) => `assignments/${id}/codes`,
 	receiversPath: (id: string) => `assignments/${id}/receivers`,
 	watchCollection: (
@@ -193,6 +205,114 @@ describe('VeckaRutt', () => {
 			'2 · Kund A14,5 h · skickad fre 20 novLåst'
 		]);
 		expect(rows[1]!.getAttribute('href')).toBe(`#/vecka/${WEEK}/a1/r2/avskrift`);
+		expect(screen.getByRole('link', { name: 'Sammanfattning' }).getAttribute('href')).toBe(
+			`#/vecka/${WEEK}/sammanfattning`
+		);
+	});
+
+	it('opens the week before on Monday while it has a report not sent (issue 141)', () => {
+		vi.spyOn(Date, 'now').mockReturnValue(at('2026-11-23', '08:00'));
+		render(<VeckaRutt db={{} as Firestore} uid="testperson-1" week={null} />);
+		feed([sentToCustomer]);
+		expect(screen.getByText('Vecka 47 · 16–22 nov')).toBeTruthy();
+	});
+
+	it('opens the current week on Monday when the week before is sent', () => {
+		vi.spyOn(Date, 'now').mockReturnValue(at('2026-11-23', '08:00'));
+		render(<VeckaRutt db={{} as Firestore} uid="testperson-1" week={null} />);
+		const toEmployer: Report = { ...sentToCustomer, id: `a1_r1_${WEEK}`, receiverId: 'r1' };
+		feed([sentToCustomer, toEmployer]);
+		expect(screen.getByText('Vecka 48 · 23–29 nov')).toBeTruthy();
+	});
+
+	it('opens the current week on Wednesday', () => {
+		render(<VeckaRutt db={{} as Firestore} uid="testperson-1" week={null} />);
+		expect(screen.getByText('Vecka 48 · 23–29 nov')).toBeTruthy();
+	});
+});
+
+describe('SammanfattningRutt', () => {
+	const summary = (online = true) => (
+		<SammanfattningRutt db={{} as Firestore} uid="testperson-1" week={WEEK} online={online} />
+	);
+	const feedAll = (reports: Report[]) => {
+		feed(reports);
+		act(() => {
+			feeds.collections.get('employers')?.([]);
+			feeds.allEntries(entries);
+			feeds.allReports(reports);
+		});
+	};
+
+	it('shows every receiver’s transcript, copies a row and sends one receiver', async () => {
+		const user = userEvent.setup();
+		render(summary());
+		feedAll([sentToCustomer]);
+		expect(screen.getByRole('heading', { name: 'Sammanfattning · vecka 47' })).toBeTruthy();
+		// user-event puts a clipboard of its own on navigator.
+		const writeText = vi.spyOn(navigator.clipboard, 'writeText');
+		// 16,5 h actual and 16 h to the employer (filled). The employer's report is not sent, so the
+		// flex is actual minus the norm: −23,5 h. The balance after the week counts weeks 45 and 46
+		// without time too, from the assignment's start on 2 November: −40 − 40 − 23,5.
+		expect(screen.getByText('16,5 h')).toBeTruthy();
+		expect(screen.getByText('16 h')).toBeTruthy();
+		expect(screen.getByText('−23,5 h')).toBeTruthy();
+		expect(screen.getByText('−103,5 h')).toBeTruthy();
+		expect(screen.getByRole('heading', { name: 'Uppdrag A · 16,5 h' })).toBeTruthy();
+		expect(screen.getByRole('link', { name: '1 · Arbetsgivaren' }).getAttribute('href')).toBe(
+			`#/vecka/${WEEK}/a1/r1`
+		);
+		expect(screen.getByRole('link', { name: '2 · Kund A' }).getAttribute('href')).toBe(
+			`#/vecka/${WEEK}/a1/r2/avskrift`
+		);
+		expect(screen.getByText('Skickad fre 20 nov 16:05')).toBeTruthy();
+
+		// Kund A's sent row: 8,5 h on Monday and 6 h on Tuesday, a tab between the days.
+		await user.click(screen.getByRole('button', { name: 'Kopiera 1001 Utv (då)' }));
+		expect(writeText).toHaveBeenCalledWith('8,5\t6\t0\t0\t0');
+		expect(await screen.findByText('Kopierat: 1001 Utv (då)')).toBeTruthy();
+
+		// Only the employer is not sent, and its send is the view's main action.
+		const send = screen.getAllByRole('button', { name: 'Markera som skickad' });
+		expect(send).toHaveLength(1);
+		expect(send[0]!.className).toContain('kh-btn--primary');
+		await user.click(send[0]!);
+		expect(writes.sendReport).toHaveBeenCalledOnce();
+		const [, uid, sent, before] = writes.sendReport.mock.calls[0]!;
+		expect(uid).toBe('testperson-1');
+		expect(before).toBeNull();
+		expect(sent).toMatchObject({
+			id: `a1_r1_${WEEK}`,
+			receiverId: 'r1',
+			status: 'sent',
+			mode: 'fillNorm',
+			lines: [{ receiverCodeId: 'R-arbete', minutesPerDay: [480, 480, 0, 0, 0, 0, 0] }]
+		});
+	});
+
+	it('does not send offline, and says when a copy or a send fails', async () => {
+		const user = userEvent.setup();
+		const { rerender } = render(summary(false));
+		feedAll([]);
+		expect(screen.getByText('Ingen anslutning')).toBeTruthy();
+		for (const button of screen.getAllByRole('button', { name: 'Markera som skickad' })) {
+			expect(button.hasAttribute('disabled')).toBe(true);
+		}
+		vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'));
+		await user.click(screen.getAllByRole('button', { name: 'Kopiera Arbete' })[0]!);
+		expect(await screen.findByText('Det gick inte att kopiera')).toBeTruthy();
+
+		rerender(summary(true));
+		writes.sendReport.mockRejectedValue(new Error('unavailable'));
+		await user.click(screen.getAllByRole('button', { name: 'Markera som skickad' })[0]!);
+		expect(await screen.findByText('Det gick inte att skicka')).toBeTruthy();
+	});
+
+	it('says when the week has nothing to report', () => {
+		render(summary());
+		feed([]);
+		act(() => feeds.entries([]));
+		expect(screen.getByText('Ingen tid att rapportera den här veckan.')).toBeTruthy();
 	});
 });
 

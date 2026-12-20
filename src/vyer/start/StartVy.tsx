@@ -2,7 +2,15 @@
 // round the timer's code chip and running time, today's time against the norm, today's intervals
 // and gaps, the reports not yet sent, the offline notice and the forgotten-timer question. Gets
 // plain values; useStart connects it to Firestore.
-import { Button, buttonClass, Chip, EmptyState, Notice, Pill } from '@kodhast/web-ui-react';
+import {
+	Button,
+	buttonClass,
+	Chevron,
+	Chip,
+	EmptyState,
+	Notice,
+	Pill
+} from '@kodhast/web-ui-react';
 import { useState, type ReactNode } from 'react';
 import { dayName, minutesLabel, type DayRow, type PauseRow } from '../../domain/dag.ts';
 import type { CodeColour, WheelArc } from '../../domain/hjul.ts';
@@ -316,10 +324,22 @@ export function StartVy({
 				{/* Also when every assignment has ended: their weeks may still need a report. */}
 				{overview && overview.unsent > 0 && (
 					<div className="kh-pills centrerad">
-						<Pill tone="ton-varning">
+						{/* Opens the summary of the earliest week that is not sent (issue 141). */}
+						<Pill
+							tone="ton-varning"
+							onPress={() => {
+								location.hash = href(
+									overview.oldestUnsent
+										? { view: 'sammanfattning', week: overview.oldestUnsent }
+										: { view: 'vecka', week: null }
+								);
+							}}
+						>
 							{overview.unsent === 1
 								? '1 rapport ej skickad'
 								: `${overview.unsent} rapporter ej skickade`}
+							{overview.oldestUnsent && ` · vecka ${Number(overview.oldestUnsent.slice(6))}`}
+							<Chevron />
 						</Pill>
 					</div>
 				)}
