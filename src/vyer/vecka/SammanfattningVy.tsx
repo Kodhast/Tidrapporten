@@ -72,6 +72,8 @@ const Figure = ({ caption, value }: { caption: string; value: string }) => (
 
 export function SammanfattningVy(props: SammanfattningVyProps) {
 	const { figures, assignments } = props;
+	// One main action in the view (D-3): the first receiver not sent; the others' sends are tonal.
+	const firstOpen = assignments?.flatMap((a) => a.cards).find((c) => c.status !== 'sent')?.key;
 	return (
 		<>
 			<TopBar title={props.title} backHref={props.backHref} />
@@ -135,11 +137,11 @@ export function SammanfattningVy(props: SammanfattningVyProps) {
 								<div className="sammanfattning-fot">
 									{card.status === 'sent' ? (
 										<span className="kh-text-item-subtitle">
-											{`Skickad ${sentLabel(card.sentAt ?? 0, true)}`}
+											{card.sentAt === null ? 'Skickad' : `Skickad ${sentLabel(card.sentAt, true)}`}
 										</span>
 									) : (
 										<Button
-											variant="primary"
+											variant={card.key === firstOpen ? 'primary' : 'tonal'}
 											isDisabled={
 												!props.online || (props.sending !== null && props.sending !== card.key)
 											}

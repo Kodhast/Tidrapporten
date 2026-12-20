@@ -184,6 +184,18 @@ describe('overview', () => {
 		expect(overview(input({ reports: [sent47] })).oldestUnsent).toBeNull();
 	});
 
+	it('names the earliest week not sent over the turn of the year', () => {
+		// 2026 has a week 53 (28 December–3 January); now is Wednesday 13 January 2027 (week 2).
+		const winter = assignment({ startDate: '2026-12-28' });
+		const entries = [work('2026-12-29', '08:00', '16:00'), work('2027-01-05', '08:00', '16:00')];
+		const now = at('2027-01-13', '12:00');
+		expect(overview(input({ assignments: [winter], entries, now })).oldestUnsent).toBe('2026-W53');
+		const sent53 = report('2026-W53', 'sent', [0, 480, 0, 0, 0, 0, 0]);
+		expect(
+			overview(input({ assignments: [winter], entries, now, reports: [sent53] })).oldestUnsent
+		).toBe('2027-W01');
+	});
+
 	it('counts a week of only komptid as needing a report', () => {
 		const komp = absentAllDay('2026-11-17', 'komptid');
 		expect(overview(input({ entries: [komp, ...week48] })).unsent).toBe(1);

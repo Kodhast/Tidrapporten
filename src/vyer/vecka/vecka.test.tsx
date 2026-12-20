@@ -272,9 +272,10 @@ describe('SammanfattningRutt', () => {
 		expect(writeText).toHaveBeenCalledWith('8,5\t6\t0\t0\t0');
 		expect(await screen.findByText('Kopierat: 1001 Utv (då)')).toBeTruthy();
 
-		// Only the employer is not sent.
+		// Only the employer is not sent, and its send is the view's main action.
 		const send = screen.getAllByRole('button', { name: 'Markera som skickad' });
 		expect(send).toHaveLength(1);
+		expect(send[0]!.className).toContain('kh-btn--primary');
 		await user.click(send[0]!);
 		expect(writes.sendReport).toHaveBeenCalledOnce();
 		const [, uid, sent, before] = writes.sendReport.mock.calls[0]!;

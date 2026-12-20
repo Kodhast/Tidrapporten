@@ -245,7 +245,7 @@ test('the summary opens from the start page, copies a row and sends (issue 141)'
 	await signIn(page, user);
 	const pill = page.getByRole('button', { name: /1 rapport ej skickad · vecka 47/ });
 	// Enter rather than a click: on a wide screen the tab row scrolls with the app's frame and can
-	// lie over the pill, which is last on the page (web-ui's .kh-frame, not this issue).
+	// lie over the pill, which is last on the page (Kodhast/web-ui#58).
 	await pill.press('Enter');
 	await expect(page.getByRole('heading', { name: 'Sammanfattning · vecka 47' })).toBeVisible();
 	await expect(page.getByRole('heading', { name: 'Uppdrag A · 42,5 h' })).toBeVisible();
