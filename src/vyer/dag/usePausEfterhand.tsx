@@ -12,19 +12,12 @@ import {
 	type MarkedDay,
 	type PauseWrite
 } from '../../data/skrivning.ts';
-import {
-	gapNeighbours,
-	pauseRowName,
-	spanLabel,
-	withEnd,
-	type DayRow,
-	type PauseRow
-} from '../../domain/dag.ts';
+import { gapNeighbours, spanLabel, withEnd, type DayRow, type PauseRow } from '../../domain/dag.ts';
 import type { Span } from '../../domain/intervall.ts';
 import { entryChange, type LockSource } from '../../domain/lasning.ts';
 import { markedDay, overlappingBreak, type DayPauses } from '../../domain/pauser.ts';
 import { timerEntry } from '../../domain/timer.ts';
-import type { Break, Entry, Id, IsoDate, Timer } from '../../domain/types.ts';
+import type { Break, BreakKind, Entry, Id, IsoDate, Timer } from '../../domain/types.ts';
 import { PausEfterhand } from './PausEfterhand';
 
 type Interval = Entry & { time: Span };
@@ -55,10 +48,10 @@ export const pauseNeighbours = (
 const markOf = (day: PauseDay, except: Span | null): MarkedDay | null =>
 	markedDay(day.entries, day.pauses, day.date, except);
 
-/** The pause as a post of its own after a change to `span`: the same post, or a new one for a gap on a marked day. */
-const changed = (db: Firestore, uid: Id, row: PauseRow, span: Span): Break => ({
+/** The pause as a post of its own after a change to `span` and `kind`: the same post, or a new one for a gap on a marked day. */
+const changed = (db: Firestore, uid: Id, row: PauseRow, span: Span, kind: BreakKind): Break => ({
 	id: row.pause?.id ?? newBreakId(db, uid),
-	kind: row.pause?.kind ?? 'other',
+	kind,
 	start: span.start,
 	end: span.end
 });
@@ -141,21 +134,23 @@ export function usePausEfterhand(input: PausEfterhandInput) {
 		<PausEfterhand
 			key={open.key}
 			pause={row}
-			name={pauseRowName(row)}
+			kind={row.pause?.kind ?? 'other'}
 			around={around}
 			conflict={conflict}
 			reports={reports}
 			online={online}
 			needsNetwork={running}
-			onSave={(from, until, reason) => {
+			onSave={(from, until, reason, kind) => {
 				const span = { start: from, end: until };
 				const pause: PauseWrite = {
 					before: row.pause,
-					after: changed(db, uid, row, span),
+					after: changed(db, uid, row, span, kind),
 					marked: markOf(day, row)
 				};
+				// Only the kind changed: the intervals around stay, and nothing is logged.
+				const moved = from !== row.start || until !== row.end;
 				write(() =>
-					around
+					around && moved
 						? movePause(
 								db,
 								uid,

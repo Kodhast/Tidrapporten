@@ -3,6 +3,13 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 2.1.0
+
+- Lunch och ärende läggs till i efterhand (issue 168): tryck på ett intervall och välj Lunch eller
+  Ärende. Pausen läggs in med början och längd som från timern, och intervallet delas runt den (eller
+  kortas, när pausen ligger i början eller slutet). I skickad tid krävs ett skäl och ändringen
+  loggas. En paus kan också byta sort mellan Lunch, Ärende och Paus i sitt eget ark.
+
 ## 2.0.0
 
 - Ett nytt konto rapporterar per mottagare från start (beslut 0024, issue 166). Kom igång frågar

@@ -1,17 +1,30 @@
 // The interval sheet as the day view and the basis for a week (issue 102) open it: for an entry or
 // a new one on a given day, with the codes that day offers plus the entry's own assignment, and
 // saved through saveEntry, which logs a change in a sent week. A new entry also reads the days
-// ahead, so that whole-day absence can be added on several workdays (issue 118).
+// ahead, so that whole-day absence can be added on several workdays (issue 118). A saved interval's
+// Lunch and Ärende put a pause into it afterwards (issue 168), as from the timer.
 import type { Firestore } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
-import { newEntryId, watchDaysAhead, type DaysAhead } from '../../data/dag.ts';
+import { newBreakId, newEntryId, watchDaysAhead, type DaysAhead } from '../../data/dag.ts';
 import { saveEntries, saveEntry } from '../../data/skrivning.ts';
+import { spanLabel } from '../../domain/dag.ts';
 import type { Span } from '../../domain/intervall.ts';
-import { timerCodeGroups, type CodeChoice } from '../../domain/timer.ts';
+import {
+	intervalPauseStart,
+	isIntervalEntry,
+	parseIntervalPause,
+	splitForPause,
+	type IntervalEntry
+} from '../../domain/pausefterhand.ts';
+import { markedDay, overlappingBreak } from '../../domain/pauser.ts';
+import { timerCodeGroups, type CodeChoice, type PauseKind } from '../../domain/timer.ts';
+import { dateOf } from '../../domain/tid.ts';
 import type { AbsenceType, Assignment, Entry, Id, IsoDate, TimeCode } from '../../domain/types.ts';
 import { usesReceivers } from '../../domain/mottagare.ts';
 import { IntervallArk } from './IntervallArk';
-import { withWeeks, type LockSource } from '../../domain/lasning.ts';
+import { entryChange, withWeeks, type LockSource } from '../../domain/lasning.ts';
+import { lastLength, PausArk } from '../start/PausArk';
+import type { PauseDay } from './usePausEfterhand';
 
 /**
  * Every assignment when whole-day absence is on the employment: the account has receivers on the
@@ -38,6 +51,18 @@ export interface IntervallArkInput {
 	runningId?: Id | null;
 	/** Runs a save, so that the caller can say when it fails. */
 	write: (save: () => Promise<void>) => void;
+	/**
+	 * The day the sheet's intervals are on, with its pauses: a saved interval then offers Lunch and
+	 * Ärende (issue 168). Without it, no pause is offered.
+	 */
+	pauseDay?: PauseDay;
+}
+
+/** A lunch or an errand that is put into a saved interval (issue 168). */
+interface Pausing {
+	kind: PauseKind;
+	entry: IntervalEntry;
+	key: number;
 }
 
 interface Sheet {
@@ -55,6 +80,7 @@ interface Sheet {
 export function useIntervallArk(input: IntervallArkInput) {
 	const { db, uid, assignments, codes } = input;
 	const [sheet, setSheet] = useState<Sheet | null>(null);
+	const [pausing, setPausing] = useState<Pausing | null>(null);
 
 	const open = (
 		date: IsoDate,
@@ -87,6 +113,48 @@ export function useIntervallArk(input: IntervallArkInput) {
 		reports: withWeeks(input.reports, weeksAhead.reports)
 	};
 
+	const pauseDay = input.pauseDay;
+	const pauseSheet =
+		pausing && pauseDay ? (
+			<PausArk
+				key={pausing.key}
+				kind={pausing.kind}
+				start={intervalPauseStart(pausing.kind, pausing.entry.time, lastLength(pausing.kind))}
+				subtitle={`Räknas av från ${spanLabel(pausing.entry.time)}, som delas runt pausen.`}
+				parse={(start, minutes) => {
+					const result = parseIntervalPause(start, minutes, pausing.entry.time);
+					if ('error' in result) return result;
+					const span = { start: result.pause.from, end: result.pause.until };
+					const other = overlappingBreak(pauseDay.pauses.breaks, span, null);
+					return other ? { error: `Pausen överlappar ${spanLabel(other)}` } : result;
+				}}
+				locked={entryChange(pausing.entry, null, input.reports).logged}
+				online={input.online}
+				onSave={(pause, reason) => {
+					const { entry, kind } = pausing;
+					const marked =
+						dateOf(pause.from) === pauseDay.date
+							? markedDay(pauseDay.entries, pauseDay.pauses, pauseDay.date, null)
+							: null;
+					input.write(() =>
+						saveEntries(
+							db,
+							uid,
+							splitForPause(entry, pause, newEntryId(db, uid)),
+							input.reports,
+							reason,
+							{
+								before: null,
+								after: { id: newBreakId(db, uid), start: pause.from, end: pause.until, kind },
+								marked
+							}
+						)
+					);
+				}}
+				onClose={() => setPausing(null)}
+			/>
+		) : null;
+
 	const element = sheet && (
 		<IntervallArk
 			key={sheet.key}
@@ -113,6 +181,11 @@ export function useIntervallArk(input: IntervallArkInput) {
 			}
 			ahead={ahead}
 			employment={employmentOf(input.reports, assignments)}
+			onPause={
+				pauseDay && sheet.entry && pausable(sheet.entry, input.runningId ?? null)
+					? (kind) => setPausing({ kind, entry: sheet.entry as IntervalEntry, key: Date.now() })
+					: undefined
+			}
 			onSaveDays={(entries, reason) =>
 				input.write(() =>
 					saveEntries(
@@ -129,8 +202,12 @@ export function useIntervallArk(input: IntervallArkInput) {
 			}
 		/>
 	);
-	return { open, sheet: element };
+	return { open, sheet: element ?? pauseSheet };
 }
+
+/** A saved interval with a code, not the running timer's, can take a pause afterwards (issue 168). */
+const pausable = (entry: Entry, runningId: Id | null): entry is IntervalEntry =>
+	isIntervalEntry(entry) && entry.subject.kind === 'code' && entry.id !== runningId;
 
 /** The days ahead while a new entry's sheet is open on `date` (issue 118); null while they load. */
 function useDaysAhead(db: Firestore, uid: Id, date: IsoDate | null): DaysAhead | null {

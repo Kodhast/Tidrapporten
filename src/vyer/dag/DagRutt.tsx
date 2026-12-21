@@ -140,7 +140,8 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 		entries: day?.date === date ? day.entries : [],
 		reports: knownReports ?? [],
 		online,
-		write
+		write,
+		pauseDay
 	});
 
 	const fill = (gap: Span) => sheet.open(date, null, gap, choiceBefore(gap.start));

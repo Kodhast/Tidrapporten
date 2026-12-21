@@ -34,9 +34,9 @@ import type { DaysAhead } from '../../data/dag.ts';
 import type { Span } from '../../domain/intervall.ts';
 import { entryChange, type LockSource } from '../../domain/lasning.ts';
 import { clockOf, dateOf } from '../../domain/tid.ts';
-import type { CodeGroup } from '../../domain/timer.ts';
+import { PAUSE_NAMES, type CodeGroup, type PauseKind } from '../../domain/timer.ts';
 import type { AbsenceType, Assignment, Entry, Id, IsoDate } from '../../domain/types.ts';
-import { OfflineIcon, WarningIcon } from '../ikoner';
+import { ErrandIcon, LunchIcon, OfflineIcon, WarningIcon } from '../ikoner';
 
 export interface IntervallArkProps {
 	isOpen: boolean;
@@ -83,6 +83,11 @@ export interface IntervallArkProps {
 	 * whole-day absence then goes on each of the employer's assignments with a norm that day.
 	 */
 	employment?: readonly Assignment[];
+	/**
+	 * Puts a lunch or an errand into the saved interval (issue 168); the sheet closes and the
+	 * pause's sheet opens. Without it, no pause is offered.
+	 */
+	onPause?: (kind: PauseKind) => void;
 }
 
 /** The longest note the rules take (ADR 0012). */
@@ -334,6 +339,25 @@ export function IntervallArk(props: IntervallArkProps) {
 						errorMessage={fieldError('end')}
 					/>
 				</div>
+			)}
+			{props.onPause && (
+				<section className="sektion">
+					<span className="kh-text-caption dampad">PAUS I INTERVALLET</span>
+					<div className="knapprad">
+						{(['lunch', 'errand'] as const).map((kind) => (
+							<Button
+								key={kind}
+								icon={kind === 'lunch' ? <LunchIcon /> : <ErrandIcon />}
+								onPress={() => {
+									onOpenChange(false);
+									props.onPause!(kind);
+								}}
+							>
+								{PAUSE_NAMES[kind]}
+							</Button>
+						))}
+					</div>
+				</section>
 			)}
 			{fix && (
 				<Notice

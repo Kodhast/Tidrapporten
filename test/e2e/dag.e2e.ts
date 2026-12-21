@@ -285,3 +285,75 @@ test('an interval from the evening before shows on its second day and keeps its 
 	await expect(page.getByRole('button', { name: /22:00–02:00/ })).toBeVisible();
 	await expect.poll(() => endOnServer(request, user, 'e1')).toBe(atLocalTime(DAY, '02:00'));
 });
+
+test('a lunch is put into a saved interval afterwards, which is split around it (issue 168)', async ({
+	page,
+	request
+}) => {
+	const user = uid('lunch-efterhand');
+	await seedAssignment(request, user, ['Utveckling']);
+	await seedEntry(request, user, 'e1', '07:20', '14:20');
+	await signIn(page, user);
+	await openDay(page);
+
+	await page.getByRole('button', { name: /07:20–14:20/ }).click();
+	await page
+		.getByRole('dialog', { name: 'Ändra intervall' })
+		.getByRole('button', { name: 'Lunch' })
+		.click();
+	const lunch = page.getByRole('dialog', { name: 'Lunch' });
+	await lunch.getByRole('button', { name: 'Lunch 11:30–12:00' }).click();
+	await expect(lunch).toBeHidden();
+
+	await expect(page.getByRole('button', { name: /07:20–11:30/ })).toBeVisible();
+	await expect(page.getByRole('button', { name: /Lunch 11:30–12:00/ })).toBeVisible();
+	await expect(page.getByRole('button', { name: /12:00–14:20/ })).toBeVisible();
+	await expect.poll(() => endOnServer(request, user, 'e1')).toBe(atLocalTime(DAY, '11:30'));
+	await expect.poll(async () => (await stored(request, user, 'entries')).length).toBe(2);
+	await expect
+		.poll(async () => (await stored(request, user, 'breaks')).map((p) => p.fields.kind))
+		.toEqual([{ stringValue: 'lunch' }]);
+});
+
+test('an errand in a sent week needs a reason and is logged (issue 168)', async ({
+	page,
+	request
+}) => {
+	const user = uid('arende-skickad');
+	await seedAssignment(request, user, ['Utveckling']);
+	await seedEntry(request, user, 'e1', '08:00', '16:00');
+	await seed(request, user, 'reports/a1_r1_2026-W48', {
+		assignmentId: 'a1',
+		receiverId: 'r1',
+		week: '2026-W48',
+		status: 'sent',
+		mode: 'fillNorm',
+		lines: [],
+		snapshot: null,
+		lastChangeId: null
+	});
+	await signIn(page, user);
+	await expect(page.getByText('Ingen anslutning')).toBeHidden({ timeout: 10_000 });
+	await openDay(page);
+
+	await page.getByRole('button', { name: /08:00–16:00/ }).click();
+	await page
+		.getByRole('dialog', { name: 'Ändra intervall' })
+		.getByRole('button', { name: 'Ärende' })
+		.click();
+	const errand = page.getByRole('dialog', { name: 'Ärende' });
+	await expect(errand.getByText('Tiden är skickad')).toBeVisible();
+	const save = errand.getByRole('button', { name: 'Ärende 11:45–12:15' });
+	await expect(save).toBeDisabled();
+	await errand.getByLabel('Skäl').fill('Tandläkaren');
+	await save.click();
+
+	await expect.poll(() => endOnServer(request, user, 'e1')).toBe(atLocalTime(DAY, '11:45'));
+	await expect
+		.poll(async () =>
+			(await stored(request, user, 'changeLog')).map(
+				(c) => (c.fields.reason as { stringValue: string }).stringValue
+			)
+		)
+		.toEqual(['Tandläkaren', 'Tandläkaren']);
+});
