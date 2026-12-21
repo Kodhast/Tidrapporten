@@ -53,6 +53,7 @@ import {
 	isOpenPause,
 	isPaused,
 	pauseName,
+	parsePause,
 	pausesAtOnce,
 	runningEntry as runningTimerEntry,
 	startChoice,
@@ -415,8 +416,10 @@ export function useStart(
 		online,
 		write
 	};
+	const pauseDay = { date: today, entries: todays, pauses };
 	const intervalSheet = useIntervallArk({
 		...sheetInput,
+		pauseDay,
 		assignments,
 		codes,
 		absenceTypes: absenceTypes ?? [],
@@ -434,7 +437,6 @@ export function useStart(
 				(entries ?? []).filter((e) => e.time.kind === 'interval' && e.time.end <= gap.start)
 			)
 		);
-	const pauseDay = { date: today, entries: todays, pauses };
 	const pauseSheet = usePausEfterhand({
 		...sheetInput,
 		timer: timer ?? null,
@@ -591,9 +593,9 @@ export function useStart(
 						<PausArk
 							key={`${pausing}-${timer.start}`}
 							kind={pausing}
-							timer={timer}
-							now={now}
-							code={code}
+							start={now}
+							subtitle={`Räknas av från ${code || 'timern'}. Timern fortsätter själv när pausen är slut.`}
+							parse={(start, minutes) => parsePause(start, minutes, timer, now)}
 							onSave={(pause) => {
 								if (blocked(timer, pause.from)) return;
 								const kind = pausing;

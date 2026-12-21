@@ -569,6 +569,7 @@ describe('useStart', () => {
 			act(() => listeners.pause({ breaks: [], marked: true }));
 			await u.click(screen.getByRole('button', { name: /^Paus 07:00–07:30/ }));
 			const sheet = screen.getByRole('dialog', { name: 'Paus' });
+			await pickTime(u, 'Slutade', '07:15');
 			await u.click(within(sheet).getByRole('button', { name: 'Spara' }));
 			expect(writes.movePause).toHaveBeenCalledWith(
 				{},
@@ -576,7 +577,7 @@ describe('useStart', () => {
 				first,
 				second,
 				at('2026-11-25', '07:00'),
-				at('2026-11-25', '07:30'),
+				at('2026-11-25', '07:15'),
 				[],
 				'',
 				null,
@@ -586,11 +587,156 @@ describe('useStart', () => {
 						id: 'paus-1',
 						kind: 'other',
 						start: at('2026-11-25', '07:00'),
-						end: at('2026-11-25', '07:30')
+						end: at('2026-11-25', '07:15')
 					},
 					marked: { date: '2026-11-25', gaps: [] }
 				}
 			);
+		});
+
+		it('puts a lunch into a saved interval afterwards, which is split around it (issue 168)', async () => {
+			localStorage.clear();
+			const u = user();
+			render(<Harness />);
+			const day = { ...work('2026-11-25', '07:20', '09:40'), id: 'e1' };
+			feed({ entries: [day] });
+			await u.click(screen.getByRole('button', { name: /^07:20–09:40/ }));
+			await u.click(screen.getByRole('button', { name: 'Ärende' }));
+			const sheet = screen.getByRole('dialog', { name: 'Ärende' });
+			expect(
+				within(sheet).getByText('Räknas av från 07:20–09:40, som delas runt pausen.')
+			).toBeTruthy();
+			await u.click(within(sheet).getByRole('button', { name: 'Ärende 08:15–08:45' }));
+			expect(writes.saveEntries).toHaveBeenCalledWith(
+				{},
+				'testperson-1',
+				[
+					[
+						day,
+						{
+							...day,
+							time: {
+								kind: 'interval',
+								start: at('2026-11-25', '07:20'),
+								end: at('2026-11-25', '08:15')
+							}
+						}
+					],
+					[
+						null,
+						{
+							...day,
+							id: 'ny1',
+							time: {
+								kind: 'interval',
+								start: at('2026-11-25', '08:45'),
+								end: at('2026-11-25', '09:40')
+							}
+						}
+					]
+				],
+				[],
+				'',
+				{
+					before: null,
+					after: {
+						id: 'paus-1',
+						kind: 'errand',
+						start: at('2026-11-25', '08:15'),
+						end: at('2026-11-25', '08:45')
+					},
+					marked: null
+				}
+			);
+		});
+
+		it('a lunch put into an interval on a paused day ends the day’s old mark (issue 168)', async () => {
+			localStorage.clear();
+			const u = user();
+			render(<Harness />);
+			const first = { ...work('2026-11-25', '06:00', '07:00'), id: 'e1' };
+			const second = { ...work('2026-11-25', '07:30', '09:00'), id: 'e2' };
+			feed({ entries: [first, second] });
+			act(() => listeners.pause({ breaks: [], marked: true }));
+			await u.click(screen.getByRole('button', { name: /^07:30–09:00/ }));
+			await u.click(screen.getByRole('button', { name: 'Lunch' }));
+			const sheet = screen.getByRole('dialog', { name: 'Lunch' });
+			// 11:30 does not fit: the lunch is moved to the interval's last half hour.
+			await u.click(within(sheet).getByRole('button', { name: 'Lunch 08:30–09:00' }));
+			expect(writes.saveEntries).toHaveBeenCalledWith(
+				{},
+				'testperson-1',
+				[
+					[
+						second,
+						{
+							...second,
+							time: {
+								kind: 'interval',
+								start: at('2026-11-25', '07:30'),
+								end: at('2026-11-25', '08:30')
+							}
+						}
+					]
+				],
+				[],
+				'',
+				expect.objectContaining({
+					marked: {
+						date: '2026-11-25',
+						gaps: [{ start: at('2026-11-25', '07:00'), end: at('2026-11-25', '07:30') }]
+					}
+				})
+			);
+		});
+
+		it('a change of kind alone needs no reason in a sent week (issue 168)', async () => {
+			const u = user();
+			render(<Harness />);
+			const first = { ...work('2026-11-25', '06:00', '07:00'), id: 'e1' };
+			const second = { ...work('2026-11-25', '07:30', '09:00'), id: 'e2' };
+			feed({ entries: [first, second] });
+			act(() => listeners.reports([report('2026-W48', 'sent', [0, 0, 0, 0, 0, 0, 0])]));
+			act(() => listeners.pause({ breaks: [], marked: true }));
+			await u.click(screen.getByRole('button', { name: /^Paus 07:00–07:30/ }));
+			const sheet = screen.getByRole('dialog', { name: 'Paus' });
+			expect(within(sheet).getByText('Tiden är skickad')).toBeTruthy();
+			await u.click(within(sheet).getByRole('radio', { name: 'Ärende' }));
+			await u.click(
+				within(screen.getByRole('dialog', { name: 'Ärende' })).getByRole('button', {
+					name: 'Spara'
+				})
+			);
+			expect(writes.movePause).not.toHaveBeenCalled();
+			expect(writes.savePauses).toHaveBeenCalledWith(
+				{},
+				'testperson-1',
+				expect.objectContaining({ after: expect.objectContaining({ kind: 'errand' }) })
+			);
+		});
+
+		it('makes a pause a lunch without moving the intervals around it (issue 168)', async () => {
+			const u = user();
+			render(<Harness />);
+			const first = { ...work('2026-11-25', '06:00', '07:00'), id: 'e1' };
+			const second = { ...work('2026-11-25', '07:30', '09:00'), id: 'e2' };
+			feed({ entries: [first, second] });
+			act(() => listeners.pause({ breaks: [], marked: true }));
+			await u.click(screen.getByRole('button', { name: /^Paus 07:00–07:30/ }));
+			await u.click(screen.getByRole('radio', { name: 'Lunch' }));
+			const sheet = screen.getByRole('dialog', { name: 'Lunch' });
+			await u.click(within(sheet).getByRole('button', { name: 'Spara' }));
+			expect(writes.movePause).not.toHaveBeenCalled();
+			expect(writes.savePauses).toHaveBeenCalledWith({}, 'testperson-1', {
+				before: null,
+				after: {
+					id: 'paus-1',
+					kind: 'lunch',
+					start: at('2026-11-25', '07:00'),
+					end: at('2026-11-25', '07:30')
+				},
+				marked: { date: '2026-11-25', gaps: [] }
+			});
 		});
 
 		it('fills a pause or takes the day’s mark away from its sheet', async () => {

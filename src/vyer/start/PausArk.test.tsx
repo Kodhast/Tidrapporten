@@ -4,6 +4,7 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { at } from '../../domain/testdata.ts';
+import { parsePause } from '../../domain/timer.ts';
 import type { Timer } from '../../domain/types.ts';
 import { pickTime } from '../tidshjul.test-helper.ts';
 import { lastLength, PausArk, type PausArkProps } from './PausArk';
@@ -28,11 +29,15 @@ const running: Timer = {
 	start: at('2026-11-25', '08:15')
 };
 
+const onTimer = (now = at('2026-11-25', '11:52')) => ({
+	start: now,
+	parse: (start: string, minutes: number) => parsePause(start, minutes, running, now)
+});
+
 const props = (overrides: Partial<PausArkProps> = {}): PausArkProps => ({
 	kind: 'lunch',
-	timer: running,
-	now: at('2026-11-25', '11:52'),
-	code: 'Utveckling',
+	...onTimer(),
+	subtitle: 'Räknas av från Utveckling. Timern fortsätter själv när pausen är slut.',
 	onSave: () => {},
 	onClose: () => {},
 	...overrides
@@ -56,10 +61,13 @@ describe('PausArk', () => {
 			'true'
 		);
 		await user.click(within(lunch).getByRole('button', { name: 'Lunch 11:52–12:22' }));
-		expect(onSave).toHaveBeenCalledWith({
-			from: at('2026-11-25', '11:52'),
-			until: at('2026-11-25', '12:22')
-		});
+		expect(onSave).toHaveBeenCalledWith(
+			{
+				from: at('2026-11-25', '11:52'),
+				until: at('2026-11-25', '12:22')
+			},
+			''
+		);
 		expect(onClose).toHaveBeenCalled();
 	});
 
@@ -78,13 +86,16 @@ describe('PausArk', () => {
 	it('takes a pause afterwards, from the time wheels', async () => {
 		const user = userEvent.setup();
 		const onSave = vi.fn();
-		render(<PausArk {...props({ now: at('2026-11-25', '14:30'), onSave })} />);
+		render(<PausArk {...props({ ...onTimer(at('2026-11-25', '14:30')), onSave })} />);
 		await pickTime(user, 'Började', '11:40');
 		await user.click(screen.getByRole('button', { name: 'Lunch 11:40–12:10' }));
-		expect(onSave).toHaveBeenCalledWith({
-			from: at('2026-11-25', '11:40'),
-			until: at('2026-11-25', '12:10')
-		});
+		expect(onSave).toHaveBeenCalledWith(
+			{
+				from: at('2026-11-25', '11:40'),
+				until: at('2026-11-25', '12:10')
+			},
+			''
+		);
 	});
 
 	it('takes a length of one’s own from the end’s wheels, and refuses an end before the start', async () => {
@@ -96,10 +107,13 @@ describe('PausArk', () => {
 			expect(radio.getAttribute('aria-checked')).toBe('false');
 		}
 		await user.click(screen.getByRole('button', { name: 'Ärende 11:52–12:40' }));
-		expect(onSave).toHaveBeenCalledWith({
-			from: at('2026-11-25', '11:52'),
-			until: at('2026-11-25', '12:40')
-		});
+		expect(onSave).toHaveBeenCalledWith(
+			{
+				from: at('2026-11-25', '11:52'),
+				until: at('2026-11-25', '12:40')
+			},
+			''
+		);
 		// A length of one's own is remembered too, and is a fourth button next time (issue 117).
 		expect(lastLength('errand')).toBe(48);
 		cleanup();
@@ -120,5 +134,28 @@ describe('PausArk', () => {
 		await pickTime(user, 'Började', '08:00');
 		expect(screen.getByText('Pausen kan börja tidigast 08:16')).toBeTruthy();
 		expect(screen.getByRole('button', { name: 'Lunch' }).hasAttribute('disabled')).toBe(true);
+	});
+
+	it('asks for a reason in sent time, and saves only with the network', async () => {
+		const user = userEvent.setup();
+		const onSave = vi.fn();
+		render(<PausArk {...props({ locked: true, onSave })} />);
+		const save = screen.getByRole('button', { name: 'Lunch 11:52–12:22' });
+		expect(screen.getByText('Tiden är skickad')).toBeTruthy();
+		expect(save.hasAttribute('disabled')).toBe(true);
+		await user.type(screen.getByRole('textbox', { name: 'Skäl' }), 'Glömde lunchen');
+		await user.click(save);
+		expect(onSave).toHaveBeenCalledWith(
+			{ from: at('2026-11-25', '11:52'), until: at('2026-11-25', '12:22') },
+			'Glömde lunchen'
+		);
+
+		cleanup();
+		render(<PausArk {...props({ locked: true, online: false })} />);
+		await user.type(screen.getByRole('textbox', { name: 'Skäl' }), 'Glömde lunchen');
+		expect(screen.getByRole('button', { name: 'Lunch 11:52–12:22' }).hasAttribute('disabled')).toBe(
+			true
+		);
+		expect(screen.getByText(/sparas bara med nät/)).toBeTruthy();
 	});
 });
