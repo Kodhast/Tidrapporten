@@ -19,6 +19,7 @@ import { InstallningarRutt } from './vyer/installningar/InstallningarRutt';
 import { PaminnelserRutt } from './vyer/installningar/PaminnelserRutt';
 import { KomIgangRutt } from './vyer/kom-igang/KomIgangRutt';
 import { BudgetBanderoll } from './vyer/BudgetBanderoll';
+import { RapporteraRutt } from './vyer/rapportera/RapporteraRutt';
 import { useRoute } from './vyer/rutter';
 import { pendingShortcut, takeShortcut } from './vyer/genvagar';
 import { useStart } from './vyer/start/useStart';
@@ -129,6 +130,15 @@ function Root() {
 							assignmentId={route.assignmentId}
 							receiverId={route.receiverId}
 							transcript={route.transcript}
+							online={online}
+						/>
+					) : route.view === 'rapportera' ? (
+						<RapporteraRutt
+							key={`${route.receiverId}_${route.from}`}
+							db={db}
+							uid={shownUid}
+							receiverId={route.receiverId}
+							from={route.from}
 							online={online}
 						/>
 					) : route.view === 'kom-igang' ? (

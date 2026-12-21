@@ -5,10 +5,34 @@
 // when the week's time changes.
 import { Notice, TopBar } from '@kodhast/web-ui-react';
 import type { Firestore } from 'firebase/firestore';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { watchBreaksIn } from '../../data/dag.ts';
+import { saveDraft } from '../../data/periodrapporter.ts';
 import { unlockReport } from '../../data/reports.ts';
-import { dateOf, isoWeekOf } from '../../domain/tid.ts';
-import type { Id, IsoWeek, LegacyReportLine, SuggestionMode } from '../../domain/types.ts';
+import { watchTimer } from '../../data/timer.ts';
+import { absenceCountings } from '../../domain/flex.ts';
+import { usesReceivers } from '../../domain/mottagare.ts';
+import { draftReport, periodReportId } from '../../domain/periodforslag.ts';
+import {
+	endedCount,
+	pendingPeriod,
+	pendingTitle,
+	periodLine,
+	receiverPeriods,
+	reconcileDays,
+	reportTitle
+} from '../../domain/rapportera.ts';
+import type { Span } from '../../domain/rapportperiod.ts';
+import { dateOf, daysOfWeek, isoWeekOf } from '../../domain/tid.ts';
+import type {
+	Break,
+	Id,
+	IsoWeek,
+	LegacyReportLine,
+	Receiver,
+	SuggestionMode,
+	Timer
+} from '../../domain/types.ts';
 import {
 	changeWeek,
 	codeName,
@@ -16,6 +40,7 @@ import {
 	listNames,
 	mappedFrom,
 	otherWeek,
+	sentLabel,
 	storedLines,
 	subjectName,
 	weekLabel,
@@ -24,10 +49,12 @@ import {
 import { checksPreviousWeek } from '../../domain/sammanfattning.ts';
 import { suggestWeek } from '../../domain/veckoforslag.ts';
 import { OfflineIcon, WarningIcon } from '../ikoner';
-import { useNow } from '../lyssnare.ts';
+import { useNow, usePeriodData } from '../lyssnare.ts';
+import { PeriodArk } from '../rapportera/PeriodArk';
 import { goBackTo, href, replaceRoute, type Route } from '../rutter.ts';
 import { AvskriftVy } from './AvskriftVy';
 import { sendReceiverWeek } from './skicka.ts';
+import { PeriodVeckaVy } from './PeriodVeckaVy';
 import { RapportVy } from './RapportVy';
 import { useVecka } from './useVecka';
 import { VeckaVy } from './VeckaVy';
@@ -43,24 +70,147 @@ export function VeckaRutt({ db, uid, week }: VeckaRuttProps) {
 	const now = useNow();
 	const today = dateOf(now);
 	const current = isoWeekOf(today);
+	const [periodsFailed, setPeriodsFailed] = useState(false);
+	const periods = usePeriodData(db, uid, () => setPeriodsFailed(true));
+	// An account with receivers on the top level reports per period (ADR 0024).
+	const moved = periods !== null && usesReceivers(periods.receivers);
 	// The tab on Monday and Tuesday looks at the week before first, and stays there while it has a
-	// report that is not sent (issue 141).
+	// report that is not sent (issue 141). With periods the tab's card says what waits instead.
 	const [previousDone, setPreviousDone] = useState(false);
-	const looking = week === null && checksPreviousWeek(today) && !previousDone;
+	const looking = week === null && !moved && checksPreviousWeek(today) && !previousDone;
 	const shown = week ?? (looking ? otherWeek(current, -1) : current);
 	const data = useVecka(db, uid, shown, now);
+	const extras = usePeriodWeek(db, uid, moved ? shown : null);
+	// The period the sheet changes the end of.
+	const [changing, setChanging] = useState<(Span & { receiver: Receiver }) | null>(null);
+	const [problem, setProblem] = useState(false);
 	const previousSent = looking && data.view !== null && data.view.toSend === 0;
 	// Set while rendering, as React allows for state that follows other state.
 	if (previousSent) setPreviousDone(true);
+	const label = weekLabel(shown, today);
+	const onWeek = (step: -1 | 1) => replaceRoute({ view: 'vecka', week: otherWeek(shown, step) });
+	if (!moved || !periods) {
+		return (
+			<VeckaVy
+				week={shown}
+				label={label}
+				view={previousSent || periods === null ? null : data.view}
+				failed={data.failed || (periods === null && periodsFailed)}
+				onWeek={onWeek}
+			/>
+		);
+	}
+
+	const dates = daysOfWeek(shown);
+	const span = { from: dates[0]!, to: dates[6]! };
+	const pending = pendingPeriod(periods.receivers, periods.reports, today);
+	const stored = (period: Span & { receiver: Receiver }) =>
+		periods.reports.find(
+			(r) => r.id === periodReportId(period.receiver.id, period.from) && r.status === 'draft'
+		) ?? null;
+	const listed = receiverPeriods(periods.receivers, periods.reports, span, today);
 	return (
-		<VeckaVy
-			week={shown}
-			label={weekLabel(shown, today)}
-			view={previousSent ? null : data.view}
-			failed={data.failed}
-			onWeek={(step) => replaceRoute({ view: 'vecka', week: otherWeek(shown, step) })}
-		/>
+		<PeriodVeckaVy
+			label={label}
+			onWeek={onWeek}
+			failed={data.failed || periodsFailed || extras.failed}
+			figures={data.view && { actual: data.view.actual, norm: data.view.norm }}
+			pending={
+				pending && {
+					title: pendingTitle(pending, today),
+					action: reportTitle(pending, today),
+					detail: `Till ${pending.receiver.name}. Stäm av dagarna och gå igenom rapporten.`,
+					href: href({ view: 'rapportera', receiverId: pending.receiver.id, from: pending.from }),
+					onChange: () => setChanging(pending)
+				}
+			}
+			toReport={endedCount(periods.receivers, periods.reports, today)}
+			periods={listed.map((period) => ({
+				period,
+				line: periodLine(period, today, sentLabel)
+			}))}
+			days={
+				data.view && extras.breaks && extras.timer !== undefined
+					? reconcileDays({
+							dates,
+							assignments: data.view.perAssignment.map((a) => a.assignment),
+							entries: data.entries,
+							breaks: extras.breaks,
+							freeDays: data.freeDays,
+							countings: absenceCountings(data.absenceTypes),
+							timerStart: extras.timer?.start ?? null,
+							today
+						})
+					: null
+			}
+		>
+			{problem && (
+				<Notice
+					tone="ton-fel"
+					icon={<WarningIcon />}
+					title="Det gick inte att ändra perioden"
+					detail="Inget har ändrats. Försök igen."
+				/>
+			)}
+			{changing && (
+				<PeriodArk
+					receiverName={changing.receiver.name}
+					from={changing.from}
+					to={changing.to}
+					breakAtMonthEnd={changing.receiver.breakAtMonthEnd}
+					today={today}
+					onClose={() => setChanging(null)}
+					onSave={(to) => {
+						const draft = stored(changing);
+						setChanging(null);
+						setProblem(false);
+						if (to === changing.to) return;
+						// A plain write, kept offline and synced later.
+						saveDraft(
+							db,
+							uid,
+							draftReport(
+								changing.receiver,
+								changing.from,
+								to,
+								draft?.mode ?? changing.receiver.suggestionMode,
+								draft?.overrides ?? []
+							),
+							draft !== null
+						).catch(() => setProblem(true));
+					}}
+				/>
+			)}
+		</PeriodVeckaVy>
 	);
+}
+
+/**
+ * What the week needs beside `useVecka` when the account reports per period: the week's pauses and
+ * the timer, for the days that need looking over. Follows nothing for a null week.
+ */
+function usePeriodWeek(db: Firestore, uid: Id, week: IsoWeek | null) {
+	const [breaks, setBreaks] = useState<{ week: IsoWeek; value: Break[] } | null>(null);
+	const [timer, setTimer] = useState<Timer | null | undefined>(undefined);
+	const [failed, setFailed] = useState(false);
+	useEffect(() => {
+		if (week === null) return;
+		const dates = daysOfWeek(week);
+		return watchBreaksIn(
+			db,
+			uid,
+			dates[0]!,
+			dates[6]!,
+			(value) => setBreaks({ week, value }),
+			() => setFailed(true)
+		);
+	}, [db, uid, week]);
+	const wanted = week !== null;
+	useEffect(() => {
+		if (!wanted) return;
+		return watchTimer(db, uid, setTimer, () => setTimer(null));
+	}, [db, uid, wanted]);
+	return { breaks: breaks?.week === week ? breaks.value : null, timer, failed };
 }
 
 export interface RapportRuttProps {

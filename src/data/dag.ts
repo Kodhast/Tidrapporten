@@ -128,6 +128,28 @@ export const watchDayPauses = (
 	return () => stops.forEach((stop) => stop());
 };
 
+/**
+ * Follows the pauses of their own that touch the days `from`–`to` (ADR 0022), from 24 hours
+ * before the first day, as a pause is at most that long. The days' old marks are not read.
+ */
+export const watchBreaksIn = (
+	db: Firestore,
+	uid: Id,
+	from: IsoDate,
+	to: IsoDate,
+	onChange: (breaks: Break[]) => void,
+	onError?: () => void
+) =>
+	onSnapshot(
+		query(
+			collection(db, 'users', uid, 'breaks'),
+			where('start', '>', Timestamp.fromMillis(startOfDay(from) - DAY_BEFORE)),
+			where('start', '<', Timestamp.fromMillis(startOfDay(addDays(to, 1))))
+		),
+		(snapshot) => onChange(snapshot.docs.map((d) => breakCodec.fromData(d.id, d.data()))),
+		onError
+	);
+
 /** Takes away the day's old mark (ADR 0012), so that its gaps are gaps again. */
 export const unmarkDay = (db: Firestore, uid: Id, date: IsoDate): Promise<void> =>
 	deleteDoc(userDoc(db, uid, pausePath(date)));

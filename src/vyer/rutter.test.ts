@@ -28,6 +28,7 @@ describe('the routes', () => {
 		['#/vecka/2026-W53', { view: 'vecka', week: '2026-W53' }],
 		['#/underlag/2026-W47', { view: 'underlag', week: '2026-W47' }],
 		['#/vecka/2026-W51/sammanfattning', { view: 'sammanfattning', week: '2026-W51' }],
+		['#/rapportera/m-1/2026-12-28', { view: 'rapportera', receiverId: 'm-1', from: '2026-12-28' }],
 		[
 			'#/vecka/2026-W47/a1/r1',
 			{ view: 'rapport', week: '2026-W47', assignmentId: 'a1', receiverId: 'r1', transcript: false }
@@ -58,7 +59,10 @@ describe('the routes', () => {
 		'#/vecka/2026-W00',
 		'#/underlag/2027-W53',
 		'#/vecka/2027-W53/sammanfattning',
-		'#/vecka/2026-W47/a1'
+		'#/vecka/2026-W47/a1',
+		'#/rapportera/m-1',
+		'#/rapportera/m-1/2026-02-30',
+		'#/rapportera/m 1/2026-12-28'
 	])('opens the start page for %j', (hash) => {
 		expect(parseRoute(hash)).toEqual({ view: 'idag' });
 	});
