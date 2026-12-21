@@ -184,7 +184,7 @@ export function useStart(
 	const codes = useCodes(db, uid, assignmentIds);
 	const receivers = useReceivers(db, uid, assignmentIds);
 	const groups = timerCodeGroups(assignments, codes, today);
-	const periodData = usePeriodData(db, uid);
+	const periodData = usePeriodData(db, uid, failed);
 	// The reports per week with the periods' locks (ADR 0024); null until all of it has come.
 	const reports = useMemo(
 		() =>

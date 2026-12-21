@@ -1,6 +1,6 @@
 // Listeners the views share: the codes and the receivers of every assignment, and the time.
 import type { Firestore } from 'firebase/firestore';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { codeCodec, legacyReceiverCodec, receiverCodec, type Codec } from '../data/dokument.ts';
 import { codesPath, receiversPath, watchCollection } from '../data/installningar.ts';
 import { scopedReceiversPath, watchPeriodReports } from '../data/periodrapporter.ts';
@@ -66,20 +66,28 @@ const NO_PERIODS: PeriodData = { receivers: [], reports: [] };
 /**
  * The receivers on the top level, archived ones too since their sent periods still lock, and
  * every report per period; null until they have come. An account without such receivers follows
- * no reports.
+ * no reports. `onError` is called when either cannot be read: the views wait for them, so that
+ * nothing is saved without the locks, and must say why they wait.
  */
-export const usePeriodData = (db: Firestore, uid: Id): PeriodData | null => {
+export const usePeriodData = (db: Firestore, uid: Id, onError?: () => void): PeriodData | null => {
 	const [receivers, setReceivers] = useState<Receiver[] | null>(null);
 	const [reports, setReports] = useState<Report[] | null>(null);
+	// The latest callback, so that a new one each render does not start the listeners again.
+	const failed = useRef(onError);
+	useEffect(() => {
+		failed.current = onError;
+	});
+	const fail = () => failed.current?.();
 	useEffect(
-		() => watchCollection(db, uid, scopedReceiversPath, receiverCodec, setReceivers),
+		() =>
+			watchCollection(db, uid, scopedReceiversPath, receiverCodec, setReceivers, undefined, fail),
 		[db, uid]
 	);
 	const any = receivers !== null && receivers.length > 0;
 	useEffect(() => {
 		if (!any) return;
 		// Every report, as the flex counts against each sent period.
-		return watchPeriodReports(db, uid, '', setReports);
+		return watchPeriodReports(db, uid, '', setReports, fail);
 	}, [db, uid, any]);
 	if (receivers === null) return null;
 	if (!any) return NO_PERIODS;

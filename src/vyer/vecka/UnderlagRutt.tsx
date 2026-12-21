@@ -59,15 +59,17 @@ export function UnderlagRutt({ db, uid, week, online }: UnderlagRuttProps) {
 			),
 		[db, uid, from]
 	);
-	const periodData = usePeriodData(db, uid);
+	const periodData = usePeriodData(db, uid, () => setLogFailed(true));
+	const loaded = data.view !== null;
 	const weekReports = reports?.week === from ? reports.value : null;
 	// The reports per week with the periods' locks (ADR 0024); null until all of it has come.
 	const knownReports = useMemo(
 		() =>
-			weekReports === null || periodData === null
+			// A period locks a day through the assignment, so the assignments must have come too.
+			weekReports === null || periodData === null || !loaded
 				? null
 				: locksOf(weekReports, data.assignments, periodData),
-		[weekReports, data.assignments, periodData]
+		[weekReports, data.assignments, periodData, loaded]
 	);
 	// The week a save failed in, so that another week does not say it.
 	const [saveFailed, setSaveFailed] = useState<IsoWeek | null>(null);

@@ -109,7 +109,7 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 	);
 
 	const entries = day?.date === date ? day.entries.filter((e) => isOnDay(e, date)) : null;
-	const periodData = usePeriodData(db, uid);
+	const periodData = usePeriodData(db, uid, fail);
 	const weekReports = reports?.week === week ? reports.values : null;
 	// The reports per week with the periods' locks (ADR 0024); null until all of it has come.
 	const knownReports = useMemo(
