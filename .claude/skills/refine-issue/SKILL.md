@@ -41,7 +41,7 @@ ny GUI. Gäller en punkt inte, skriv varför. Testplanen delas i **Vitest**, **R
 Firestore finns) och **Playwright**, och dess kommandon är issuets Verifiering. Omfånget skrivs
 både som **Inom omfång** (i Föreslaget upplägg) och **Utanför omfång**.
 
-**Agent · modell · effort** efter uppgiftens komplexitet, Opus 5.5 som standard (CLAUDE.md →
+**Agent · modell · effort** efter uppgiftens komplexitet, Opus 5.6 som standard (CLAUDE.md →
 Modellval, skill `android:ai-model-choice`):
 
 | Uppgift                                                      | Modell                  |

@@ -42,4 +42,4 @@ labels: enhancement
 
 ## Agent · modell · effort
 
-- huvudsessionen · Opus 5.5 · standard – <vilken del>
+- huvudsessionen · Opus 5.6 · standard – <vilken del>
