@@ -7,6 +7,7 @@
 import {
 	dueChecks,
 	flexSentKey,
+	isReportTime,
 	keepHandled,
 	reminderNotice,
 	type Notice,
@@ -22,6 +23,8 @@ export interface ReminderEffects {
 	/** The reminders already handled, by key, with when. */
 	handled(uid: string): Promise<Record<string, UtcMillis>>;
 	saveHandled(uid: string, handled: Record<string, UtcMillis>): Promise<void>;
+	/** Whether the user has a receiver on the top level that is not archived (ADR 0024). */
+	usesPeriods(uid: string): Promise<boolean>;
 	load(uid: string, now: UtcMillis): Promise<ReminderData>;
 	devices(uid: string): Promise<Device[]>;
 	/** Sends to each token; returns the tokens Cloud Messaging no longer knows. */
@@ -52,7 +55,9 @@ export async function runReminders(now: UtcMillis, effects: ReminderEffects): Pr
 	for (const uid of await effects.users()) {
 		try {
 			const [settings, handled] = await Promise.all([effects.settings(uid), effects.handled(uid)]);
-			const checks = dueChecks(now, settings, new Set(Object.keys(handled)));
+			// Asked only at the report's time: one small read instead of loading everything each day.
+			const periods = isReportTime(now, settings) && (await effects.usesPeriods(uid));
+			const checks = dueChecks(now, settings, new Set(Object.keys(handled)), periods);
 			if (checks.length === 0) continue;
 			const data = await effects.load(uid, now);
 			const notices = checks

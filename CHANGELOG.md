@@ -3,6 +3,13 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 1.27.0
+
+- Räkningen för rapport per period (beslut 0024, issue 147): flex mot perioden som skickats till
+  arbetsgivaren, vilka dagar en skickad period låser, ej skickade perioder och påminnelse på
+  periodens sista arbetsdag. Appens vyer använder den inte än, så allt räknas per vecka som
+  förut tills mottagarna flyttats.
+
 ## 1.26.0
 
 - Grunden för rapport per mottagare och period (beslut 0024, issue 146): mottagare på toppnivå med

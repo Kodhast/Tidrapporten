@@ -9,12 +9,14 @@ import type { FreeDays } from './helgdagar.ts';
 import { formatHours } from './installningar.ts';
 import { isWithinAssignment, normMinutes } from './norm.ts';
 import { flexLabel, overview, type OverviewInput } from './oversikt.ts';
+import { scopeAssignments } from './periodforslag.ts';
+import { openPeriods, periodDates } from './rapportperiod.ts';
 import { addDays, clockOf, clockToMinutes, dateOf, daysOfWeek, isoWeekOf, weekday } from './tid.ts';
 import type { Assignment, ClockTime, IsoDate, Minutes, Settings, UtcMillis } from './types.ts';
 
 export type ReminderKind = 'noTimer' | 'timerRunning' | 'emptyDay' | 'report' | 'flex';
 
-/** A reminder to look at now; `key` marks it handled, once per day (the report once per week). */
+/** A reminder to look at now; `key` marks it handled, once per day (the weekly report once per week). */
 export interface Check {
 	kind: ReminderKind;
 	key: string;
@@ -50,11 +52,19 @@ const inWindow = (now: UtcMillis, time: ClockTime | null): time is ClockTime => 
 	return since >= 0 && since < REMINDER_WINDOW;
 };
 
-/** The reminders that are due now and not yet handled. */
+/** Whether the report reminder's time is now: only then does it matter if the user has periods. */
+export const isReportTime = (now: UtcMillis, settings: Settings): boolean =>
+	inWindow(now, settings.reportReminderFridayAt);
+
+/**
+ * The reminders that are due now and not yet handled. `periods` says that the user has receivers
+ * on the top level (ADR 0024).
+ */
 export function dueChecks(
 	now: UtcMillis,
 	settings: Settings,
-	handled: ReadonlySet<string>
+	handled: ReadonlySet<string>,
+	periods = false
 ): Check[] {
 	const today = dateOf(now);
 	const week = isoWeekOf(today);
@@ -63,7 +73,11 @@ export function dueChecks(
 		['noTimer', settings.noTimerBy, `noTimer_${today}`],
 		['timerRunning', settings.timerRunningAt, `timerRunning_${today}`],
 		['emptyDay', settings.remindEmptyDay ? morning : null, `emptyDay_${today}`],
-		['report', weekday(today) === 5 ? settings.reportReminderFridayAt : null, `report_${week}`],
+		// With receivers on the top level (ADR 0024) the report is looked at every day: which day it
+		// is due depends on their periods (reminderNotice). Without them, on Friday as before.
+		periods
+			? ['report', settings.reportReminderFridayAt, `report_${today}`]
+			: ['report', weekday(today) === 5 ? settings.reportReminderFridayAt : null, `report_${week}`],
 		[
 			'flex',
 			settings.flexWarning > 0 && !handled.has(flexSentKey(week)) ? morning : null,
@@ -129,6 +143,24 @@ const unsentThisWeek = (data: ReminderData, today: IsoDate): number => {
 	return count;
 };
 
+/**
+ * The receivers on the top level (ADR 0024) whose period ends its work today and is not sent:
+ * today is a workday in the receiver's scope and the last one of the period it lies in. So a
+ * period that ends on the month's last day is reminded of that day, and one that ends on Sunday
+ * on its Friday.
+ */
+const dueToday = (data: ReminderData, today: IsoDate): number => {
+	let count = 0;
+	for (const receiver of (data.scopedReceivers ?? []).filter((r) => !r.archived)) {
+		const assignments = scopeAssignments(receiver.scope, data.assignments);
+		const works = (date: IsoDate) => isWorkday({ ...data, assignments }, date);
+		const period = openPeriods(receiver, data.periodReports ?? [], today).at(-1);
+		if (!period || !works(today)) continue;
+		if (!periodDates(addDays(today, 1), period.to).some(works)) count += 1;
+	}
+	return count;
+};
+
 /** The notification for a due reminder, or null when there is nothing to remind of. */
 export function reminderNotice(
 	check: Check,
@@ -176,11 +208,12 @@ export function reminderNotice(
 			};
 		}
 		case 'report': {
-			const count = unsentThisWeek(data, today);
+			const periods = (data.scopedReceivers ?? []).some((r) => !r.archived);
+			const count = periods ? dueToday(data, today) : unsentThisWeek(data, today);
 			if (count === 0) return null;
 			return {
 				kind: check.kind,
-				title: 'Veckorapporten är inte skickad',
+				title: periods ? 'Rapporten är inte skickad' : 'Veckorapporten är inte skickad',
 				body: `${count} mottagare väntar.`,
 				url: `/#/vecka/${isoWeekOf(today)}/sammanfattning`,
 				action: 'Öppna veckan'

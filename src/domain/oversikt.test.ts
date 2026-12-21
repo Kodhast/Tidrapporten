@@ -10,7 +10,9 @@ import {
 	employer,
 	hm,
 	receiver,
+	receiverReport,
 	report,
+	scopedReceiver,
 	work
 } from './testdata.ts';
 import type { Entry } from './types.ts';
@@ -247,5 +249,67 @@ describe('isFlexNegative', () => {
 		expect(isFlexNegative(-3)).toBe(false);
 		expect(isFlexNegative(-4)).toBe(true);
 		expect(isFlexNegative(hm('-1:30'))).toBe(true);
+	});
+});
+
+// Reports per period (ADR 0024). Week 47 was worked 42:30 and week 48 is running.
+describe('overview with receivers on the top level (ADR 0024)', () => {
+	const employed = { ...a1, employerId: 'g1' };
+	const periods = (overrides: Partial<OverviewInput> = {}) =>
+		input({
+			assignments: [employed],
+			scopedReceivers: [scopedReceiver()],
+			periodReports: [receiverReport('2026-11-09', '2026-11-15', 'sent')],
+			...overrides
+		});
+
+	it('counts an ended period with time that is not sent, and not the running one', () => {
+		// The last sent period ended on 15 November: 16–22 has ended and has time, 23–29 runs.
+		const result = overview(periods());
+		expect(result.unsent).toBe(1);
+		expect(result.oldestUnsent).toBe('2026-W47');
+	});
+
+	it('asks for nothing once the period is sent, and no longer for the old receivers', () => {
+		const sent = [
+			receiverReport('2026-11-09', '2026-11-15', 'sent'),
+			receiverReport('2026-11-16', '2026-11-22', 'sent', { byAssignment: { a1: hm('42:00') } })
+		];
+		const result = overview(periods({ periodReports: sent }));
+		// The receiver below the assignment has no sent week 47, which no longer counts.
+		expect(result.unsent).toBe(0);
+		expect(result.oldestUnsent).toBeNull();
+		// Week 47: 42:30 − 42:00 reported = +0:30. Week 48 so far +1:00, as open.
+		expect(result.perAssignment[0]!.balance).toBe(hm('1:30'));
+	});
+
+	it('begins with this week before the receiver’s first sent report', () => {
+		expect(overview(periods({ periodReports: [] })).unsent).toBe(0);
+	});
+
+	it('leaves out a period without time and archived receivers, and asks for an unlocked report', () => {
+		expect(overview(periods({ entries: week48 })).unsent).toBe(0);
+		const unlocked = [
+			receiverReport('2026-11-09', '2026-11-15', 'sent'),
+			receiverReport('2026-11-16', '2026-11-22', 'unlocked', { byAssignment: { a1: 0 } })
+		];
+		expect(overview(periods({ periodReports: unlocked }))).toMatchObject({
+			unsent: 1,
+			oldestUnsent: '2026-W47'
+		});
+		// With only an archived receiver the receivers below the assignments ask as before: week 47.
+		expect(
+			overview(periods({ scopedReceivers: [scopedReceiver({ archived: true })] })).unsent
+		).toBe(1);
+		expect(
+			overview(
+				periods({
+					scopedReceivers: [
+						scopedReceiver({ archived: true }),
+						scopedReceiver({ id: 'm2', scope: { kind: 'customer', id: 'k9' } })
+					]
+				})
+			).unsent
+		).toBe(0);
 	});
 });

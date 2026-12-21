@@ -6,8 +6,21 @@ import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { reminderEffects } from '../../firebase-functions/src/paminnelser-effekter.ts';
 import { runReminders, type ReminderEffects } from '../../firebase-functions/src/paminnelser.ts';
-import { assignmentCodec, legacyReceiverCodec } from '../../src/data/dokument.ts';
-import { assignment, at, receiver } from '../../src/domain/testdata.ts';
+import {
+	assignmentCodec,
+	legacyReceiverCodec,
+	legacyReportCodec,
+	receiverCodec,
+	reportCodec
+} from '../../src/data/dokument.ts';
+import {
+	assignment,
+	at,
+	receiver,
+	receiverReport,
+	report,
+	scopedReceiver
+} from '../../src/domain/testdata.ts';
 import { EMULATOR_HOST, EMULATOR_PORTS, EMULATOR_PROJECT_ID } from '../../src/firebase/config.ts';
 
 // An own user, since the emulator test files run side by side against one database.
@@ -58,5 +71,31 @@ describe('the reminder function against Firestore', () => {
 			'timerRunning_2026-11-26': now
 		});
 		expect(await runReminders(at('2026-11-26', '19:20'), effects)).toBe(0);
+	});
+
+	it('reminds of a period on its last workday, with both kinds of report in the collection (ADR 0024)', async () => {
+		await put('assignments/a1', assignmentCodec.toData(assignment({ employerId: 'g1' })));
+		await put('assignments/a1/receivers/r1', legacyReceiverCodec.toData(receiver()));
+		await put('receivers/m1', receiverCodec.toData(scopedReceiver()));
+		await put(
+			'reports/a1_r1_2026-W38',
+			legacyReportCodec.toData(report('2026-W38', 'sent', [480, 480, 480, 480, 480, 0, 0]))
+		);
+		await put(
+			'reports/m1_2026-09-21',
+			reportCodec.toData(receiverReport('2026-09-21', '2026-09-27', 'sent'))
+		);
+		await put('devices/d1', { fcmToken: 'token-1', label: 'Chrome på Android' });
+		const send = vi.fn<ReminderEffects['send']>(async () => []);
+		const effects = { ...reminderEffects, send, info: vi.fn(), error: vi.fn() };
+		// Tuesday 29 September: the period 28–30 September has a workday left.
+		expect(await runReminders(at('2026-09-29', '15:05'), effects)).toBe(0);
+		// Wednesday is the month's last day.
+		expect(await runReminders(at('2026-09-30', '15:05'), effects)).toBe(1);
+		expect(effects.error).not.toHaveBeenCalled();
+		expect(send.mock.calls[0]![1]).toMatchObject({
+			title: 'Rapporten är inte skickad',
+			body: '1 mottagare väntar.'
+		});
 	});
 });

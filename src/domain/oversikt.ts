@@ -2,10 +2,19 @@
 // norm, today's time against today's norm and the reports not yet sent. Everything is counted by
 // the functions in flex.ts and norm.ts; this only gathers it for the view.
 import { employmentFlex, type CountedAssignment } from './anstallning.ts';
-import { assignmentFlex, firstReceiver, timeByDay, type AbsenceCountings } from './flex.ts';
+import {
+	actualOn,
+	assignmentFlex,
+	firstReceiver,
+	flexReports,
+	timeByDay,
+	type AbsenceCountings
+} from './flex.ts';
 import type { FreeDays } from './helgdagar.ts';
 import { normMinutes } from './norm.ts';
 import { termsIn } from './perioder.ts';
+import { scopeAssignments } from './periodforslag.ts';
+import { openPeriods, periodDates } from './rapportperiod.ts';
 import { dateOf, daysOfWeek, isoWeekOf } from './tid.ts';
 import { runningEntry } from './timer.ts';
 import type {
@@ -17,6 +26,8 @@ import type {
 	Minutes,
 	LegacyReceiver,
 	LegacyReport,
+	Receiver,
+	Report,
 	Timer,
 	UtcMillis
 } from './types.ts';
@@ -29,6 +40,13 @@ export interface OverviewInput {
 	receivers: Readonly<Record<Id, readonly LegacyReceiver[]>>;
 	entries: readonly Entry[];
 	reports: readonly LegacyReport[];
+	/**
+	 * The receivers on the top level and their reports per period (ADR 0024). Once there is such a
+	 * receiver, the reports that are not sent are counted per period and the receivers below the
+	 * assignments no longer ask for any.
+	 */
+	scopedReceivers?: readonly Receiver[];
+	periodReports?: readonly Report[];
 	freeDays: FreeDays;
 	countings: AbsenceCountings;
 	/** The running timer counts as time up to now, and nothing in a pause (issue 95). */
@@ -68,7 +86,7 @@ export interface Overview {
 	/** Today's actual time and norm over all assignments. */
 	todayActual: Minutes;
 	todayNorm: Minutes;
-	/** Reports per receiver and ended week with time that are not sent. */
+	/** Reports per receiver and ended week, or ended period (ADR 0024), with time that are not sent. */
 	unsent: number;
 	/** The earliest ended week with a report that is not sent, or null (issue 141). */
 	oldestUnsent: IsoWeek | null;
@@ -84,6 +102,10 @@ export const overview = (input: OverviewInput): Overview => {
 	const week = isoWeekOf(today);
 	const running = runningEntry(input.timer, now);
 	const entries = running ? [...input.entries, running] : input.entries;
+	const scoped = input.scopedReceivers ?? [];
+	// Archived receivers still count for flex, but ask for nothing and take nothing over.
+	const asking = scoped.filter((r) => !r.archived);
+	const periodReports = input.periodReports ?? [];
 	const counted = new Map<Id, CountedAssignment>(
 		input.assignments.map((assignment) => {
 			const receivers = input.receivers[assignment.id] ?? [];
@@ -99,6 +121,7 @@ export const overview = (input: OverviewInput): Overview => {
 				freeDays,
 				countings,
 				firstReports,
+				periodReports: flexReports(assignment, scoped, periodReports),
 				now
 			});
 			const days = timeByDay(assignment, entries, freeDays, countings);
@@ -124,7 +147,8 @@ export const overview = (input: OverviewInput): Overview => {
 			const workedWeeks = new Set(
 				[...days].filter(([, d]) => d.bySubject.size > 0).map(([date]) => isoWeekOf(date))
 			);
-			for (const worked of workedWeeks) {
+			// The receivers on the top level take over the asking (ADR 0024).
+			for (const worked of asking.length > 0 ? [] : workedWeeks) {
 				if (worked >= week) continue;
 				for (const receiver of receivers.filter((r) => !r.archived)) {
 					// An unlocked report is being changed and must be sent again.
@@ -140,10 +164,33 @@ export const overview = (input: OverviewInput): Overview => {
 				assignment,
 				balance: [...byWeek.values()].reduce((sum, f) => sum + f, assignment.openingFlex),
 				weekFlex: byWeek.get(week) ?? 0,
-				weekActual: dates.reduce((sum, d) => sum + (days.get(d)?.actual ?? 0), 0),
+				weekActual: actualOn(days, dates),
 				weekNorm: dates.reduce((sum, d) => sum + normMinutes(assignment, d, freeDays), 0)
 			};
 		});
+	// A receiver's period that has ended, has time in its scope and is not sent. Before its first
+	// sent report the receiver's periods begin with this week, so nothing older is asked for. An
+	// unlocked report is being changed and must be sent again.
+	const ask = (first: IsoWeek) => {
+		unsent += 1;
+		if (oldestUnsent === null || first < oldestUnsent) oldestUnsent = first;
+	};
+	for (const receiver of asking) {
+		for (const report of periodReports) {
+			if (report.receiverId === receiver.id && report.status === 'unlocked' && report.to < today)
+				ask(isoWeekOf(report.from));
+		}
+		const inScope = scopeAssignments(receiver.scope, input.assignments).map(
+			(a) => counted.get(a.id)!.days
+		);
+		for (const period of openPeriods(receiver, periodReports, today)) {
+			if (period.to >= today) continue;
+			const worked = periodDates(period.from, period.to).some((date) =>
+				inScope.some((days) => (days.get(date)?.bySubject.size ?? 0) > 0)
+			);
+			if (worked) ask(isoWeekOf(period.from));
+		}
+	}
 	const employments: EmploymentOverview[] = [];
 	const byEmployment = new Set<Id>();
 	// The assignments' weeks after an employment has ended count on their own again.

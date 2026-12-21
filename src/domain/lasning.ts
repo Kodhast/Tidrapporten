@@ -1,7 +1,21 @@
-// Locking (ADR 0012): which changes touch a sent week and what must then be logged. The
-// Firestore rules enforce the same for reports; this lets the app ask for a reason first.
+// Locking (ADR 0012, ADR 0024): which changes touch a sent week or a sent period and what must
+// then be logged. The Firestore rules enforce the same for reports; this lets the app ask for a
+// reason first.
+import { inScope } from './periodforslag.ts';
+import { isClosed, type Span } from './rapportperiod.ts';
 import { dateOf, isoWeekOf } from './tid.ts';
-import type { ChangeAction, Entry, Id, IsoWeek, LegacyReport, ReportStatus } from './types.ts';
+import type {
+	Assignment,
+	ChangeAction,
+	Entry,
+	Id,
+	IsoDate,
+	IsoWeek,
+	LegacyReport,
+	Receiver,
+	Report,
+	ReportStatus
+} from './types.ts';
 
 export type WeekStatus = 'open' | 'sent' | 'unlocked';
 
@@ -22,39 +36,93 @@ export const weekStatus = (
 	return 'open';
 };
 
-/** The ISO weeks an entry falls in; an interval over Sunday midnight falls in two. */
-export const weeksOfEntry = (entry: Entry): IsoWeek[] => {
-	if (entry.time.kind === 'allDay') return [isoWeekOf(entry.time.date)];
+/** The local days an entry falls on; an interval over midnight falls on two. */
+export const datesOfEntry = (entry: Entry): IsoDate[] => {
+	if (entry.time.kind === 'allDay') return [entry.time.date];
 	// The end is exclusive: an interval that ends at midnight belongs to the day before.
-	const weeks = [isoWeekOf(dateOf(entry.time.start)), isoWeekOf(dateOf(entry.time.end - 1))];
-	return [...new Set(weeks)];
+	return [...new Set([dateOf(entry.time.start), dateOf(entry.time.end - 1)])];
+};
+
+/** The ISO weeks an entry falls in; an interval over Sunday midnight falls in two. */
+export const weeksOfEntry = (entry: Entry): IsoWeek[] => [
+	...new Set(datesOfEntry(entry).map(isoWeekOf))
+];
+
+/** What decides which days are locked by a period (ADR 0024). */
+export interface PeriodLocks {
+	assignments: readonly Assignment[];
+	receivers: readonly Receiver[];
+	reports: readonly Report[];
+}
+
+/**
+ * The closed reports that lock the day for the assignment: those whose period holds the day, to a
+ * receiver whose scope covers the assignment. A report to an archived receiver still locks.
+ */
+export const lockingReports = (locks: PeriodLocks, assignmentId: Id, date: IsoDate): Report[] => {
+	const assignment = locks.assignments.find((a) => a.id === assignmentId);
+	if (!assignment) return [];
+	const covering = new Set(
+		locks.receivers.filter((r) => inScope(r.scope, assignment)).map((r) => r.id)
+	);
+	return locks.reports.filter(
+		(r) => covering.has(r.receiverId) && isClosed(r) && r.from <= date && date <= r.to
+	);
+};
+
+/** As `weekStatus`, for a day: `sent` wins over `unlocked`. */
+export const dayStatus = (locks: PeriodLocks, assignmentId: Id, date: IsoDate): WeekStatus => {
+	const statuses = lockingReports(locks, assignmentId, date).map((r) => r.status);
+	if (statuses.includes('sent')) return 'sent';
+	return statuses.includes('unlocked') ? 'unlocked' : 'open';
 };
 
 export interface EntryLogNeed {
-	/** The change touches a sent or unlocked week, so the app writes a log entry with it. */
+	/** The change touches a sent or unlocked week or period, so the app writes a log entry with it. */
 	logged: boolean;
 	action: ChangeAction;
 	/** The first sent or unlocked week the change touches, for the log entry. */
 	week: IsoWeek | null;
+	/**
+	 * The earliest closed period the change touches, for the log entry, when it touches no such
+	 * week: a log entry names a week or a period, not both.
+	 */
+	period: Span | null;
 }
 
 /**
  * Whether creating, changing or deleting an entry must be logged: it must when the entry before
- * or after falls in a week that is sent for its assignment. The reason may be empty.
+ * or after falls in a week that is sent for its assignment, or on a day that a sent period locks
+ * for it (`periods`, ADR 0024). The reason may be empty.
  */
 export const entryChange = (
 	before: Entry | null,
 	after: Entry | null,
-	reports: readonly LegacyReport[]
+	reports: readonly LegacyReport[],
+	periods?: PeriodLocks
 ): EntryLogNeed => {
 	const action: ChangeAction = before === null ? 'create' : after === null ? 'delete' : 'update';
-	const sentWeeks = [before, after]
-		.filter((e): e is Entry => e !== null)
+	const entries = [before, after].filter((e): e is Entry => e !== null);
+	const sentWeeks = entries
 		.flatMap((e) =>
 			weeksOfEntry(e).filter((week) => weekStatus(reports, e.assignmentId, week) !== 'open')
 		)
 		.sort();
-	return { logged: sentWeeks.length > 0, action, week: sentWeeks[0] ?? null };
+	const closed = periods
+		? entries
+				.flatMap((e) =>
+					datesOfEntry(e).flatMap((date) => lockingReports(periods, e.assignmentId, date))
+				)
+				.sort((a, b) => a.from.localeCompare(b.from) || a.id.localeCompare(b.id))
+		: [];
+	const week = sentWeeks[0] ?? null;
+	const first = closed[0];
+	return {
+		logged: week !== null || first !== undefined,
+		action,
+		week,
+		period: week === null && first ? { from: first.from, to: first.to } : null
+	};
 };
 
 export type ReportChange =

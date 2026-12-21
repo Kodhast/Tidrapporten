@@ -4,6 +4,7 @@ import { freeDaysByDate } from './helgdagar.ts';
 import {
 	dueChecks,
 	flexSentKey,
+	isReportTime,
 	keepHandled,
 	reminderNotice,
 	type Check,
@@ -16,7 +17,9 @@ import {
 	at,
 	employer,
 	receiver,
+	receiverReport,
 	report,
+	scopedReceiver,
 	work
 } from './testdata.ts';
 import type { Settings } from './types.ts';
@@ -58,6 +61,16 @@ describe('dueChecks', () => {
 		expect(keys(dueChecks(at('2026-11-27', '15:10'), settings, new Set()))).toEqual([
 			'report_2026-W48'
 		]);
+	});
+
+	it('looks at the report every day at 15:00 for a user with periods (ADR 0024)', () => {
+		// Which day the report is due is for reminderNotice: it depends on the receivers.
+		const thursday = at('2026-11-26', '15:10');
+		expect(isReportTime(thursday, settings)).toBe(true);
+		expect(isReportTime(at('2026-11-26', '14:50'), settings)).toBe(false);
+		expect(isReportTime(thursday, { ...settings, reportReminderFridayAt: null })).toBe(false);
+		expect(keys(dueChecks(thursday, settings, new Set(), true))).toEqual(['report_2026-11-26']);
+		expect(dueChecks(thursday, settings, new Set(['report_2026-11-26']), true)).toEqual([]);
 	});
 
 	it('takes nothing that is turned off, and the empty day at 09:30 without "no timer"', () => {
@@ -219,6 +232,73 @@ describe('reminderNotice', () => {
 		expect(reminderNotice(check('report'), allSent, settings)).toBeNull();
 		const archived = data({ now, receivers: { a1: [receiver({ archived: true })] } });
 		expect(reminderNotice(check('report'), archived, settings)).toBeNull();
+	});
+
+	// Week 40 of 2026 is 28 September to 4 October: the employer's period ends with the month, on
+	// Wednesday, and the next one on Sunday. Week 53 is 28 December to 3 January, where New Year's
+	// Eve and New Year's Day are free.
+	describe('report per period (ADR 0024)', () => {
+		const employed = [assignment({ employerId: 'g1', customerId: 'k1' })];
+		const withReceivers = (day: string, overrides: Partial<ReminderData> = {}) =>
+			data({
+				now: at(day, '15:00'),
+				assignments: employed,
+				scopedReceivers: [scopedReceiver()],
+				periodReports: [],
+				...overrides
+			});
+		const notice = (d: ReminderData) => reminderNotice(check('report'), d, settings);
+
+		it('reminds on the period’s last workday: the month’s last day, then Friday', () => {
+			expect(notice(withReceivers('2026-09-29'))).toBeNull();
+			expect(notice(withReceivers('2026-09-30'))).toEqual({
+				kind: 'report',
+				title: 'Rapporten är inte skickad',
+				body: '1 mottagare väntar.',
+				url: '/#/vecka/2026-W40/sammanfattning',
+				action: 'Öppna veckan'
+			});
+			const sent = [receiverReport('2026-09-28', '2026-09-30', 'sent')];
+			// Sent: nothing more that day. The next period, 1–4 October, is due on Friday.
+			expect(notice(withReceivers('2026-09-30', { periodReports: sent }))).toBeNull();
+			expect(notice(withReceivers('2026-10-01', { periodReports: sent }))).toBeNull();
+			expect(notice(withReceivers('2026-10-02', { periodReports: sent }))?.body).toBe(
+				'1 mottagare väntar.'
+			);
+		});
+
+		it('follows the week for a receiver that does not break at the month’s end', () => {
+			const weekly = { scopedReceivers: [scopedReceiver({ breakAtMonthEnd: false })] };
+			expect(notice(withReceivers('2026-09-30', weekly))).toBeNull();
+			expect(notice(withReceivers('2026-10-02', weekly))).not.toBeNull();
+		});
+
+		it('takes the last workday before free days at the period’s end', () => {
+			// 28–31 December: Thursday is New Year's Eve, so Wednesday is the last workday.
+			expect(notice(withReceivers('2026-12-29'))).toBeNull();
+			expect(notice(withReceivers('2026-12-30'))).not.toBeNull();
+			expect(notice(withReceivers('2026-12-31'))).toBeNull();
+		});
+
+		it('counts each receiver that is due, not archived ones or ones without work in scope', () => {
+			const receivers = [
+				scopedReceiver(),
+				scopedReceiver({ id: 'm2', scope: { kind: 'customer', id: 'k1' }, breakAtMonthEnd: false }),
+				scopedReceiver({ id: 'm3', scope: { kind: 'customer', id: 'k2' }, breakAtMonthEnd: false }),
+				scopedReceiver({ id: 'm4', archived: true })
+			];
+			const sent = [receiverReport('2026-09-28', '2026-09-30', 'sent')];
+			expect(
+				notice(withReceivers('2026-10-02', { scopedReceivers: receivers, periodReports: sent }))
+					?.body
+			).toBe('2 mottagare väntar.');
+		});
+
+		it('no longer asks for the receivers below the assignments', () => {
+			// Friday 27 November with an unsent week below the assignment, and a sent period.
+			const sent = [receiverReport('2026-11-23', '2026-11-29', 'sent')];
+			expect(notice(withReceivers('2026-11-27', { periodReports: sent }))).toBeNull();
+		});
 	});
 
 	it('flex: over the limit on either side, not at it', () => {

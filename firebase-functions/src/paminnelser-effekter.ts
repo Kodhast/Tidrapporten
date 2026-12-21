@@ -14,6 +14,8 @@ import {
 	freeDayCodec,
 	legacyReceiverCodec,
 	legacyReportCodec,
+	receiverCodec,
+	reportCodec,
 	settingsCodec,
 	timerCodec,
 	type Codec
@@ -21,7 +23,7 @@ import {
 import { absenceCountings } from '../../src/domain/flex.ts';
 import { freeDaysByDate } from '../../src/domain/helgdagar.ts';
 import { dateOf } from '../../src/domain/tid.ts';
-import type { LegacyReceiver, LegacyReport } from '../../src/domain/types.ts';
+import type { LegacyReceiver, LegacyReport, Report } from '../../src/domain/types.ts';
 import type { ReminderEffects } from './paminnelser.ts';
 
 const userDoc = (uid: string, path: string) => getFirestore().doc(`users/${uid}/${path}`);
@@ -35,6 +37,12 @@ const all = async <T>(path: string, codec: Codec<T>, parentId?: string): Promise
 const weekReports = async (uid: string): Promise<LegacyReport[]> =>
 	(await getFirestore().collection(`users/${uid}/reports`).where('week', '>=', '').get()).docs.map(
 		(d) => legacyReportCodec.fromData(d.id, d.data())
+	);
+
+/** The reports per period (ADR 0024): those with an end. */
+const periodReportsOf = async (uid: string): Promise<Report[]> =>
+	(await getFirestore().collection(`users/${uid}/reports`).where('to', '>=', '').get()).docs.map(
+		(d) => reportCodec.fromData(d.id, d.data())
 	);
 
 /** Tokens Cloud Messaging answers that it no longer knows: the device is gone. */
@@ -63,6 +71,15 @@ export const reminderEffects: ReminderEffects = {
 			updatedAt: FieldValue.serverTimestamp()
 		});
 	},
+	usesPeriods: async (uid) =>
+		!(
+			await getFirestore()
+				.collection(`users/${uid}/receivers`)
+				.where('archived', '==', false)
+				.limit(1)
+				.select()
+				.get()
+		).empty,
 	load: async (uid, now) => {
 		const base = `users/${uid}`;
 		const [
@@ -74,7 +91,9 @@ export const reminderEffects: ReminderEffects = {
 			pauses,
 			breaks,
 			timer,
-			employers
+			employers,
+			scopedReceivers,
+			periodReports
 		] = await Promise.all([
 			all(`${base}/assignments`, assignmentCodec),
 			all(`${base}/entries`, entryCodec),
@@ -84,7 +103,9 @@ export const reminderEffects: ReminderEffects = {
 			getFirestore().collection(`${base}/pauses`).select().get(),
 			all(`${base}/breaks`, breakCodec),
 			userDoc(uid, 'state/timer').get(),
-			all(`${base}/employers`, employerCodec)
+			all(`${base}/employers`, employerCodec),
+			all(`${base}/receivers`, receiverCodec),
+			periodReportsOf(uid)
 		]);
 		const receivers: Record<string, LegacyReceiver[]> = Object.fromEntries(
 			await Promise.all(
@@ -103,6 +124,8 @@ export const reminderEffects: ReminderEffects = {
 			receivers,
 			entries,
 			reports,
+			scopedReceivers,
+			periodReports,
 			freeDays: freeDaysByDate(freeDays),
 			countings: absenceCountings(absenceTypes),
 			timer: timer.exists ? timerCodec.fromData('timer', timer.data()!) : null,
