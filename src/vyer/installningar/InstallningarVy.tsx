@@ -7,7 +7,9 @@ import type { Assignment, Customer, Employer, Id } from '../../domain/types.ts';
 import { useKonto } from '../konto';
 import { goBackOrHome, href } from '../rutter.ts';
 import { OfflineNotice } from './delar';
+import { Byte } from './Byte';
 import { Export, type RestoreResult } from './Export';
+import type { MoveResult } from '../../data/flytt.ts';
 import type { ExportFile } from '../../data/exportformat.ts';
 
 export interface InstallningarVyProps {
@@ -21,6 +23,8 @@ export interface InstallningarVyProps {
 	onExport: () => Promise<void>;
 	onRestore: (file: ExportFile) => Promise<RestoreResult>;
 	onEmpty: () => Promise<void>;
+	/** Moves the account to a report per receiver (ADR 0024); undefined for one that is moved. */
+	onMove?: () => Promise<MoveResult>;
 }
 
 /** Archived last, otherwise in the user's order. */
@@ -37,7 +41,8 @@ export function InstallningarVy({
 	online,
 	onExport,
 	onRestore,
-	onEmpty
+	onEmpty,
+	onMove
 }: InstallningarVyProps) {
 	const { account } = useKonto();
 	// The built-in internal assignment is shown as its employer's internal codes (ADR 0024).
@@ -167,6 +172,7 @@ export function InstallningarVy({
 					</div>
 				</section>
 
+				<Byte online={online} onMove={onMove} />
 				<Export online={online} onExport={onExport} onRestore={onRestore} onEmpty={onEmpty} />
 			</div>
 		</>

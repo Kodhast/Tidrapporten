@@ -207,6 +207,21 @@ describe('openPeriods', () => {
 		]);
 	});
 
+	it('begins where the receiver was made to begin, so that its first week stays asked for', () => {
+		// Made on Wednesday 7 October: the week of 5 October waits also when the next has begun.
+		const made = { ...weekly, firstFrom: '2026-10-05' };
+		expect(openPeriods(made, [], '2026-10-14')).toEqual([
+			{ from: '2026-10-05', to: '2026-10-11' },
+			{ from: '2026-10-12', to: '2026-10-18' }
+		]);
+		// Made to begin next week, since this one was reported the old way: nothing is open yet.
+		expect(openPeriods({ ...weekly, firstFrom: '2026-10-12' }, [], '2026-10-10')).toEqual([]);
+		// After a closed report the periods follow it.
+		expect(openPeriods({ ...weekly, firstFrom: '2026-09-07' }, [sent], '2026-09-30')).toEqual([
+			{ from: '2026-09-28', to: '2026-10-04' }
+		]);
+	});
+
 	it('ends a period where its draft says, so two weeks are not asked for after one', () => {
 		const draft = receiverReport('2026-09-28', '2026-10-11', 'draft');
 		expect(openPeriods(weekly, [sent, draft], '2026-10-07')).toEqual([

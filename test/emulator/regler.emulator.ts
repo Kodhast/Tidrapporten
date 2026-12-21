@@ -1980,6 +1980,17 @@ describe('receivers on the top level (ADR 0024)', () => {
 		await denied(setDoc(ref(), raw(overrides)));
 	});
 
+	it('takes a receiver with or without the day its first period begins, but not another value', async () => {
+		await allowed(setDoc(ref(), without(raw(), 'firstFrom')));
+		await allowed(setDoc(at(owner(), 'receivers/m2'), raw({ firstFrom: '2026-12-14' })));
+		await denied(setDoc(at(owner(), 'receivers/m3'), raw({ firstFrom: '14 dec' })));
+	});
+
+	it('refuses to create a receiver that is there, so that a move made twice fails', async () => {
+		await allowed(setDoc(ref(), raw()));
+		await denied(setDoc(ref(), raw({ name: 'En gång till' })));
+	});
+
 	it('refuses a receiver without the month-end setting', async () => {
 		await denied(setDoc(ref(), without(raw(), 'breakAtMonthEnd')));
 	});

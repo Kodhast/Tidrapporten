@@ -101,8 +101,11 @@ describe('receivers and reports per period (ADR 0024)', () => {
 			scope: { kind: 'assignment', id: '' },
 			rows: [],
 			mapping: {},
-			breakAtMonthEnd: false
+			breakAtMonthEnd: false,
+			// A receiver from before the field begins with the current week.
+			firstFrom: null
 		});
+		expect(receiverCodec.fromData('m1', { firstFrom: '2026-12-14' }).firstFrom).toBe('2026-12-14');
 		expect(receiverCodec.toData(receiverCodec.fromData('m1', {}))).not.toHaveProperty('id');
 	});
 });

@@ -325,6 +325,7 @@ export const receiverCodec: Codec<Receiver> = {
 		rows: list(d.rows).map(receiverCode),
 		mapping: stringMap(d.mapping),
 		breakAtMonthEnd: bool(d.breakAtMonthEnd),
+		firstFrom: strOrNull(d.firstFrom),
 		archived: bool(d.archived),
 		order: int(d.order)
 	})

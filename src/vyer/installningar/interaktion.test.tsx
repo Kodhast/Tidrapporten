@@ -9,6 +9,9 @@ import { assignment, code, customer, employer } from '../../domain/testdata.ts';
 import type { LegacyReceiver } from '../../domain/types.ts';
 import { useRoute } from '../rutter.ts';
 import { exportFile } from '../../data/exportformat.ts';
+import { MoveRefusedError } from '../../data/flytt.ts';
+import { scopedReceiver } from '../../domain/testdata.ts';
+import { Byte } from './Byte';
 import { Export } from './Export';
 import { FranvaroVy } from './FranvaroVy';
 import { MottagareVy } from './MottagareVy';
@@ -1177,5 +1180,64 @@ describe('archiving and deleting what was added (#80)', () => {
 		await confirmDelete(user, 'frånvarotypen');
 		expect(onDeleteAbsenceType).toHaveBeenCalledWith('komptid');
 		await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+	});
+});
+
+describe('Byte', () => {
+	const open = async (user: ReturnType<typeof userEvent.setup>) => {
+		await user.click(screen.getByRole('button', { name: 'Byt till rapport per mottagare' }));
+		return screen.findByRole('alertdialog', { name: 'Byta till rapport per mottagare?' });
+	};
+
+	it('shows nothing for an account that is moved', () => {
+		const { container } = render(<Byte online />);
+		expect(container.textContent).toBe('');
+	});
+
+	it('moves after a confirmation and says who got a report and who was left', async () => {
+		const user = userEvent.setup();
+		const onMove = vi.fn().mockResolvedValue({
+			receivers: [scopedReceiver()],
+			left: ['Mellanhand'],
+			unreported: ['Uppdrag C']
+		});
+		const { rerender } = render(<Byte online onMove={onMove} />);
+		const dialog = await open(user);
+		expect(dialog.textContent).toContain('Först laddas en kopia av all data ner.');
+		expect(onMove).not.toHaveBeenCalled();
+		await user.click(within(dialog).getByRole('button', { name: 'Ladda ner och byt' }));
+		expect(await screen.findByText('Kontot rapporterar nu per mottagare')).toBeTruthy();
+		expect(
+			screen.getByText(/Exempelkonsult AB har fått sin rapport.*Inte flyttade: Mellanhand\./)
+		).toBeTruthy();
+		expect(
+			screen.getByText(/Uppdrag utan arbetsgivare kommer inte med i någon rapport: Uppdrag C\./)
+		).toBeTruthy();
+		// The account is moved now: the result stays, the button does not.
+		rerender(<Byte online />);
+		expect(screen.getByText('Kontot rapporterar nu per mottagare')).toBeTruthy();
+		expect(screen.queryByRole('button', { name: 'Byt till rapport per mottagare' })).toBeNull();
+	});
+
+	it('says why the move is refused, and when it fails', async () => {
+		const user = userEvent.setup();
+		const onMove = vi
+			.fn()
+			.mockRejectedValueOnce(new MoveRefusedError('unlocked'))
+			.mockRejectedValueOnce(new Error('unavailable'));
+		render(<Byte online onMove={onMove} />);
+		await user.click(within(await open(user)).getByRole('button', { name: 'Ladda ner och byt' }));
+		expect(await screen.findByText('En veckorapport är upplåst')).toBeTruthy();
+		await user.click(within(await open(user)).getByRole('button', { name: 'Ladda ner och byt' }));
+		expect(await screen.findByText('Det gick inte att byta')).toBeTruthy();
+	});
+
+	it('waits for the network', () => {
+		render(<Byte online={false} onMove={vi.fn()} />);
+		expect(
+			screen
+				.getByRole('button', { name: 'Byt till rapport per mottagare' })
+				.hasAttribute('disabled')
+		).toBe(true);
 	});
 });

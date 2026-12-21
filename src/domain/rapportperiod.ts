@@ -10,6 +10,9 @@ export const MAX_PERIOD_DAYS = 14;
 export const periodDates = (from: IsoDate, to: IsoDate): IsoDate[] =>
 	Array.from({ length: Math.max(0, daysBetween(from, to) + 1) }, (_, i) => addDays(from, i));
 
+/** The Monday of the date's week. */
+export const mondayOf = (date: IsoDate): IsoDate => addDays(date, 1 - weekday(date));
+
 /** The Sunday that ends the ISO week of the day. */
 export const sundayOf = (date: IsoDate): IsoDate => addDays(date, 7 - weekday(date));
 
@@ -86,16 +89,21 @@ export const nextPeriodFrom = (
 /**
  * The receiver's periods that are not closed, in a row: from the day after its last closed report
  * up to the period `today` lies in. A period ends where its draft says, when the owner has set
- * another end, and else as suggested. Before its first closed report the periods begin with this
- * week's Monday, so nothing older is asked for.
+ * another end, and else as suggested. Before its first closed report the periods begin
+ * where the receiver was made to begin (`firstFrom`), so that a week that is not reported stays
+ * asked for; an older receiver without it begins with this week's Monday.
  */
 export const openPeriods = (
-	receiver: Pick<Receiver, 'id' | 'breakAtMonthEnd'>,
+	receiver: Pick<Receiver, 'id' | 'breakAtMonthEnd'> & Partial<Pick<Receiver, 'firstFrom'>>,
 	reports: readonly Report[],
 	today: IsoDate
 ): Span[] => {
 	const spans: Span[] = [];
-	let from = nextPeriodFrom(reports, receiver.id, addDays(today, 1 - weekday(today)));
+	let from = nextPeriodFrom(
+		reports,
+		receiver.id,
+		receiver.firstFrom ?? addDays(today, 1 - weekday(today))
+	);
 	while (from <= today) {
 		const start = from;
 		const draft = reports.find(

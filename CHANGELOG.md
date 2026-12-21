@@ -3,6 +3,18 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 1.34.0
+
+- Bytet till rapport per mottagare görs i appen (beslut 0024, issue 164): Inställningar →
+  Rapportering → Byt till rapport per mottagare. En kopia av all data laddas ner först.
+  Arbetsgivaren får en mottagare med raderna från uppdragen, och varje kund som fick en rapport
+  får sin. Skickade veckor rörs inte, det nya flödet börjar med innevarande vecka (veckan efter
+  om den redan är skickad), och bytet görs inte medan en veckorapport är upplåst. Andra mottagare än arbetsgivaren och kunden
+  flyttas inte.
+- En ny mottagares första period ligger fast på veckan då mottagaren skapades. Förut flyttade
+  den fram till innevarande vecka tills den första rapporten var skickad, så en vecka som inte
+  rapporterades i tid slutade efterfrågas.
+
 ## 1.33.0
 
 - Guiden går vidare till nästa mottagare (beslut 0024, issue 162), för konton vars mottagare
