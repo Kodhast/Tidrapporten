@@ -1,7 +1,7 @@
 // Connects the guide for a period to Firestore (ADR 0024, issue 149). The cells changed by hand
 // and the chosen mode are saved as a draft at once, so that the period looks the same on every
 // device; the rest of the table follows the suggestion until the report is marked as sent.
-import { Notice, TopBar } from '@kodhast/web-ui-react';
+import { ConfirmDialog, Notice, TopBar } from '@kodhast/web-ui-react';
 import type { Firestore } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
 import { employerCodec } from '../../data/dokument.ts';
@@ -133,15 +133,28 @@ export function RapporteraRutt({ db, uid, receiverId, from, online }: Rapportera
 	const unlocked = known?.stored?.status === 'unlocked';
 	// What is changed in an unlocked report, kept here until it is sent: a change to it is a locked
 	// change, logged once with the send.
+	// They belong to the unlock they were made after: another unlock, here or on another device,
+	// starts from the stored report again.
 	const [edits, setEdits] = useState<{
+		changeId: Id | null;
 		mode?: SuggestionMode;
 		overrides?: readonly ReportOverride[];
-	}>({});
+	}>({ changeId: null });
+	const live = unlocked && edits.changeId === (known?.stored?.lastChangeId ?? null) ? edits : null;
+	const dirty = live !== null && (live.mode !== undefined || live.overrides !== undefined);
+	const [leaving, setLeaving] = useState(false);
+	useEffect(() => {
+		if (!dirty) return;
+		const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+		window.addEventListener('beforeunload', warn);
+		return () => window.removeEventListener('beforeunload', warn);
+	}, [dirty]);
 	const isEmployer = known?.receiver.scope.kind === 'employer';
 	const balance = useBalance(db, uid, known, closed && isEmployer, now);
 
 	const weekRoute: Route = { view: 'vecka', week: isoWeekOf(from) };
-	const leave = () => goBackTo(weekRoute);
+	// Changes to an unlocked report are lost when the guide is left before it is sent again.
+	const leave = () => (dirty ? setLeaving(true) : goBackTo(weekRoute));
 	const exists =
 		known &&
 		(held ||
@@ -244,10 +257,9 @@ export function RapporteraRutt({ db, uid, receiverId, from, online }: Rapportera
 	const dates = periodDates(from, to);
 	const scope = scopeAssignments(receiver.scope, known.assignments);
 	const countings = absenceCountings(known.absenceTypes);
-	const mode: SuggestionMode =
-		(unlocked ? edits.mode : undefined) ?? stored?.mode ?? receiver.suggestionMode;
+	const mode: SuggestionMode = live?.mode ?? stored?.mode ?? receiver.suggestionMode;
 	const overrides: readonly ReportOverride[] =
-		(unlocked ? edits.overrides : undefined) ?? (stored && !closed ? stored.overrides : []);
+		live?.overrides ?? (stored && !closed ? stored.overrides : []);
 	const suggestion = suggestPeriod({
 		receiver,
 		from,
@@ -281,7 +293,7 @@ export function RapporteraRutt({ db, uid, receiverId, from, online }: Rapportera
 	const draft = (next: { mode?: SuggestionMode; overrides?: readonly ReportOverride[] }) => {
 		setProblem(null);
 		if (unlocked) {
-			setEdits({ ...edits, ...next });
+			setEdits({ ...live, changeId: stored?.lastChangeId ?? null, ...next });
 			return;
 		}
 		saveDraft(
@@ -307,7 +319,7 @@ export function RapporteraRutt({ db, uid, receiverId, from, online }: Rapportera
 			stored
 		)
 			.then(() => {
-				setEdits({});
+				setEdits({ changeId: null });
 				setStep(2);
 			})
 			.catch((error: unknown) => setProblem(error instanceof PeriodTakenError ? 'taken' : 'send'))
@@ -320,7 +332,7 @@ export function RapporteraRutt({ db, uid, receiverId, from, online }: Rapportera
 		setProblem(null);
 		unlockPeriodReport(db, uid, stored, reason)
 			.then(() => {
-				setEdits({});
+				setEdits({ changeId: null });
 				setStep(1);
 			})
 			.catch(() => setProblem('unlock'))
@@ -341,71 +353,81 @@ export function RapporteraRutt({ db, uid, receiverId, from, online }: Rapportera
 	const wholeWeek = isWholeWeek(from, to);
 	const name = wholeWeek ? label.split(' · ')[0]! : label;
 	return (
-		<RapporteraVy
-			title={
-				step === 2
-					? `${wholeWeek ? name : `Perioden ${name}`} är rapporterad`
-					: reportTitle({ from, to }, today)
-			}
-			subtitle={wholeWeek ? label.split(' · ')[1]! : daysSubtitle(dates, receiver.name)}
-			receiverName={receiver.name}
-			step={step}
-			onBack={() => (step === 1 ? setStep(0) : leave())}
-			onStep={setStep}
-			onLeave={leave}
-			days={reconcileDays({
-				dates,
-				assignments: scope,
-				entries: known.entries,
-				breaks: known.breaks,
-				freeDays: known.freeDays,
-				countings,
-				timerStart: known.timer?.start ?? null,
-				today
-			})}
-			unmapped={unmapped}
-			figures={{ actual, reported, flex: isEmployer ? actual - reported : null }}
-			mode={mode}
-			onMode={(next) => draft({ mode: next })}
-			table={{
-				dates,
-				groups,
-				withDay: !wholeWeek,
-				today,
-				// Read only once sent, also in the moment before the sent report has come back.
-				...(closed || step === 2
-					? {}
-					: {
-							changed: new Set(overrides.map((o) => cellKey(o.rowId, o.date))),
-							suggested: (rowId: Id, date: IsoDate) => suggestedMinutes(suggestion, rowId, date),
-							onChange: (rowId: Id, date: IsoDate, minutes: number) =>
-								draft({ overrides: setOverride(overrides, suggestion, rowId, date, minutes) })
-						}),
-				onCopyRow: (row, days) => {
-					setProblem(null);
-					navigator.clipboard
-						.writeText(rowClipboard(row.minutes, days))
-						.then(() => setCopied(`Kopierat: ${row.name}`))
-						.catch(() => setProblem('copy'));
+		<>
+			<RapporteraVy
+				title={
+					step === 2
+						? `${wholeWeek ? name : `Perioden ${name}`} är rapporterad`
+						: reportTitle({ from, to }, today)
 				}
-			}}
-			online={online}
-			busy={busy}
-			onSend={send}
-			sentAt={stored?.snapshot?.sentAt ?? null}
-			status={unlocked ? 'unlocked' : closed ? 'sent' : 'open'}
-			onUnlock={unlock}
-			next={
-				next && {
-					label: `Fortsätt till ${next.receiver.name}`,
-					href: href({ view: 'rapportera', receiverId: next.receiver.id, from: next.from })
+				subtitle={wholeWeek ? label.split(' · ')[1]! : daysSubtitle(dates, receiver.name)}
+				receiverName={receiver.name}
+				step={step}
+				onBack={() => (step === 1 ? setStep(0) : leave())}
+				onStep={setStep}
+				onLeave={leave}
+				days={reconcileDays({
+					dates,
+					assignments: scope,
+					entries: known.entries,
+					breaks: known.breaks,
+					freeDays: known.freeDays,
+					countings,
+					timerStart: known.timer?.start ?? null,
+					today
+				})}
+				unmapped={unmapped}
+				figures={{ actual, reported, flex: isEmployer ? actual - reported : null }}
+				mode={mode}
+				onMode={(next) => draft({ mode: next })}
+				table={{
+					dates,
+					groups,
+					withDay: !wholeWeek,
+					today,
+					// Read only once sent, also in the moment before the sent report has come back.
+					...(closed || step === 2
+						? {}
+						: {
+								changed: new Set(overrides.map((o) => cellKey(o.rowId, o.date))),
+								suggested: (rowId: Id, date: IsoDate) => suggestedMinutes(suggestion, rowId, date),
+								onChange: (rowId: Id, date: IsoDate, minutes: number) =>
+									draft({ overrides: setOverride(overrides, suggestion, rowId, date, minutes) })
+							}),
+					onCopyRow: (row, days) => {
+						setProblem(null);
+						navigator.clipboard
+							.writeText(rowClipboard(row.minutes, days))
+							.then(() => setCopied(`Kopierat: ${row.name}`))
+							.catch(() => setProblem('copy'));
+					}
+				}}
+				online={online}
+				busy={busy}
+				onSend={send}
+				sentAt={stored?.snapshot?.sentAt ?? null}
+				status={unlocked ? 'unlocked' : closed ? 'sent' : 'open'}
+				onUnlock={unlock}
+				next={
+					next && {
+						label: `Fortsätt till ${next.receiver.name}`,
+						href: href({ view: 'rapportera', receiverId: next.receiver.id, from: next.from })
+					}
 				}
-			}
-			balance={closed && isEmployer ? (balance === null ? '…' : flexLabel(balance)) : undefined}
-			ongoingUntil={!closed && to > today ? shortDay(to).toLowerCase() : null}
-			copied={copied}
-			notices={notices}
-			basisHref={wholeWeek ? href({ view: 'underlag', week: isoWeekOf(from) }) : null}
-		/>
+				balance={closed && isEmployer ? (balance === null ? '…' : flexLabel(balance)) : undefined}
+				ongoingUntil={!closed && to > today ? shortDay(to).toLowerCase() : null}
+				copied={copied}
+				notices={notices}
+				basisHref={wholeWeek ? href({ view: 'underlag', week: isoWeekOf(from) }) : null}
+			/>
+			<ConfirmDialog
+				isOpen={leaving}
+				onOpenChange={setLeaving}
+				title="Lämna utan att skicka?"
+				text="Ändringarna i den upplåsta rapporten sparas först när den skickas igen."
+				confirmLabel="Lämna"
+				onConfirm={() => goBackTo(weekRoute)}
+			/>
+		</>
 	);
 }

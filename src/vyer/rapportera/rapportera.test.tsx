@@ -433,6 +433,32 @@ describe('RapporteraRutt', () => {
 		expect(stored).toBe(unlocked);
 	});
 
+	it('asks before the guide is left with unsent changes to an unlocked period', async () => {
+		const user = userEvent.setup();
+		render(guide());
+		feed([before, sentWeek('unlocked')]);
+		await user.click(screen.getByRole('button', { name: /^Arbete tis 15 dec/ }));
+		const sheet = screen.getByRole('dialog', { name: 'Arbete' });
+		await user.click(within(sheet).getByRole('button', { name: 'Minska Timmar' }));
+		await user.click(within(sheet).getByRole('button', { name: 'Klar' }));
+		await user.click(screen.getByRole('button', { name: 'Tillbaka' }));
+		await user.click(screen.getByRole('button', { name: 'Tillbaka' }));
+		expect(screen.getByRole('alertdialog', { name: 'Lämna utan att skicka?' })).toBeTruthy();
+	});
+
+	it('drops the changes to an unlocked period when it is unlocked again elsewhere', async () => {
+		const user = userEvent.setup();
+		render(guide());
+		feed([before, sentWeek('unlocked')]);
+		await user.click(screen.getByRole('button', { name: /^Arbete tis 15 dec/ }));
+		const sheet = screen.getByRole('dialog', { name: 'Arbete' });
+		await user.click(within(sheet).getByRole('button', { name: 'Minska Timmar' }));
+		await user.click(within(sheet).getByRole('button', { name: 'Klar' }));
+		expect(screen.getByRole('button', { name: /^Arbete tis 15 dec/ }).textContent).toBe('8,25');
+		feed([before, { ...sentWeek('unlocked'), lastChangeId: 'another-change' }]);
+		expect(screen.getByRole('button', { name: /^Arbete tis 15 dec/ }).textContent).toBe('8,5');
+	});
+
 	it('goes on to the customer’s period once the employer’s is sent', () => {
 		const m2 = scopedReceiver({
 			id: 'm2',

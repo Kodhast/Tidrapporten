@@ -34,6 +34,8 @@ export interface UnderlagVyProps {
 	view: WeekView | null;
 	/** Actual and reported per receiver and period, for an account that reports per period. */
 	receivers?: readonly ReceiverBasis[];
+	/** The account reports per period: an empty list means that nothing is sent, not that there is no time. */
+	periods?: boolean;
 	entries: readonly Entry[];
 	/** The week's change log; null while it loads. */
 	changes: readonly Change[] | null;
@@ -103,7 +105,9 @@ export function UnderlagVy(props: UnderlagVyProps) {
 						<section className="sektion">
 							<h2 className="kh-text-section-title">Faktisk och rapporterad</h2>
 							{receivers.length === 0 ? (
-								<p className="kh-text-item-subtitle dampad">Ingen tid och inga rapporter.</p>
+								<p className="kh-text-item-subtitle dampad">
+									{props.periods ? 'Inget är skickat för veckan.' : 'Ingen tid och inga rapporter.'}
+								</p>
 							) : (
 								<div className="kh-card radlista">
 									{receivers.map((r) => (

@@ -18,6 +18,7 @@ import {
 	changeLabel,
 	dayBasis,
 	entryChangeDetail,
+	movedBasis,
 	periodBasis,
 	receiverBasis,
 	weekChanges
@@ -172,6 +173,15 @@ describe('the change log', () => {
 			'ons 18 nov hela dagen'
 		);
 		expect(entryChangeDetail(null, null)).toBeNull();
+	});
+});
+
+describe('movedBasis', () => {
+	it('keeps the weekly reports sent before the move and leaves the unsent ones out', () => {
+		const sent = report(WEEK, 'sent', [480, 480, 480, 0, 0, 0, 0]);
+		const basis = movedBasis([], weekView(input({ reports: [sent] })));
+		expect(basis.map((b) => [b.key, b.reported])).toEqual([['a1_r1', hm('24:00')]]);
+		expect(movedBasis([], weekView(input()))).toEqual([]);
 	});
 });
 

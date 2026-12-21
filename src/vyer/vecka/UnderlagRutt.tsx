@@ -11,7 +11,7 @@ import { addDays, dateOf, daysOfWeek, isoWeekOf } from '../../domain/tid.ts';
 import type { ChangeLogEntry, Entry, Id, IsoWeek, LegacyReport } from '../../domain/types.ts';
 import { usesReceivers } from '../../domain/mottagare.ts';
 import { periodLabel } from '../../domain/rapportperiod.ts';
-import { changeSubject, periodBasis } from '../../domain/underlag.ts';
+import { changeSubject, movedBasis, periodBasis } from '../../domain/underlag.ts';
 import { otherWeek, weekLabel } from '../../domain/vecka.ts';
 import { useLocks, useNow } from '../lyssnare.ts';
 import { useIntervallArk } from '../dag/useIntervallArk';
@@ -105,12 +105,16 @@ export function UnderlagRutt({ db, uid, week, online }: UnderlagRuttProps) {
 			label={weekLabel(week, dateOf(now))}
 			view={data.view}
 			receivers={
-				periodData && usesReceivers(periodData.receivers)
-					? periodBasis(periodData.receivers, periodData.reports, week, (from, to) =>
-							periodLabel(from, to, dateOf(now))
+				data.view && periodData && usesReceivers(periodData.receivers)
+					? movedBasis(
+							periodBasis(periodData.receivers, periodData.reports, week, (from, to) =>
+								periodLabel(from, to, dateOf(now))
+							),
+							data.view
 						)
 					: undefined
 			}
+			periods={periodData !== null && usesReceivers(periodData.receivers)}
 			entries={data.entries}
 			changes={changes}
 			failed={data.failed || logFailed}

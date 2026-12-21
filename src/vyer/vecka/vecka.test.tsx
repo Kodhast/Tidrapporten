@@ -475,6 +475,18 @@ describe('UnderlagRutt', () => {
 		expect(row.textContent).toContain('−0,5 h');
 	});
 
+	it('says that nothing is sent, not that there is no time, for a week without a sent period', () => {
+		render(<UnderlagRutt db={{} as Firestore} uid="testperson-1" week={WEEK} online />);
+		feed([]);
+		act(() => {
+			feeds.collections.get('receivers')?.([scopedReceiver()]);
+		});
+		act(() => {
+			feeds.collections.get('periodReports')?.([]);
+		});
+		expect(screen.getByText('Inget är skickat för veckan.')).toBeTruthy();
+	});
+
 	it('shows actual against reported, the days and the week’s changes, and prints', async () => {
 		const print = vi.spyOn(window, 'print').mockImplementation(() => {});
 		render(<UnderlagRutt db={{} as Firestore} uid="testperson-1" week={WEEK} online />);

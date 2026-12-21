@@ -90,6 +90,15 @@ export const receiverBasis = (view: WeekView): ReceiverBasis[] =>
 			})
 	);
 
+/**
+ * The basis of an account with receivers per period (ADR 0024): its period reports, and the
+ * weekly reports sent before the move, which stay as they were sent.
+ */
+export const movedBasis = (periods: readonly ReceiverBasis[], view: WeekView): ReceiverBasis[] => [
+	...periods,
+	...receiverBasis(view).filter((r) => r.reported !== null)
+];
+
 export interface DayBasis {
 	date: IsoDate;
 	/** The day's intervals and whole-day absence, without the gaps. */
