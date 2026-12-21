@@ -218,8 +218,8 @@ export function KomIgangVy({ today: givenToday, online, onSave }: KomIgangVyProp
 					<SaveFailed failed={save.failed} />
 					<section className="sektion">
 						<p className="kh-text-body">
-							Koderna du startar timern på. Minst en. Mottagarna får samma koder, och du kan byta
-							deras namn sedan.
+							Koderna du startar timern på. Minst en. Varje kod får en rad i arbetsgivarens
+							tidrapport, och i kundens om kunden får en. Raderna kan du byta namn på sedan.
 						</p>
 						{answers.codes.length > 0 && (
 							<div className="kh-card radlista">

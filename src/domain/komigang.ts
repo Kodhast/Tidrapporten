@@ -48,7 +48,12 @@ export interface StartDocuments {
 }
 
 /** The internal time codes a new employer starts with; none of them is billable. */
-export const DEFAULT_INTERNAL_CODES = ['Internmöte', 'Utbildning', 'Administration'] as const;
+// Not "Utbildning": that is a default absence type, and two codes of one name would be confusing.
+export const DEFAULT_INTERNAL_CODES = [
+	'Internmöte',
+	'Kompetensutveckling',
+	'Administration'
+] as const;
 
 /** The row the employer's report gets for absence at the start. */
 export const ABSENCE_ROW = 'Frånvaro';
@@ -131,7 +136,9 @@ export const startDocuments = (
 		archived: false,
 		order
 	}));
-	const firstFrom = mondayOf(today);
+	// The reports begin with the week the assignment starts in, when that is earlier than this one,
+	// so that the days the flex counts can also be reported.
+	const firstFrom = mondayOf(assignment.startDate < today ? assignment.startDate : today);
 	const withCodes = [
 		...codes.map((code) => ({ code, of: assignment })),
 		...internalCodes.map((code) => ({ code, of: internal }))

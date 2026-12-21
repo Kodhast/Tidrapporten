@@ -81,7 +81,7 @@ describe('the start at first use', () => {
 		});
 		expect(internal.codes.map((c) => [c.assignmentId, c.name, c.billable])).toEqual([
 			['internt-id1', 'Internmöte', false],
-			['internt-id1', 'Utbildning', false],
+			['internt-id1', 'Kompetensutveckling', false],
 			['internt-id1', 'Administration', false]
 		]);
 	});
@@ -102,7 +102,7 @@ describe('the start at first use', () => {
 			'Uppdrag A – Utveckling',
 			'Uppdrag A – Intern tid',
 			'Internmöte',
-			'Utbildning',
+			'Kompetensutveckling',
 			'Administration',
 			'Frånvaro'
 		]);
@@ -121,6 +121,16 @@ describe('the start at first use', () => {
 		});
 		expect(second!.rows.map((r) => r.name)).toEqual(['Utveckling', 'Intern tid']);
 		expect(Object.keys(second!.mapping)).toEqual(['id4', 'id5']);
+	});
+
+	it('begins the reports with the week the assignment starts in, when that is earlier', () => {
+		const earlier = answers({ assignment: { ...answers().assignment, startDate: '2026-11-04' } });
+		// Today is Thursday 26 November; the assignment started on Wednesday 4 November.
+		expect(startDocuments(earlier, '2026-11-26', ids())!.receivers[0]!.firstFrom).toBe(
+			'2026-11-02'
+		);
+		const later = answers({ assignment: { ...answers().assignment, startDate: '2026-12-07' } });
+		expect(startDocuments(later, '2026-11-26', ids())!.receivers[0]!.firstFrom).toBe('2026-11-23');
 	});
 
 	it('keeps the customer out of the receivers when it does not get the report', () => {

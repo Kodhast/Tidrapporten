@@ -8,7 +8,7 @@ Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör �
 - Ett nytt konto rapporterar per mottagare från start (beslut 0024, issue 166). Kom igång frågar
   efter anställningens omfattning (förval 100 %) och skapar arbetsgivarens tidrapport med en rad
   per tidkod och en för frånvaro, kundens tidrapport när kunden ska ha en, och arbetsgivarens
-  interna tidkoder Internmöte, Utbildning och Administration. Det ingående flexsaldot läggs på
+  interna tidkoder Internmöte, Kompetensutveckling och Administration. Det ingående flexsaldot läggs på
   anställningen. Konton som redan finns ändras inte; de byter själva under Inställningar.
 
 ## 1.34.0
