@@ -100,8 +100,14 @@ test('a newer version reloads the app once by itself, then the snackbar, the men
 	// The toolbar comes with the signed-in view, which can be later than the snackbar after the reload.
 	const toolbar = page.locator('kh-toolbar');
 	await expect(toolbar).toBeVisible();
-	const [s, t] = [await snackbar.boundingBox(), await toolbar.boundingBox()];
-	expect(s!.y + s!.height).toBeLessThanOrEqual(t!.y);
+	// The signed-in view can mount the snackbar again just after the check above, and a box read
+	// in between is null: the comparison is asked until both are laid out.
+	await expect
+		.poll(async () => {
+			const [s, t] = [await snackbar.boundingBox(), await toolbar.boundingBox()];
+			return s && t ? s.y + s.height <= t.y : null;
+		})
+		.toBe(true);
 	await expect(page.locator('.kh-header__version')).toHaveAttribute('data-update', '');
 	await page.getByRole('button', { name: /^Konto och inställningar/ }).click();
 	await expect(page.getByRole('menuitem', { name: /Om Tidrapporten/ })).toContainText(
