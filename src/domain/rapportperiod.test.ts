@@ -3,6 +3,7 @@ import { lastDayOfMonth } from './tid.ts';
 import {
 	MAX_PERIOD_DAYS,
 	nextPeriodFrom,
+	openPeriods,
 	overlapCandidates,
 	overlappingClosed,
 	periodDates,
@@ -182,5 +183,39 @@ describe('periodLabel', () => {
 		expect(spanLabel('2026-11-30', '2026-12-06', today)).toBe('30 nov–6 dec');
 		expect(periodLabel('2026-12-28', '2027-01-03', today)).toBe('Vecka 53 · 28 dec–3 jan 2027');
 		expect(spanLabel('2027-01-01', '2027-01-03', today)).toBe('1–3 jan 2027');
+	});
+});
+
+describe('openPeriods', () => {
+	const weekly = { id: 'm1', breakAtMonthEnd: false };
+	const monthly = { id: 'm1', breakAtMonthEnd: true };
+	const sent = receiverReport('2026-09-21', '2026-09-27', 'sent');
+
+	it('runs from the day after the last closed report up to the period of today', () => {
+		expect(openPeriods(monthly, [sent], '2026-10-06')).toEqual([
+			{ from: '2026-09-28', to: '2026-09-30' },
+			{ from: '2026-10-01', to: '2026-10-04' },
+			{ from: '2026-10-05', to: '2026-10-11' }
+		]);
+		expect(openPeriods(weekly, [sent], '2026-09-27')).toEqual([]);
+	});
+
+	it('begins with this week before the first closed report, another receiver’s not counted', () => {
+		const other = receiverReport('2026-09-21', '2026-09-27', 'sent', { receiverId: 'm2' });
+		expect(openPeriods(weekly, [other], '2026-10-07')).toEqual([
+			{ from: '2026-10-05', to: '2026-10-11' }
+		]);
+	});
+
+	it('ends a period where its draft says, so two weeks are not asked for after one', () => {
+		const draft = receiverReport('2026-09-28', '2026-10-11', 'draft');
+		expect(openPeriods(weekly, [sent, draft], '2026-10-07')).toEqual([
+			{ from: '2026-09-28', to: '2026-10-11' }
+		]);
+		// A draft with an end that cannot be is not followed.
+		const broken = receiverReport('2026-09-28', '2026-11-30', 'draft');
+		expect(openPeriods(weekly, [sent, broken], '2026-09-29')).toEqual([
+			{ from: '2026-09-28', to: '2026-10-04' }
+		]);
 	});
 });

@@ -296,6 +296,7 @@ const writeEntry = (
 				path: userPath('entries', id),
 				action: change.action,
 				week: change.week,
+				...change.period,
 				before: before && entryCodec.toData(before),
 				after: after && entryCodec.toData(after),
 				reason
@@ -362,6 +363,7 @@ const addTimerEntry = (
 				path: userPath('entries', entry.id),
 				action: 'create',
 				week: change.week,
+				...change.period,
 				before: null,
 				after: entryCodec.toData(entry),
 				reason: ''

@@ -132,6 +132,36 @@ så att alla mottagare med samma läge får samma summa.
   perioden, annars till räckviddens första uppdrag. Mindre tid tas från uppdraget med mest tid i
   cellen först, sedan nästa.
 
+## Flex, låsning och påminnelse per period (ADR 0024)
+
+- **Vilka rapporter som räknas** (`flexReports`): de skickade eller upplåsta rapporterna till
+  mottagaren med räckvidden uppdragets arbetsgivare. Rapporter till kund eller annan mottagare
+  flyttar inte flexen, och ett uppdrag utan arbetsgivare har inga.
+- **Skickad period:** uppdragets faktiska tid i perioden minus uppdragets del i `byAssignment`.
+  Summan läggs på veckan där periodens sista dag ligger. Periodens dagar räknas sedan inte i en
+  öppen vecka. Exempel, vecka 40 2026 med månadsskifte på onsdagen: mån–ons 9:00 + 8:00 + 7:30 =
+  24:30 skickat som 24:00 ger +0:30; tor 8:00 mot 8:00 och fre 8:30 mot 8:00 är öppna och ger
+  +0:30; veckan +1:00, samma som när hela veckan var öppen.
+- **Gammal veckorapport:** en vecka med skickad rapport från före 0024 räknas som förut. Ligger
+  några av veckans dagar i en skickad period är de periodens, och den gamla rapporten behåller
+  veckans övriga dagar med det som rapporterats på dem.
+- **Två mottagare för samma arbetsgivare** med rapporter som delar dag: en räknas, den som inte
+  är arkiverad och står först, så att ingen dags tid räknas två gånger.
+- **Låst dag** (`lockingReports`, `dayStatus`): dagen ligger i en skickad eller upplåst period
+  hos en mottagare vars räckvidd täcker uppdraget, även en arkiverad mottagare. En tidpost som
+  rör en sådan dag loggas med periodens `from` och `to`; rör den också en gammal skickad vecka
+  bär loggposten veckan i stället. Ett intervall över midnatt rör två dagar.
+- **Ej skickat** (`overview`): en mottagares avslutade perioder i följd efter den senast skickade
+  (`openPeriods`), när räckvidden har tid i perioden, och upplåsta rapporter. En period slutar
+  där dess utkast säger när ägaren valt ett annat slut, annars på förslaget. Före mottagarens
+  första skickade rapport börjar perioderna med innevarande vecka. Finns en mottagare på
+  toppnivå som inte är arkiverad frågar de gamla mottagarna under uppdragen inte längre efter
+  något.
+- **Påminnelsen** går på periodens sista arbetsdag i mottagarens räckvidd: 30 september för
+  perioden 28–30 september, fredagen för en period som slutar på söndagen, och onsdag 30 december
+  för 28–31 december (nyårsafton är ledig). En period som inte skickats den dagen påminns om
+  igen när nästa period slutar. Utan mottagare på toppnivå går påminnelsen på fredagen som förut.
+
 ## Luckor, överlapp och glömd timer (`intervall.ts`)
 
 - **Luckor:** mellan dagens första start och sista slut, där inget intervall pågår. Hel dags

@@ -34,6 +34,7 @@ const world = (devices: Record<string, Device[]>) => {
 			handled[uid] = value;
 			saves.push(++step);
 		},
+		usesPeriods: async () => false,
 		load: async (_uid, now): Promise<ReminderData> => ({
 			assignments: [assignment()],
 			receivers: { a1: [receiver()] },

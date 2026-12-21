@@ -1,7 +1,7 @@
 // The period of a report to a receiver (ADR 0024): a run of days, at most two weeks, that by
 // default ends on Sunday or, for a receiver that closes the month, on the month's last day.
 import { addDays, dayMonth, daysBetween, isoWeekOf, lastDayOfMonth, weekday } from './tid.ts';
-import type { Id, IsoDate, Report } from './types.ts';
+import type { Id, IsoDate, Receiver, Report } from './types.ts';
 
 /** The longest period, in days. */
 export const MAX_PERIOD_DAYS = 14;
@@ -34,7 +34,7 @@ export const periodProblem = (from: IsoDate, to: IsoDate): PeriodProblem | null 
 /** A report that holds its days: sent, or unlocked to be sent again. A draft holds nothing. */
 export const isClosed = (report: Pick<Report, 'status'>): boolean => report.status !== 'draft';
 
-interface Span {
+export interface Span {
 	from: IsoDate;
 	to: IsoDate;
 }
@@ -81,6 +81,34 @@ export const nextPeriodFrom = (
 			null
 		);
 	return last === null ? fallback : addDays(last, 1);
+};
+
+/**
+ * The receiver's periods that are not closed, in a row: from the day after its last closed report
+ * up to the period `today` lies in. A period ends where its draft says, when the owner has set
+ * another end, and else as suggested. Before its first closed report the periods begin with this
+ * week's Monday, so nothing older is asked for.
+ */
+export const openPeriods = (
+	receiver: Pick<Receiver, 'id' | 'breakAtMonthEnd'>,
+	reports: readonly Report[],
+	today: IsoDate
+): Span[] => {
+	const spans: Span[] = [];
+	let from = nextPeriodFrom(reports, receiver.id, addDays(today, 1 - weekday(today)));
+	while (from <= today) {
+		const start = from;
+		const draft = reports.find(
+			(r) => r.receiverId === receiver.id && r.from === start && r.status === 'draft'
+		);
+		const to =
+			draft && periodProblem(start, draft.to) === null
+				? draft.to
+				: suggestedEnd(start, receiver.breakAtMonthEnd);
+		spans.push({ from, to });
+		from = addDays(to, 1);
+	}
+	return spans;
 };
 
 /** `14–20 dec`, `30 nov–6 dec`, `30 nov`; the year is added when it is not the year of `today`. */
