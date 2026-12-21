@@ -571,3 +571,66 @@ body {
 		break-inside: avoid;
 	}
 }
+
+/* The week's two figures for an account that reports per period (issue 149). */
+.veckosiffror--tva {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/*
+ * A receiver's report for a period (mockup "Arbetsgivarens rapport", issue 149): a heading row per
+ * group, figures that can be pressed, and a mark on those changed by hand.
+ */
+.avskrift .grupp th {
+	padding: var(--kh-space-s) var(--kh-space-m) var(--kh-space-xs);
+	inline-size: auto;
+	font: var(--kh-type-caption);
+	letter-spacing: var(--kh-tracking-caption);
+	color: var(--kh-on-surface-variant);
+	text-align: start;
+}
+
+.avskrift button.siffra {
+	min-inline-size: 40px;
+	min-block-size: 40px;
+	margin: -10px calc(-1 * var(--kh-space-xs));
+	padding: 0 var(--kh-space-xs);
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: end;
+	cursor: pointer;
+}
+
+.avskrift td.andrad {
+	color: var(--kh-primary);
+	font-weight: 700;
+}
+
+.tabell-vecka {
+	padding-inline-start: var(--kh-space-xs);
+}
+
+.tabell-period {
+	display: flex;
+	justify-content: space-between;
+	padding-inline: var(--kh-space-m);
+}
+
+.ark-siffra {
+	display: flex;
+	justify-content: center;
+	padding-block: var(--kh-space-m);
+}
+
+/* The guide's buttons, one above the other, and the line under them (mockup "Guiden"). */
+.guide-fot {
+	display: flex;
+	flex-direction: column;
+	gap: var(--kh-space-xs);
+}
+
+.centrerad {
+	text-align: center;
+}

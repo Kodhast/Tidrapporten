@@ -3,6 +3,16 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 1.32.0
+
+- Guiden som rapporterar en period (beslut 0024, issue 160), för konton vars mottagare flyttats
+  till det nya flödet: fliken Veckan säger vilken period som är slut och inte rapporterad, visar
+  mottagarnas perioder med läge och dagarna som behöver ses över. Guiden går i tre steg: stäm av
+  dagarna, mottagarens tidrapport som tabell där en siffra kan ändras och en rad kopieras, och
+  klart när rapporten är markerad som skickad. Ändringar sparas som utkast direkt. Periodens slut
+  kan ändras: månaden ut, veckan ut eller ett eget antal dagar, högst 14. Övriga konton ser ingen
+  skillnad.
+
 ## 1.31.0
 
 - Heldagsfrånvaro läggs på anställningen (beslut 0024, issue 158), för konton vars mottagare
