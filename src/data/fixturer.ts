@@ -1,7 +1,16 @@
 // Made-up documents with every field set, for the round trips in dokument.test.ts and
 // export.test.ts. Test data only.
 import { Timestamp } from 'firebase/firestore';
-import { absentAllDay, assignment, code, receiver, report, work } from '../domain/testdata.ts';
+import {
+	absentAllDay,
+	assignment,
+	code,
+	receiver,
+	receiverReport,
+	report,
+	scopedReceiver,
+	work
+} from '../domain/testdata.ts';
 import type { ChangeLogEntry, Settings, Timer } from '../domain/types.ts';
 import {
 	absenceTypeCodec,
@@ -16,6 +25,8 @@ import {
 	entryCodec,
 	freeDayCodec,
 	pauseCodec,
+	legacyReceiverCodec,
+	legacyReportCodec,
 	receiverCodec,
 	reportCodec,
 	settingsCodec,
@@ -32,6 +43,36 @@ export const sent = {
 		actualMinutes: 2490
 	},
 	lastChangeId: 'logg-1'
+};
+
+/** Eight days: the week and the Monday that ends November (ADR 0024). */
+export const sentPeriod = receiverReport('2026-11-23', '2026-11-30', 'sent', {
+	lines: [{ rowId: 'R-arbete', minutesPerDay: [480, 480, 480, 480, 450, 0, 0, 480] }],
+	overrides: [{ rowId: 'R-arbete', date: '2026-11-27', minutes: 450 }],
+	byAssignment: { a1: 2400, a2: 450 },
+	snapshot: {
+		sentAt: Date.UTC(2026, 10, 30, 16, 0),
+		receiverName: 'Exempelkonsult AB',
+		rowNames: { 'R-arbete': 'Arbete' },
+		assignmentNames: { a1: 'Exempeluppdraget', a2: 'Uppdrag B' },
+		actualMinutes: 2890
+	},
+	lastChangeId: 'logg-2'
+});
+
+/** The log entry of a locked change of a report with a period. */
+export const periodLogEntry: ChangeLogEntry = {
+	id: 'logg-2',
+	at: 0,
+	path: 'reports/m1_2026-11-23',
+	action: 'send',
+	week: null,
+	from: '2026-11-23',
+	to: '2026-11-30',
+	before: { status: 'unlocked' },
+	after: { status: 'sent' },
+	reason: 'Fel rad på fredag',
+	by: 'app'
 };
 
 export const logEntry: ChangeLogEntry = {
@@ -105,7 +146,7 @@ export const roundTrips: [string, Codec<never>, unknown, string, string?][] = [
 	['time code', codeCodec as Codec<never>, code('c1', { billable: false, order: 2 }), 'c1', 'a1'],
 	[
 		'receiver',
-		receiverCodec as Codec<never>,
+		legacyReceiverCodec as Codec<never>,
 		receiver({ party: { kind: 'customer', id: 'k1' } }),
 		'r1',
 		'a1'
@@ -150,11 +191,32 @@ export const roundTrips: [string, Codec<never>, unknown, string, string?][] = [
 	],
 	[
 		'draft report',
-		reportCodec as Codec<never>,
+		legacyReportCodec as Codec<never>,
 		report('2026-W48', 'draft', [60, 0, 0, 0, 0, 0, 0]),
 		'a1_r1_2026-W48'
 	],
-	['sent report', reportCodec as Codec<never>, sent, 'a1_r1_2026-W48'],
+	['sent report', legacyReportCodec as Codec<never>, sent, 'a1_r1_2026-W48'],
+	[
+		'scoped receiver',
+		receiverCodec as Codec<never>,
+		scopedReceiver({
+			scope: { kind: 'customer', id: 'k1' },
+			suggestionMode: 'actualQuarter',
+			archived: true,
+			order: 3
+		}),
+		'm1'
+	],
+	[
+		'draft period report',
+		reportCodec as Codec<never>,
+		receiverReport('2026-12-28', '2026-12-31', 'draft', {
+			mode: 'actualQuarter',
+			overrides: [{ rowId: 'R-arbete', date: '2026-12-29', minutes: 450 }]
+		}),
+		'm1_2026-12-28'
+	],
+	['sent period report', reportCodec as Codec<never>, sentPeriod, 'm1_2026-11-23'],
 	['settings', settingsCodec as Codec<never>, settings, 'settings'],
 	['device', deviceCodec as Codec<never>, { id: 'd1', fcmToken: 'token-1', label: 'Telefon' }, 'd1']
 ];

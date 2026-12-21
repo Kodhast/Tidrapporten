@@ -8,13 +8,13 @@ import type { Firestore } from 'firebase/firestore';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { absenceTypes, assignment, at, code, report, work } from '../../domain/testdata.ts';
 import type { DayPauses } from '../../domain/pauser.ts';
-import type { Assignment, Entry, Report, Timer } from '../../domain/types.ts';
+import type { Assignment, Entry, LegacyReport, Timer } from '../../domain/types.ts';
 import { DagRutt } from './DagRutt';
 
 const feeds = vi.hoisted(() => ({
 	day: (() => {}) as (entries: Entry[]) => void,
 	pause: (() => {}) as (pauses: DayPauses) => void,
-	reports: (() => {}) as (reports: Report[]) => void,
+	reports: (() => {}) as (reports: LegacyReport[]) => void,
 	reportsFrom: '' as string,
 	timer: (() => {}) as (timer: Timer | null) => void,
 	collections: new Map<string, (values: unknown[]) => void>()
@@ -95,7 +95,7 @@ const DAY = '2026-11-24';
 
 const feed = (
 	entries: Entry[],
-	reports: Report[] = [],
+	reports: LegacyReport[] = [],
 	standardDay: Assignment['standardDay'] = [],
 	pauses: DayPauses = { breaks: [], marked: false }
 ) => {

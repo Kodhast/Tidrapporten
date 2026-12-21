@@ -14,7 +14,7 @@ import {
 	type Firestore
 } from 'firebase/firestore';
 import type { Span } from '../domain/intervall.ts';
-import { entryChange, reportChange } from '../domain/lasning.ts';
+import { entryChange, reportChange, type ReportChange } from '../domain/lasning.ts';
 import { timerBreakId } from '../domain/pauser.ts';
 import { addDays, dateOf, startOfDay } from '../domain/tid.ts';
 import {
@@ -32,11 +32,12 @@ import type {
 	IsoDate,
 	IsoWeek,
 	PauseKind,
-	Report,
+	LegacyReport,
+	ReportStatus,
 	Timer,
 	UtcMillis
 } from '../domain/types.ts';
-import { breakCodec, entryCodec, reportCodec, timerCodec } from './dokument.ts';
+import { breakCodec, entryCodec, legacyReportCodec, timerCodec, type Codec } from './dokument.ts';
 import { createMeta, updateMeta } from './kodning.ts';
 
 /** The document path below the user, as the log stores it: `reports/a1_r1_2026-W48`. */
@@ -50,6 +51,9 @@ export interface LogInput {
 	path: string;
 	action: ChangeAction;
 	week: IsoWeek | null;
+	/** The period of a report to a receiver (ADR 0024). */
+	from?: IsoDate;
+	to?: IsoDate;
 	before: DocumentData | null;
 	after: DocumentData | null;
 	reason: string;
@@ -63,12 +67,87 @@ export const logData = (input: LogInput): DocumentData => ({
 	...createMeta()
 });
 
-/** The stored report; when it is sent, the rules require the snapshot's time to be the server's. */
-const reportData = (report: Report, action: ChangeAction): DocumentData => {
-	const data = reportCodec.toData(report);
-	return action === 'send'
-		? { ...data, snapshot: { ...data.snapshot, sentAt: serverTimestamp() } }
-		: data;
+/** What a report of either format has for the lock: the reports per week and per period (ADR 0024). */
+interface LockableReport {
+	id: Id;
+	status: ReportStatus;
+	snapshot: unknown;
+	lastChangeId: Id | null;
+}
+
+/**
+ * The change a report save is, or LockedChangeError when the lock does not allow it: a locked
+ * change (unlock, change of an unlocked report, sending it again) needs a reason.
+ */
+export const allowedReportChange = <T extends LockableReport>(
+	id: Id,
+	before: T | null,
+	after: T | null,
+	reason: string
+): Extract<ReportChange, { allowed: true }> => {
+	const change = reportChange(before, after);
+	if (!change.allowed) throw new LockedChangeError(`Report ${id} cannot change like that`);
+	if (change.locked && reason.trim() === '') {
+		throw new LockedChangeError('A locked change needs a reason');
+	}
+	return change;
+};
+
+/**
+ * Writes a report in the transaction, for both formats: a locked change goes with a new log entry
+ * that the report's `lastChangeId` points to (the rules refuse it otherwise), and `span` is the
+ * week or the period the entry names. Gives the report as stored.
+ */
+export const writeReport = <T extends LockableReport>(
+	db: Firestore,
+	uid: Id,
+	tx: Transaction,
+	codec: Codec<T>,
+	before: T | null,
+	after: T,
+	change: Extract<ReportChange, { allowed: true }>,
+	reason: string,
+	span: Pick<LogInput, 'week' | 'from' | 'to'>
+): T => {
+	const path = userPath('reports', after.id);
+	const ref = userDoc(db, uid, path);
+	// An unlock keeps the stored snapshot, whose time the server set.
+	let saved: T = change.action === 'unlock' ? { ...after, snapshot: before!.snapshot } : after;
+	if (change.locked) {
+		const logRef = doc(collection(db, 'users', uid, 'changeLog'));
+		saved = { ...saved, lastChangeId: logRef.id };
+		tx.set(
+			logRef,
+			logData({
+				path,
+				action: change.action,
+				...span,
+				before: before && codec.toData(before),
+				after: codec.toData(saved),
+				reason
+			})
+		);
+	}
+	if (change.action === 'unlock') {
+		// The rules let an unlock change only these fields, so the stored report is not
+		// rewritten from the decoded copy. The stored document must still pass the report
+		// validator, so a schema change needs a migration before old reports can be unlocked.
+		tx.update(ref, {
+			status: saved.status,
+			lastChangeId: saved.lastChangeId,
+			updatedAt: serverTimestamp()
+		});
+		return saved;
+	}
+	// When it is sent, the rules require the snapshot's time to be the server's.
+	const stored = codec.toData(saved);
+	const data =
+		change.action === 'send'
+			? { ...stored, snapshot: { ...stored.snapshot, sentAt: serverTimestamp() } }
+			: stored;
+	if (before) tx.update(ref, { ...data, ...updateMeta() });
+	else tx.set(ref, { ...data, ...createMeta() });
+	return saved;
 };
 
 /**
@@ -81,55 +160,21 @@ export const saveReport = async (
 	db: Firestore,
 	uid: Id,
 	id: Id,
-	after: Report | null,
+	after: LegacyReport | null,
 	reason = ''
-): Promise<Report | null> =>
+): Promise<LegacyReport | null> =>
 	runTransaction(db, async (tx) => {
 		const ref = userDoc(db, uid, userPath('reports', id));
 		const snap = await tx.get(ref);
-		const before = snap.exists() ? reportCodec.fromData(id, snap.data()) : null;
-		const change = reportChange(before, after);
-		if (!change.allowed) throw new LockedChangeError(`Report ${id} cannot change like that`);
-		if (change.locked && reason.trim() === '') {
-			throw new LockedChangeError('A locked change needs a reason');
-		}
+		const before = snap.exists() ? legacyReportCodec.fromData(id, snap.data()) : null;
+		const change = allowedReportChange(id, before, after, reason);
 		if (after === null) {
 			tx.delete(ref);
 			return null;
 		}
-		// An unlock keeps the stored snapshot, whose time the server set.
-		let saved: Report =
-			change.action === 'unlock' ? { ...after, id, snapshot: before!.snapshot } : { ...after, id };
-		if (change.locked) {
-			const logRef = doc(collection(db, 'users', uid, 'changeLog'));
-			saved = { ...saved, lastChangeId: logRef.id };
-			tx.set(
-				logRef,
-				logData({
-					path: userPath('reports', id),
-					action: change.action,
-					week: after.week,
-					before: before && reportCodec.toData(before),
-					after: reportCodec.toData(saved),
-					reason
-				})
-			);
-		}
-		if (change.action === 'unlock') {
-			// The rules let an unlock change only these fields, so the stored report is not
-			// rewritten from the decoded copy. The stored document must still pass the report
-			// validator, so a schema change needs a migration before old reports can be unlocked.
-			tx.update(ref, {
-				status: saved.status,
-				lastChangeId: saved.lastChangeId,
-				updatedAt: serverTimestamp()
-			});
-		} else if (before) {
-			tx.update(ref, { ...reportData(saved, change.action), ...updateMeta() });
-		} else {
-			tx.set(ref, { ...reportData(saved, change.action), ...createMeta() });
-		}
-		return saved;
+		return writeReport(db, uid, tx, legacyReportCodec, before, { ...after, id }, change, reason, {
+			week: after.week
+		});
 	});
 
 /**
@@ -143,7 +188,7 @@ export const saveEntry = async (
 	uid: Id,
 	before: Entry | null,
 	after: Entry | null,
-	reports: readonly Report[],
+	reports: readonly LegacyReport[],
 	reason = ''
 ): Promise<void> => {
 	const batch = writeBatch(db);
@@ -160,7 +205,7 @@ export const saveEntries = async (
 	db: Firestore,
 	uid: Id,
 	changes: readonly (readonly [Entry | null, Entry | null])[],
-	reports: readonly Report[],
+	reports: readonly LegacyReport[],
 	reason = '',
 	/** A pause changed with them (ADR 0022: a deleted pause lets the interval before run on). */
 	pause: PauseWrite | null = null
@@ -233,7 +278,7 @@ const writeEntry = (
 	writes: Writes,
 	before: Entry | null,
 	after: Entry | null,
-	reports: readonly Report[],
+	reports: readonly LegacyReport[],
 	reason = ''
 ): void => {
 	const id = after?.id ?? before?.id;
@@ -301,7 +346,7 @@ const addTimerEntry = (
 	batch: WriteBatch,
 	timer: Timer,
 	end: UtcMillis,
-	reports: readonly Report[],
+	reports: readonly LegacyReport[],
 	note = ''
 ): Entry => {
 	const entry = timerEntry(timer, end, note);
@@ -347,7 +392,7 @@ export const stopTimer = async (
 	uid: Id,
 	timer: Timer,
 	end: UtcMillis,
-	reports: readonly Report[] = [],
+	reports: readonly LegacyReport[] = [],
 	note = ''
 ): Promise<Entry> => {
 	const batch = writeBatch(db);
@@ -416,7 +461,7 @@ export const pauseTimer = async (
 	timer: Timer,
 	pause: Pause,
 	kind: PauseKind,
-	reports: readonly Report[] = [],
+	reports: readonly LegacyReport[] = [],
 	marked: MarkedDay | null = null
 ): Promise<Timer> => {
 	const batch = writeBatch(db);
@@ -442,7 +487,7 @@ export const switchTimer = async (
 	timer: Timer,
 	next: Pick<Timer, 'assignmentId' | 'subject'>,
 	at: UtcMillis,
-	reports: readonly Report[] = []
+	reports: readonly LegacyReport[] = []
 ): Promise<Timer> => {
 	const batch = writeBatch(db);
 	// In a pause, and within the first minute, the code changes in place and the pause stays.
@@ -538,7 +583,7 @@ export const startOpenPause = async (
 	timer: Timer,
 	kind: PauseKind,
 	at: UtcMillis,
-	reports: readonly Report[] = []
+	reports: readonly LegacyReport[] = []
 ): Promise<Timer> => {
 	const from = openPauseFrom(timer, at);
 	const batch = writeBatch(db);
@@ -563,7 +608,7 @@ export const savePause = (
 	before: Entry | null,
 	from: UtcMillis,
 	until: UtcMillis | null,
-	reports: readonly Report[] = [],
+	reports: readonly LegacyReport[] = [],
 	current: Break | null = null,
 	marked: MarkedDay | null = null
 ) =>
@@ -596,7 +641,7 @@ export const deleteTimerPause = (
 	uid: Id,
 	timer: Timer,
 	before: Entry,
-	reports: readonly Report[] = [],
+	reports: readonly LegacyReport[] = [],
 	reason = '',
 	/** The pause of its own the timer is in, which goes too (ADR 0022). */
 	current: Break | null = null
@@ -625,7 +670,7 @@ export const movePause = async (
 	after: Entry,
 	from: UtcMillis,
 	until: UtcMillis,
-	reports: readonly Report[],
+	reports: readonly LegacyReport[],
 	reason = '',
 	timer: Timer | null = null,
 	/** The pause itself (ADR 0022), written in the same batch or transaction. */

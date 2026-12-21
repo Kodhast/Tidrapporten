@@ -8,12 +8,12 @@ import {
 	transcriptDays
 } from './sammanfattning.ts';
 import { assignment, at, receiver } from './testdata.ts';
-import type { ReportLine } from './types.ts';
+import type { LegacyReportLine } from './types.ts';
 import type { AssignmentWeek, ReceiverWeek, WeekView } from './vecka.ts';
 
-const line = (minutesPerDay: number[]): ReportLine => ({
+const line = (minutesPerDay: number[]): LegacyReportLine => ({
 	receiverCodeId: 'R-arbete',
-	minutesPerDay: minutesPerDay as ReportLine['minutesPerDay']
+	minutesPerDay: minutesPerDay as LegacyReportLine['minutesPerDay']
 });
 
 describe('the transcript’s days', () => {

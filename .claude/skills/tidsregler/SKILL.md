@@ -100,6 +100,38 @@ så att alla mottagare med samma läge får samma summa.
   i flexen. En dag utan intern kod att fylla blir kvar under normen.
 - En kod eller frånvarotyp utan mappning rapporteras inte och listas i `unmapped`.
 
+## Rapportperiod (`rapportperiod.ts`, ADR 0024)
+
+- En rapport till en mottagare gäller dagarna `from`–`to`, högst 14 dagar.
+- **Förslaget till slut** är söndagen i veckan där perioden börjar, eller månadens sista dag om den
+  kommer före söndagen och mottagaren bryter perioden vid månadsskifte (`breakAtMonthEnd`).
+  28 december 2026 (måndag) ger 28–31 december, fyra dagar; utan brytning 28 december–3 januari.
+  30 november 2026 (måndag) ger en period på en dag.
+- **Nästa period** börjar dagen efter mottagarens senaste skickade eller upplåsta rapport.
+- Två skickade eller upplåsta rapporter till samma mottagare får inte dela en dag. Utkast håller
+  inga dagar. En rapport heter efter sin första dag och är högst 14 dagar, så bara rapporter som
+  börjar från 13 dagar före perioden till dess slut kan krocka (`overlapCandidates`).
+
+## Periodens förslag (`periodforslag.ts`, ADR 0024)
+
+- **Räckvidd:** arbetsgivaren får tiden i alla sina uppdrag, kunden i sina, en annan mottagare i
+  ett uppdrag (`inScope`).
+- **Dagen räknas i ett stycke över räckvidden:** varje uppdrags tid per tidkod och frånvarotyp
+  avrundas till kvart som i veckoförslaget, och med `fillNorm` görs dagen lika med **summan av
+  uppdragens normer** den dagen, genom att den tidkod som har mest tid ändras. Två uppdrag på 50 %
+  med 4:15 och 3:15 och en timme intern tid (norm 0) ger 8:30 mot 8:00: koden med 4:15 blir 3:45.
+  Intern tid en dag utan annat arbete fylls alltså mot anställningens dag. För ett uppdrag och en
+  hel vecka är förslaget detsamma som veckoförslaget (prov).
+- En tidkod eller frånvarotyp utan rad, eller med en rad mottagaren inte längre har, rapporteras
+  inte och listas i `unmapped`.
+- **Ändrade celler** (`overrides`) ligger ovanpå förslaget; övriga celler följer förslaget tills
+  rapporten skickas. En cell som sätts tillbaka till förslaget slutar vara ändrad. En ändring för
+  en dag utanför perioden räknas inte.
+- **Vems minuter en ändrad cell är** (`byAssignment`, som uppdragets flex räknas på): mer tid går
+  till uppdraget med mest tid i cellen; är cellen tom till uppdraget med mest tid på raden i
+  perioden, annars till räckviddens första uppdrag. Mindre tid tas från uppdraget med mest tid i
+  cellen först, sedan nästa.
+
 ## Luckor, överlapp och glömd timer (`intervall.ts`)
 
 - **Luckor:** mellan dagens första start och sista slut, där inget intervall pågår. Hel dags

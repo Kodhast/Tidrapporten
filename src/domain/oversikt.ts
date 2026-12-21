@@ -15,8 +15,8 @@ import type {
 	Id,
 	IsoWeek,
 	Minutes,
-	Receiver,
-	Report,
+	LegacyReceiver,
+	LegacyReport,
 	Timer,
 	UtcMillis
 } from './types.ts';
@@ -26,9 +26,9 @@ export interface OverviewInput {
 	/** The employers whose periods give a flex against the employment (ADR 0021). */
 	employers?: readonly Employer[];
 	/** Each assignment's receivers, by assignment id. */
-	receivers: Readonly<Record<Id, readonly Receiver[]>>;
+	receivers: Readonly<Record<Id, readonly LegacyReceiver[]>>;
 	entries: readonly Entry[];
-	reports: readonly Report[];
+	reports: readonly LegacyReport[];
 	freeDays: FreeDays;
 	countings: AbsenceCountings;
 	/** The running timer counts as time up to now, and nothing in a pause (issue 95). */
@@ -88,7 +88,7 @@ export const overview = (input: OverviewInput): Overview => {
 		input.assignments.map((assignment) => {
 			const receivers = input.receivers[assignment.id] ?? [];
 			const first = firstReceiver(receivers);
-			const firstReports = new Map<IsoWeek, Report>(
+			const firstReports = new Map<IsoWeek, LegacyReport>(
 				input.reports
 					.filter((r) => r.assignmentId === assignment.id && r.receiverId === first?.id)
 					.map((r) => [r.week, r])

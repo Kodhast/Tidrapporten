@@ -12,7 +12,7 @@ import type {
 	Id,
 	IsoDate,
 	Minutes,
-	Receiver,
+	LegacyReceiver,
 	ReceiverParty,
 	SuggestionMode,
 	TimeCode
@@ -290,7 +290,7 @@ export const receiversForNewAssignment = (
 	employer: Employer,
 	customer: Customer | null,
 	makeId: () => Id = newId
-): Receiver[] => {
+): LegacyReceiver[] => {
 	const active = [...codes].filter((c) => !c.archived).sort((a, b) => a.order - b.order);
 	const parties: [ReceiverParty, string, SuggestionMode][] = [
 		[{ kind: 'employer', id: employer.id }, employer.name, employer.suggestionMode]
@@ -337,14 +337,17 @@ export const nextNumber = (values: readonly number[], first = 0): number =>
  */
 export const unmappedCodes = (
 	codes: readonly TimeCode[],
-	receiver: Pick<Receiver, 'codes' | 'mapping'>
+	receiver: Pick<LegacyReceiver, 'codes' | 'mapping'>
 ): TimeCode[] => {
 	const own = new Set(receiver.codes.map((c) => c.id));
 	return codes.filter((c) => !c.archived && !own.has(receiver.mapping[c.id] ?? ''));
 };
 
 /** The mapping without targets the receiver no longer has. */
-export const cleanMapping = (mapping: Record<Id, Id>, codes: Receiver['codes']): Record<Id, Id> => {
+export const cleanMapping = (
+	mapping: Record<Id, Id>,
+	codes: LegacyReceiver['codes']
+): Record<Id, Id> => {
 	const own = new Set(codes.map((c) => c.id));
 	return Object.fromEntries(Object.entries(mapping).filter(([, target]) => own.has(target)));
 };

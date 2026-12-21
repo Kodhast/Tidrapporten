@@ -148,3 +148,15 @@ export const weeksBetween = (from: IsoDate, to: IsoDate): IsoWeek[] => {
 	}
 	return weeks;
 };
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'maj', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
+
+/** The day of the month and the month's short Swedish name: `[14, 'dec']`. */
+export const dayMonth = (date: IsoDate) =>
+	[Number(date.slice(8, 10)), MONTHS[Number(date.slice(5, 7)) - 1]!] as const;
+
+/** The last day of the day's month. */
+export const lastDayOfMonth = (date: IsoDate): IsoDate => {
+	const { year, month } = parseDate(date);
+	return formatDate(year, month, new Date(Date.UTC(year, month, 0)).getUTCDate());
+};

@@ -8,7 +8,7 @@ import type { Firestore } from 'firebase/firestore';
 import { useState } from 'react';
 import { unlockReport } from '../../data/reports.ts';
 import { dateOf, isoWeekOf } from '../../domain/tid.ts';
-import type { Id, IsoWeek, ReportLine, SuggestionMode } from '../../domain/types.ts';
+import type { Id, IsoWeek, LegacyReportLine, SuggestionMode } from '../../domain/types.ts';
 import {
 	changeWeek,
 	codeName,
@@ -80,7 +80,7 @@ export function RapportRutt(props: RapportRuttProps) {
 	// The mode chosen here, and the lines once changed; null follows the suggestion or the
 	// unlocked report.
 	const [mode, setMode] = useState<SuggestionMode | null>(null);
-	const [edits, setEdits] = useState<ReportLine[] | null>(null);
+	const [edits, setEdits] = useState<LegacyReportLine[] | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [problem, setProblem] = useState<'send' | 'unlock' | null>(null);
 
@@ -109,7 +109,7 @@ export function RapportRutt(props: RapportRuttProps) {
 					.lines;
 	const lines = edits ?? editableLines(receiver, base);
 	const sent = report?.status === 'sent';
-	const name = (line: ReportLine) => codeName(receiver, report, line.receiverCodeId);
+	const name = (line: LegacyReportLine) => codeName(receiver, report, line.receiverCodeId);
 
 	const save = (action: 'send' | 'unlock', write: () => Promise<void>) => {
 		setBusy(true);

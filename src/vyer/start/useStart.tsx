@@ -71,7 +71,7 @@ import type {
 	Employer,
 	FreeDay,
 	Id,
-	Report,
+	LegacyReport,
 	TimeCode,
 	Timer,
 	UtcMillis
@@ -117,7 +117,7 @@ export function useStart(
 	const [loadedAssignments, setAssignments] = useState<Assignment[] | null>(null);
 	const assignments = loadedAssignments ?? [];
 	const [entries, setEntries] = useState<Entry[] | null>(null);
-	const [reports, setReports] = useState<Report[] | null>(null);
+	const [reports, setReports] = useState<LegacyReport[] | null>(null);
 	const [absenceTypes, setAbsenceTypes] = useState<AbsenceType[] | null>(null);
 	const [freeDays, setFreeDays] = useState<FreeDay[] | null>(null);
 	const [employers, setEmployers] = useState<Employer[] | null>(null);
@@ -205,7 +205,7 @@ export function useStart(
 
 	// In a pause (issues 95 and 115) the interval before it is written, so the stop only empties the
 	// timer.
-	const stopTimerAt = (running: Timer, end: UtcMillis, known: readonly Report[]) =>
+	const stopTimerAt = (running: Timer, end: UtcMillis, known: readonly LegacyReport[]) =>
 		stopsWithoutEntry(running, end)
 			? stopPausedTimer(db, uid, running, end, currentBreak, timerMark)
 			: stopTimer(db, uid, running, end, known);

@@ -21,8 +21,8 @@ import type {
 	FreeDay,
 	Id,
 	IsoWeek,
-	Receiver,
-	Report,
+	LegacyReceiver,
+	LegacyReport,
 	TimeCode,
 	UtcMillis
 } from '../../domain/types.ts';
@@ -35,7 +35,7 @@ export interface Week {
 	assignments: Assignment[];
 	codes: Record<Id, TimeCode[]>;
 	/** Each assignment's receivers, by assignment id. */
-	receivers: Record<Id, Receiver[]>;
+	receivers: Record<Id, LegacyReceiver[]>;
 	/** The entries in and around the week, once they have come. */
 	entries: Entry[];
 	absenceTypes: AbsenceType[];
@@ -55,7 +55,7 @@ export function useVecka(db: Firestore, uid: Id, week: IsoWeek, now: UtcMillis):
 	const [absenceTypes, setAbsenceTypes] = useState<AbsenceType[] | null>(null);
 	const [freeDays, setFreeDays] = useState<FreeDay[] | null>(null);
 	const [entries, setEntries] = useState<Of<Entry[]> | null>(null);
-	const [reports, setReports] = useState<Of<Report[]> | null>(null);
+	const [reports, setReports] = useState<Of<LegacyReport[]> | null>(null);
 	const [failed, setFailed] = useState(false);
 	const fail = () => setFailed(true);
 

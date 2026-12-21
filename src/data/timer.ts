@@ -1,8 +1,8 @@
 // Following what the start page and the day view need (issues 18, 19 and 29): the running timer,
 // the entries and the reports. Reading only; the writes are in skrivning.ts.
 import { collection, onSnapshot, query, where, type Firestore } from 'firebase/firestore';
-import type { Entry, Id, IsoWeek, Report, Timer } from '../domain/types.ts';
-import { entryCodec, reportCodec, timerCodec } from './dokument.ts';
+import type { Entry, Id, IsoWeek, LegacyReport, Timer } from '../domain/types.ts';
+import { entryCodec, legacyReportCodec, timerCodec } from './dokument.ts';
 import { userDoc, userPath } from './skrivning.ts';
 
 /** Follows `state/timer`: the running timer, or null when none runs. `onError` on a failed read. */
@@ -32,16 +32,18 @@ export const watchEntries = (
 		onError
 	);
 
-/** Follows every report: flex, the unsent reports and the lock of the timer's weeks. */
+/** Follows every report per week: flex, the unsent reports and the lock of the timer's weeks. */
 export const watchReports = (
 	db: Firestore,
 	uid: Id,
-	onChange: (reports: Report[]) => void,
+	onChange: (reports: LegacyReport[]) => void,
 	onError?: () => void
 ) =>
 	onSnapshot(
-		collection(db, 'users', uid, 'reports'),
-		(snapshot) => onChange(snapshot.docs.map((d) => reportCodec.fromData(d.id, d.data()))),
+		// Only the reports with a week: those per period (ADR 0024) share the collection and are
+		// followed on their own.
+		query(collection(db, 'users', uid, 'reports'), where('week', '>=', '')),
+		(snapshot) => onChange(snapshot.docs.map((d) => legacyReportCodec.fromData(d.id, d.data()))),
 		onError
 	);
 
@@ -50,11 +52,11 @@ export const watchReportsFrom = (
 	db: Firestore,
 	uid: Id,
 	week: IsoWeek,
-	onChange: (reports: Report[]) => void,
+	onChange: (reports: LegacyReport[]) => void,
 	onError?: () => void
 ) =>
 	onSnapshot(
 		query(collection(db, 'users', uid, 'reports'), where('week', '>=', week)),
-		(snapshot) => onChange(snapshot.docs.map((d) => reportCodec.fromData(d.id, d.data()))),
+		(snapshot) => onChange(snapshot.docs.map((d) => legacyReportCodec.fromData(d.id, d.data()))),
 		onError
 	);

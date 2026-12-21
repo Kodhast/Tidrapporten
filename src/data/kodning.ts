@@ -57,6 +57,14 @@ export const stringMap = (value: unknown): Record<string, string> =>
 		Object.entries(asRecord(value)).filter((e): e is [string, string] => typeof e[1] === 'string')
 	);
 
+/** A string-to-whole-number map; other values are dropped. */
+export const intMap = (value: unknown): Record<string, number> =>
+	Object.fromEntries(
+		Object.entries(asRecord(value))
+			.filter((e): e is [string, number] => typeof e[1] === 'number' && Number.isFinite(e[1]))
+			.map(([k, v]) => [k, Math.round(v)])
+	);
+
 /**
  * A Firestore Timestamp (or plain milliseconds) as UTC milliseconds. Any object with toMillis is
  * taken, so that the functions read the Admin SDK's Timestamp with the same codecs (issue 22).

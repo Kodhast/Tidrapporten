@@ -61,6 +61,9 @@ const collectionOf: Record<string, string> = {
 	break: 'breaks',
 	'draft report': 'reports',
 	'sent report': 'reports',
+	'scoped receiver': 'receivers',
+	'draft period report': 'reports',
+	'sent period report': 'reports',
 	settings: 'state',
 	device: 'devices'
 };

@@ -3,12 +3,12 @@
 // on each code's row.
 import { IconButton } from '@kodhast/web-ui-react';
 import { formatHours } from '../../domain/installningar.ts';
-import type { ReportLine } from '../../domain/types.ts';
+import type { LegacyReportLine } from '../../domain/types.ts';
 import { lineMinutes } from '../../domain/vecka.ts';
 import { CopyIcon } from '../ikoner';
 
 export interface AvskriftRow {
-	line: ReportLine;
+	line: LegacyReportLine;
 	name: string;
 }
 

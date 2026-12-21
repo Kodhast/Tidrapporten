@@ -3,7 +3,7 @@ import { employmentFlex, type CountedAssignment } from './anstallning.ts';
 import { absenceCountings, assignmentFlex, timeByDay } from './flex.ts';
 import { freeDaysByDate } from './helgdagar.ts';
 import { absenceTypes, assignment, at, employer, hm, report, workFor } from './testdata.ts';
-import type { Assignment, Employer, Entry, Report, UtcMillis } from './types.ts';
+import type { Assignment, Employer, Entry, LegacyReport, UtcMillis } from './types.ts';
 
 // Made-up weeks: week 47 of 2026 is 16–22 November without holidays. The employment starts on
 // Monday 16 November with no opening balance.
@@ -34,7 +34,7 @@ const counted = (
 	a: Assignment,
 	entries: readonly Entry[],
 	now: UtcMillis,
-	firstReport?: Report
+	firstReport?: LegacyReport
 ): CountedAssignment => {
 	const own = entries.map((e) => ({ ...e, assignmentId: a.id }));
 	const { byWeek } = assignmentFlex({

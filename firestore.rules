@@ -25,7 +25,11 @@ rules_version = '2';
 // assignments/{id}/codes/{id}: name string 1–100, billable bool, archived bool, order int
 // assignments/{id}/receivers/{id}: name string 1–100, position int ≥ 1, suggestionMode
 //   'fillNorm'|'actualQuarter', codes list ≤ 100, mapping map ≤ 200 keys, archived bool,
-//   lastChangeId string|null, party {kind 'employer'|'customer', id}|null (ADR 0019)
+//   lastChangeId string|null, party {kind 'employer'|'customer', id}|null (ADR 0019). The
+//   receivers from before ADR 0024.
+// receivers/{id} (ADR 0024): name string 1–100, scope {kind 'employer'|'customer'|'assignment',
+//   id}, suggestionMode, rows list ≤ 100, mapping map ≤ 500 keys, breakAtMonthEnd bool, archived
+//   bool, order int. The scope never changes: sent reports are counted by it.
 // absenceTypes/{id}: name string 1–100, counting 'fillsNorm'|'flexWithdrawal'|'worked',
 //   archived bool, order int, lastChangeId string|null
 // freeDays/{day}: free bool, name string ≤ 100, lastChangeId string|null
@@ -38,10 +42,16 @@ rules_version = '2';
 //   from now, kind 'lunch'|'errand'|'other' (ADR 0022). Not locked and not logged: never time.
 // reports/{assignmentId_receiverId_week}: assignmentId, receiverId, week, status
 //   'draft'|'sent'|'unlocked', mode, lines list ≤ 100, snapshot map|null (set when sent),
-//   lastChangeId string|null
+//   lastChangeId string|null. The reports from before ADR 0024.
+// reports/{receiverId_from} (ADR 0024): receiverId, from day, to day (from ≤ to, at most 14 days),
+//   status, mode, lines list ≤ 100, overrides list ≤ 500, byAssignment map ≤ 100 keys|null and
+//   snapshot map|null (both set when sent), lastChangeId string|null. The period does not change
+//   once the report is sent. That a receiver's sent periods share no day cannot be checked here;
+//   the app checks it in the transaction that sends the report.
 // changeLog/{id}: at timestamp (= request.time), path string ≤ 300, action
 //   'create'|'update'|'delete'|'send'|'unlock', week week|null, before map|null, after map|null,
-//   reason string ≤ 500, by 'app'. Create only; never updated or deleted.
+//   reason string ≤ 500, by 'app'; from day and to day on an entry for a report with a period
+//   (ADR 0024), else missing. Create only; never updated or deleted.
 // devices/{id}: fcmToken string 1–4096, label string ≤ 100
 // state/timer: assignmentId, subject, start timestamp between 2020-01-01 and a day from now.
 //   Deleted when the timer stops, and its start moved on a change of code, only together with
@@ -254,6 +264,26 @@ service cloud.firestore {
         && isValidParty(data().get('party', null));
     }
 
+    function isValidScope(scope) {
+      return scope is map
+        && scope.keys().hasOnly(['kind', 'id']) && scope.keys().hasAll(['kind', 'id'])
+        && scope.kind in ['employer', 'customer', 'assignment'] && isId(scope.id);
+    }
+
+    // A receiver on the top level (ADR 0024).
+    function isValidScopedReceiver() {
+      return hasExactly(['name', 'scope', 'suggestionMode', 'rows', 'mapping', 'breakAtMonthEnd',
+          'archived', 'order'])
+        && isName(data().name)
+        && isValidScope(data().scope)
+        && data().suggestionMode in ['fillNorm', 'actualQuarter']
+        && data().rows is list && data().rows.size() <= 100
+        && data().mapping is map && data().mapping.size() <= 500
+        && data().breakAtMonthEnd is bool
+        && data().archived is bool
+        && data().order is int;
+    }
+
     function isValidAbsenceType() {
       return hasExactly(['name', 'counting', 'archived', 'order', 'lastChangeId'])
         && isName(data().name)
@@ -344,6 +374,47 @@ service cloud.firestore {
         && (data().status != 'sent' || data().snapshot.sentAt == request.time);
     }
 
+    // Midnight UTC of a day, for counting the days between two.
+    function dayMillis(day) {
+      return timestamp.date(int(day[0:4]), int(day[5:7]), int(day[8:10])).toMillis();
+    }
+
+    function isValidPeriodSnapshot(snapshot) {
+      return snapshot is map
+        && snapshot.keys().hasOnly(['sentAt', 'receiverName', 'rowNames', 'assignmentNames',
+          'actualMinutes'])
+        && snapshot.keys().hasAll(['sentAt', 'receiverName', 'rowNames', 'assignmentNames',
+          'actualMinutes'])
+        && snapshot.sentAt is timestamp
+        && isName(snapshot.receiverName)
+        && snapshot.rowNames is map && snapshot.rowNames.size() <= 200
+        && snapshot.assignmentNames is map && snapshot.assignmentNames.size() <= 100
+        && snapshot.actualMinutes is int;
+    }
+
+    // A report to a receiver for a period (ADR 0024). A draft holds the hand-changed cells; a
+    // report that is sent or unlocked also holds what was reported, per row and per assignment.
+    function isValidPeriodReport(reportId) {
+      return hasExactly(['receiverId', 'from', 'to', 'status', 'mode', 'lines', 'overrides',
+          'byAssignment', 'snapshot', 'lastChangeId'])
+        && isId(data().receiverId)
+        && isDay(data().from) && isDay(data().to)
+        && data().to >= data().from
+        && dayMillis(data().to) - dayMillis(data().from) <= 13 * 86400000
+        && reportId == data().receiverId + '_' + data().from
+        && data().status in ['draft', 'sent', 'unlocked']
+        && data().mode in ['fillNorm', 'actualQuarter']
+        && data().lines is list && data().lines.size() <= 100
+        && data().overrides is list && data().overrides.size() <= 500
+        && (data().byAssignment == null
+          || (data().byAssignment is map && data().byAssignment.size() <= 100))
+        && (data().status == 'draft'
+          || (data().byAssignment != null && isValidPeriodSnapshot(data().snapshot)))
+        && (data().snapshot == null || isValidPeriodSnapshot(data().snapshot))
+        && isIdOrNull(data().lastChangeId)
+        && (data().status != 'sent' || data().snapshot.sentAt == request.time);
+    }
+
     // The write names, by lastChangeId, a changeLog entry that is new in this batch, belongs to
     // this document (path below the user) and week, names the change and holds the document
     // after it, and before it on an update. A reused entry already exists and fails the first
@@ -405,6 +476,14 @@ service cloud.firestore {
         && logAfter(uid).reason.trim().size() > 0;
     }
 
+    // A locked change of a report with a period: the log entry names the period instead of a week.
+    function isLoggedPeriodChange(uid, reportId, action) {
+      return isLogged(uid, 'reports/' + reportId, action, null)
+        && logAfter(uid).get('from', null) == data().from
+        && logAfter(uid).get('to', null) == data().to
+        && logAfter(uid).reason.trim().size() > 0;
+    }
+
     // A change of a setting that alters the flex of weeks already counted (ADR 0016).
     function isLoggedSetting(uid, path) {
       return isLogged(uid, path, resource == null ? 'create' : 'update', null);
@@ -431,9 +510,24 @@ service cloud.firestore {
           && isLoggedChange(uid, reportId, to == 'sent' ? 'send' : 'update'));
     }
 
+    // As isAllowedReportUpdate, for a report with a period. Its period moves only while it is a
+    // draft: a sent period holds its days.
+    function isAllowedPeriodUpdate(uid, reportId) {
+      let from = resource.data.status;
+      let to = data().status;
+      return (from == 'draft' && to in ['draft', 'sent'])
+        || (isUnlock() && isLoggedPeriodChange(uid, reportId, 'unlock'))
+        || (from == 'unlocked' && to in ['unlocked', 'sent']
+          && data().to == resource.data.to
+          && isLoggedPeriodChange(uid, reportId, to == 'sent' ? 'send' : 'update'));
+    }
+
     function isValidChangeLog() {
       return data().keys().hasOnly(['at', 'path', 'action', 'week', 'before', 'after', 'reason',
-          'by', 'schemaVersion', 'createdAt', 'updatedAt'])
+          'by', 'schemaVersion', 'createdAt', 'updatedAt', 'from', 'to'])
+        && data().keys().hasAny(['from']) == data().keys().hasAny(['to'])
+        && (!data().keys().hasAny(['from'])
+          || (isDay(data().from) && isDay(data().to) && data().week == null))
         && data().keys().hasAll(['at', 'path', 'action', 'week', 'before', 'after', 'reason',
           'by', 'schemaVersion', 'createdAt', 'updatedAt'])
         && isValidCreateMeta()
@@ -484,6 +578,16 @@ service cloud.firestore {
         }
       }
 
+      // The receivers on the top level (ADR 0024). A receiver's scope decides which sent reports
+      // count for flex, so it never changes; a new receiver has no sent reports, so nothing here
+      // alters the flex of days already counted.
+      match /receivers/{receiverId} {
+        allow read: if isOwner(uid);
+        allow create, update: if isOwner(uid) && isValidMeta() && isValidScopedReceiver()
+          && (resource == null || data().scope == resource.data.scope);
+        allow delete: if false;
+      }
+
       // Employers and customers (ADR 0019). Their names are copied to receivers, so a new name
       // alters no flex and is not logged; the employment's periods are (ADR 0021).
       match /employers/{employerId} {
@@ -532,10 +636,14 @@ service cloud.firestore {
       match /reports/{reportId} {
         allow read: if isOwner(uid);
         // A new report starts as a draft or is sent at once; neither is a locked change.
-        allow create: if isOwner(uid) && isValidCreateMeta() && isValidReport(reportId)
+        // A report is per week (before ADR 0024) or per period; the id says which, and a
+        // receiver id holds no underscore, so a document cannot pass as both or change kind.
+        allow create: if isOwner(uid) && isValidCreateMeta()
+          && (isValidReport(reportId) || isValidPeriodReport(reportId))
           && data().status in ['draft', 'sent'];
-        allow update: if isOwner(uid) && isValidUpdateMeta() && isValidReport(reportId)
-          && isAllowedReportUpdate(uid, reportId);
+        allow update: if isOwner(uid) && isValidUpdateMeta()
+          && ((isValidReport(reportId) && isAllowedReportUpdate(uid, reportId))
+            || (isValidPeriodReport(reportId) && isAllowedPeriodUpdate(uid, reportId)));
         allow delete: if isOwner(uid) && resource.data.status == 'draft';
       }
 

@@ -12,8 +12,8 @@ import type {
 	IsoDate,
 	IsoWeek,
 	Minutes,
-	Receiver,
-	Report,
+	LegacyReceiver,
+	LegacyReport,
 	UtcMillis
 } from './types.ts';
 
@@ -92,16 +92,16 @@ export const timeByDay = (
  * The first receiver in the chain (`position` 1, or the lowest), whose report counts for flex.
  * Archived receivers count too, so that archiving one does not recount earlier weeks.
  */
-export const firstReceiver = (receivers: readonly Receiver[]): Receiver | undefined =>
-	receivers.reduce<Receiver | undefined>(
+export const firstReceiver = (receivers: readonly LegacyReceiver[]): LegacyReceiver | undefined =>
+	receivers.reduce<LegacyReceiver | undefined>(
 		(a, r) => (!a || r.position < a.position ? r : a),
 		undefined
 	);
 
-export const isSent = (report: Report | undefined): report is Report =>
+export const isSent = (report: LegacyReport | undefined): report is LegacyReport =>
 	report?.status === 'sent' || report?.status === 'unlocked';
 
-export const reportedMinutes = (report: Report): Minutes =>
+export const reportedMinutes = (report: LegacyReport): Minutes =>
 	report.lines.reduce((sum, line) => sum + line.minutesPerDay.reduce((a, b) => a + b, 0), 0);
 
 export interface WeekFlexInput {
@@ -110,7 +110,7 @@ export interface WeekFlexInput {
 	days: ReadonlyMap<IsoDate, DayTime>;
 	freeDays: FreeDays;
 	/** The first receiver's report for the week, if it has been saved. */
-	firstReport: Report | undefined;
+	firstReport: LegacyReport | undefined;
 	now: UtcMillis;
 }
 
@@ -145,7 +145,7 @@ export interface FlexInput {
 	freeDays: FreeDays;
 	countings: AbsenceCountings;
 	/** The first receiver's reports, by week. */
-	firstReports: ReadonlyMap<IsoWeek, Report>;
+	firstReports: ReadonlyMap<IsoWeek, LegacyReport>;
 	now: UtcMillis;
 }
 
@@ -187,9 +187,9 @@ export const totalFlex = (flexes: readonly AssignmentFlex[]): Minutes =>
  * about them; flex still follows the first receiver.
  */
 export const reportsWithOtherSum = (
-	firstReport: Report | undefined,
-	reports: readonly Report[]
-): Report[] => {
+	firstReport: LegacyReport | undefined,
+	reports: readonly LegacyReport[]
+): LegacyReport[] => {
 	if (!isSent(firstReport)) return [];
 	const expected = reportedMinutes(firstReport);
 	return reports.filter(

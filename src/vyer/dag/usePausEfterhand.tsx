@@ -24,7 +24,7 @@ import type { Span } from '../../domain/intervall.ts';
 import { entryChange } from '../../domain/lasning.ts';
 import { markedDay, overlappingBreak, type DayPauses } from '../../domain/pauser.ts';
 import { timerEntry } from '../../domain/timer.ts';
-import type { Break, Entry, Id, IsoDate, Report, Timer } from '../../domain/types.ts';
+import type { Break, Entry, Id, IsoDate, LegacyReport, Timer } from '../../domain/types.ts';
 import { PausEfterhand } from './PausEfterhand';
 
 type Interval = Entry & { time: Span };
@@ -74,7 +74,7 @@ export const pauseDeletion = (
 	rows: readonly DayRow[],
 	row: PauseRow,
 	day: PauseDay,
-	reports: readonly Report[]
+	reports: readonly LegacyReport[]
 ): {
 	run: (reason: string) => Promise<void>;
 	locked: boolean;
@@ -106,7 +106,7 @@ export const newPause = (db: Firestore, uid: Id, gap: Span, day: PauseDay): Prom
 export interface PausEfterhandInput {
 	db: Firestore;
 	uid: Id;
-	reports: readonly Report[];
+	reports: readonly LegacyReport[];
 	online: boolean;
 	/** The running timer, whose start moves when the pause before it does; null in the day view. */
 	timer?: Timer | null;

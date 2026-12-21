@@ -28,7 +28,7 @@ import {
 	customerCodec,
 	employerCodec,
 	freeDayCodec,
-	receiverCodec,
+	legacyReceiverCodec,
 	type Codec
 } from '../../data/dokument.ts';
 import { readAll } from '../../data/export.ts';
@@ -113,7 +113,7 @@ export function InstallningarRutt({ db, functions, uid, route, online }: Install
 		db,
 		uid,
 		assignmentId && receiversPath(assignmentId),
-		receiverCodec,
+		legacyReceiverCodec,
 		assignmentId ?? undefined
 	);
 	const employers = useCollection(db, uid, employersPath, employerCodec);

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { entryChange, reportChange, weekStatus, weeksOfEntry } from './lasning.ts';
 import { absentAllDay, report, work } from './testdata.ts';
-import type { Report, ReportStatus } from './types.ts';
+import type { LegacyReport, ReportStatus } from './types.ts';
 
-const r = (status: ReportStatus, receiverId = 'r1', week = '2026-W48'): Report =>
+const r = (status: ReportStatus, receiverId = 'r1', week = '2026-W48'): LegacyReport =>
 	report(week, status, [480, 480, 480, 480, 480, 0, 0], receiverId);
 
 describe('weekStatus', () => {
@@ -14,7 +14,7 @@ describe('weekStatus', () => {
 		[[r('unlocked'), r('sent', 'r2')], 'sent'],
 		[[r('sent', 'r1', '2026-W47')], 'open'], // another week
 		[[{ ...r('sent'), assignmentId: 'a2' }], 'open'] // another assignment
-	] as [Report[], string][])('%j is %s', (reports, status) => {
+	] as [LegacyReport[], string][])('%j is %s', (reports, status) => {
 		expect(weekStatus(reports, 'a1', '2026-W48')).toBe(status);
 	});
 });
@@ -84,7 +84,7 @@ describe('reportChange', () => {
 		codeNames: {},
 		actualMinutes: 2400
 	};
-	const changed = (x: Report): Report => ({
+	const changed = (x: LegacyReport): LegacyReport => ({
 		...x,
 		lines: [{ receiverCodeId: 'R-arbete', minutesPerDay: [480, 480, 480, 480, 420, 0, 0] }]
 	});
@@ -132,7 +132,10 @@ describe('reportChange', () => {
 		],
 		['unlocked to draft', unlocked, { ...unlocked, status: 'draft' }, { allowed: false }],
 		['unlocked deleted', unlocked, null, { allowed: false }]
-	] as [string, Report | null, Report | null, object][])('%s', (_, before, after, result) => {
-		expect(reportChange(before, after)).toEqual(result);
-	});
+	] as [string, LegacyReport | null, LegacyReport | null, object][])(
+		'%s',
+		(_, before, after, result) => {
+			expect(reportChange(before, after)).toEqual(result);
+		}
+	);
 });

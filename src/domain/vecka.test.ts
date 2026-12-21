@@ -12,7 +12,7 @@ import {
 	report,
 	work
 } from './testdata.ts';
-import type { ReportLine } from './types.ts';
+import type { LegacyReportLine } from './types.ts';
 import {
 	changeWeek,
 	codeName,
@@ -61,9 +61,9 @@ const input = (overrides: Partial<WeekInput> = {}): WeekInput => ({
 	...overrides
 });
 
-const line = (receiverCodeId: string, minutesPerDay: number[]): ReportLine => ({
+const line = (receiverCodeId: string, minutesPerDay: number[]): LegacyReportLine => ({
 	receiverCodeId,
-	minutesPerDay: minutesPerDay as ReportLine['minutesPerDay']
+	minutesPerDay: minutesPerDay as LegacyReportLine['minutesPerDay']
 });
 
 describe('weekView', () => {

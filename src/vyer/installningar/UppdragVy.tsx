@@ -31,7 +31,7 @@ import type {
 	Customer,
 	Employer,
 	IsoDate,
-	Receiver,
+	LegacyReceiver,
 	StandardDaySlot,
 	TimeCode
 } from '../../domain/types.ts';
@@ -49,7 +49,7 @@ export const SUGGESTION_LABELS = {
 export interface UppdragVyProps {
 	assignment: Assignment | null;
 	codes: readonly TimeCode[];
-	receivers: readonly Receiver[];
+	receivers: readonly LegacyReceiver[];
 	employers: readonly Employer[];
 	customers: readonly Customer[];
 	/** The order a new assignment gets. */
@@ -61,7 +61,7 @@ export interface UppdragVyProps {
 		before: Assignment | null,
 		after: Assignment,
 		codes: CodeChange[],
-		receivers: Receiver[]
+		receivers: LegacyReceiver[]
 	) => Promise<void>;
 	/** Deletes the assignment and all of it; gives the reason when it may not be deleted. */
 	onDelete: (id: Id) => Promise<string | null>;

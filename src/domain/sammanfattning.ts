@@ -2,14 +2,14 @@
 // one page, a row at a time to the clipboard, and the week to open when a week has ended.
 import { formatHours } from './installningar.ts';
 import { addDays, daysOfWeek, startOfDay, weekday } from './tid.ts';
-import type { IsoDate, IsoWeek, Minutes, ReportLine, UtcMillis } from './types.ts';
+import type { IsoDate, IsoWeek, Minutes, LegacyReportLine, UtcMillis } from './types.ts';
 import type { AssignmentWeek, WeekView } from './vecka.ts';
 
 /**
  * The days a transcript shows, Monday = 0: Monday to Friday, and Saturday and Sunday too when any
  * line has time on them.
  */
-export const transcriptDays = (lines: readonly ReportLine[]): number[] =>
+export const transcriptDays = (lines: readonly LegacyReportLine[]): number[] =>
 	lines.some((l) => l.minutesPerDay[5]! + l.minutesPerDay[6]! > 0)
 		? [0, 1, 2, 3, 4, 5, 6]
 		: [0, 1, 2, 3, 4];
@@ -18,7 +18,7 @@ export const transcriptDays = (lines: readonly ReportLine[]): number[] =>
  * A line's hours on `days` with a tab between them, to paste into a row of the receiver's own
  * system: `6\t8\t8\t6,5\t8`. A day without time is `0`, so that every day keeps its column.
  */
-export const rowClipboardText = (line: ReportLine, days: readonly number[]): string =>
+export const rowClipboardText = (line: LegacyReportLine, days: readonly number[]): string =>
 	days.map((d) => formatHours(line.minutesPerDay[d]!)).join('\t');
 
 /** The assignments with something to report: time in the week, or a stored report. */

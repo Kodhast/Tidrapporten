@@ -16,7 +16,7 @@ import {
 	summaryAssignments,
 	transcriptDays
 } from '../../domain/sammanfattning.ts';
-import type { Employer, Entry, Id, IsoWeek, Report } from '../../domain/types.ts';
+import type { Employer, Entry, Id, IsoWeek, LegacyReport } from '../../domain/types.ts';
 import { codeName, editableLines, storedLines, subjectName } from '../../domain/vecka.ts';
 import { OfflineIcon, WarningIcon } from '../ikoner';
 import { useNow } from '../lyssnare.ts';
@@ -40,7 +40,7 @@ export function SammanfattningRutt({ db, uid, week, online }: SammanfattningRutt
 	const now = useNow();
 	const data = useVecka(db, uid, week, now);
 	const [entries, setEntries] = useState<Entry[] | null>(null);
-	const [reports, setReports] = useState<Report[] | null>(null);
+	const [reports, setReports] = useState<LegacyReport[] | null>(null);
 	const [employers, setEmployers] = useState<Employer[] | null>(null);
 	const [sending, setSending] = useState<string | null>(null);
 	const [problem, setProblem] = useState<'send' | 'copy' | null>(null);

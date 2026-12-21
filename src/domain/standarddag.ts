@@ -10,7 +10,7 @@ import type {
 	Entry,
 	Id,
 	IsoDate,
-	Report,
+	LegacyReport,
 	StandardDaySlot,
 	Minutes,
 	TimeCode,
@@ -37,7 +37,7 @@ export interface SuggestionInput {
 	/** The day's pauses (pauseSpans, ADR 0022): a day with one gets no suggestion. */
 	pauses: readonly Span[];
 	freeDays: FreeDays;
-	reports: readonly Report[];
+	reports: readonly LegacyReport[];
 }
 
 /**

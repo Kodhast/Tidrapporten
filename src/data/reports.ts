@@ -2,8 +2,8 @@
 // saveReport, which runs as a transaction (so it fails offline instead of being queued) and logs
 // every locked change (ADR 0012).
 import { collection, getDoc, onSnapshot, query, where, type Firestore } from 'firebase/firestore';
-import type { ChangeLogEntry, Id, IsoWeek, Report } from '../domain/types.ts';
-import { changeLogCodec, reportCodec } from './dokument.ts';
+import type { ChangeLogEntry, Id, IsoWeek, LegacyReport } from '../domain/types.ts';
+import { changeLogCodec, legacyReportCodec } from './dokument.ts';
 import { saveReport, userDoc, userPath } from './skrivning.ts';
 
 /** Follows the reports of one week. */
@@ -11,12 +11,12 @@ export const watchWeekReports = (
 	db: Firestore,
 	uid: Id,
 	week: IsoWeek,
-	onChange: (reports: Report[]) => void,
+	onChange: (reports: LegacyReport[]) => void,
 	onError?: () => void
 ) =>
 	onSnapshot(
 		query(collection(db, 'users', uid, 'reports'), where('week', '==', week)),
-		(snapshot) => onChange(snapshot.docs.map((d) => reportCodec.fromData(d.id, d.data()))),
+		(snapshot) => onChange(snapshot.docs.map((d) => legacyReportCodec.fromData(d.id, d.data()))),
 		onError
 	);
 
@@ -41,7 +41,11 @@ export const CHANGED_AFTER_UNLOCK = 'Ändrad efter upplåsning';
  * The reason of a report's latest locked change. Each change after an unlock is logged with it:
  * the mockup asks for the reason once, when the report is unlocked.
  */
-const latestReason = async (db: Firestore, uid: Id, changeId: Id | null): Promise<string> => {
+export const latestReason = async (
+	db: Firestore,
+	uid: Id,
+	changeId: Id | null
+): Promise<string> => {
 	if (!changeId) return CHANGED_AFTER_UNLOCK;
 	const snap = await getDoc(userDoc(db, uid, userPath('changeLog', changeId)));
 	const reason = snap.exists() ? changeLogCodec.fromData(snap.id, snap.data()).reason : '';
@@ -55,8 +59,8 @@ const latestReason = async (db: Firestore, uid: Id, changeId: Id | null): Promis
 export const sendReport = async (
 	db: Firestore,
 	uid: Id,
-	report: Report,
-	before: Report | null
+	report: LegacyReport,
+	before: LegacyReport | null
 ): Promise<void> => {
 	const reason =
 		before?.status === 'unlocked' ? await latestReason(db, uid, before.lastChangeId) : '';
@@ -67,7 +71,7 @@ export const sendReport = async (
 export const unlockReport = async (
 	db: Firestore,
 	uid: Id,
-	report: Report,
+	report: LegacyReport,
 	reason: string
 ): Promise<void> => {
 	await saveReport(db, uid, report.id, { ...report, status: 'unlocked' }, reason);
