@@ -8,6 +8,7 @@ import {
 
 const answers = (overrides: Partial<StartAnswers> = {}): StartAnswers => ({
 	employerName: ' Exempelkonsult AB ',
+	employmentScope: '100',
 	suggestionMode: 'actualQuarter',
 	customerName: 'Kund A',
 	customerReceives: true,
@@ -38,7 +39,7 @@ describe('the start at first use', () => {
 		expect(mondayOfDate('2027-01-01')).toBe('2026-12-28'); // over the new year
 	});
 
-	it('makes the employer, the customer, the assignment, its codes and both receivers', () => {
+	it('makes the employer with its employment, the customer, the assignment and its codes', () => {
 		const docs = startDocuments(answers(), '2026-11-26', ids())!;
 		expect(docs.employer).toEqual({
 			id: 'id1',
@@ -46,9 +47,10 @@ describe('the start at first use', () => {
 			suggestionMode: 'actualQuarter',
 			archived: false,
 			order: 0,
-			terms: [],
+			// The employment begins with the assignment and takes the opening balance (ADR 0021).
+			terms: [{ from: '2026-11-23', scopePercent: 100, workdayMinutes: 480 }],
 			endDate: null,
-			openingFlex: 0
+			openingFlex: 270
 		});
 		expect(docs.customer).toEqual({ id: 'id2', name: 'Kund A', archived: false, order: 0 });
 		expect(docs.assignment).toMatchObject({
@@ -56,46 +58,79 @@ describe('the start at first use', () => {
 			name: 'Uppdrag A',
 			startDate: '2026-11-23',
 			terms: [{ from: '2026-11-23', scopePercent: 80, workdayMinutes: 480 }],
-			openingFlex: 270,
+			openingFlex: 0,
 			employerId: 'id1',
 			customerId: 'id2',
+			internal: false,
 			order: 0
 		});
-		expect(docs.codes).toEqual([
-			{
-				id: 'id4',
-				assignmentId: 'id3',
-				name: 'Utveckling',
-				billable: true,
-				archived: false,
-				order: 0
-			},
-			{
-				id: 'id5',
-				assignmentId: 'id3',
-				name: 'Intern tid',
-				billable: false,
-				archived: false,
-				order: 1
-			}
+		expect(docs.codes.map((c) => [c.id, c.assignmentId, c.name, c.billable, c.order])).toEqual([
+			['id4', 'id3', 'Utveckling', true, 0],
+			['id5', 'id3', 'Intern tid', false, 1]
 		]);
-		expect(docs.receivers).toMatchObject([
-			{
-				name: 'Exempelkonsult AB',
-				position: 1,
-				suggestionMode: 'actualQuarter',
-				party: { kind: 'employer', id: 'id1' }
-			},
-			{
-				name: 'Kund A',
-				position: 2,
-				suggestionMode: 'fillNorm',
-				party: { kind: 'customer', id: 'id2' }
-			}
+	});
+
+	it('gives the employer an internal assignment with the default internal codes', () => {
+		const { internal } = startDocuments(answers(), '2026-11-26', ids())!;
+		expect(internal.assignment).toMatchObject({
+			id: 'internt-id1',
+			internal: true,
+			employerId: 'id1',
+			customerId: null,
+			startDate: '2026-11-23'
+		});
+		expect(internal.codes.map((c) => [c.assignmentId, c.name, c.billable])).toEqual([
+			['internt-id1', 'Internmöte', false],
+			['internt-id1', 'Kompetensutveckling', false],
+			['internt-id1', 'Administration', false]
 		]);
-		const [first] = docs.receivers;
-		expect(first!.codes.map((c) => c.name)).toEqual(['Utveckling', 'Intern tid']);
-		expect(first!.mapping).toEqual({ id4: first!.codes[0]!.id, id5: first!.codes[1]!.id });
+	});
+
+	it('makes the receivers on the top level, with a row for every code and for absence', () => {
+		const docs = startDocuments(answers(), '2026-11-26', ids())!;
+		const [first, second] = docs.receivers;
+		expect(first).toMatchObject({
+			name: 'Exempelkonsult AB',
+			scope: { kind: 'employer', id: 'id1' },
+			suggestionMode: 'actualQuarter',
+			breakAtMonthEnd: true,
+			// The Monday of the week the account is made in.
+			firstFrom: '2026-11-23',
+			order: 0
+		});
+		expect(first!.rows.map((r) => r.name)).toEqual([
+			'Uppdrag A – Utveckling',
+			'Uppdrag A – Intern tid',
+			'Internmöte',
+			'Kompetensutveckling',
+			'Administration',
+			'Frånvaro'
+		]);
+		const rowOf = (id: string) => first!.rows.find((r) => r.id === first!.mapping[id])?.name;
+		expect(rowOf('id4')).toBe('Uppdrag A – Utveckling');
+		expect(rowOf(docs.internal.codes[0]!.id)).toBe('Internmöte');
+		expect(rowOf('semester')).toBe('Frånvaro');
+		expect(rowOf('utbildning')).toBe('Frånvaro');
+		expect(second).toMatchObject({
+			name: 'Kund A',
+			scope: { kind: 'customer', id: 'id2' },
+			suggestionMode: 'fillNorm',
+			breakAtMonthEnd: false,
+			firstFrom: '2026-11-23',
+			order: 1
+		});
+		expect(second!.rows.map((r) => r.name)).toEqual(['Utveckling', 'Intern tid']);
+		expect(Object.keys(second!.mapping)).toEqual(['id4', 'id5']);
+	});
+
+	it('begins the reports with the week the assignment starts in, when that is earlier', () => {
+		const earlier = answers({ assignment: { ...answers().assignment, startDate: '2026-11-04' } });
+		// Today is Thursday 26 November; the assignment started on Wednesday 4 November.
+		expect(startDocuments(earlier, '2026-11-26', ids())!.receivers[0]!.firstFrom).toBe(
+			'2026-11-02'
+		);
+		const later = answers({ assignment: { ...answers().assignment, startDate: '2026-12-07' } });
+		expect(startDocuments(later, '2026-11-26', ids())!.receivers[0]!.firstFrom).toBe('2026-11-23');
 	});
 
 	it('keeps the customer out of the receivers when it does not get the report', () => {
@@ -105,7 +140,7 @@ describe('the start at first use', () => {
 		expect(docs.receivers.map((r) => r.name)).toEqual(['Exempelkonsult AB']);
 	});
 
-	it('makes an internal assignment without a customer', () => {
+	it('makes an assignment without a customer', () => {
 		const docs = startDocuments(answers({ customerName: null }), '2026-11-26', ids())!;
 		expect(docs.customer).toBeNull();
 		expect(docs.assignment.customerId).toBeNull();
@@ -114,6 +149,7 @@ describe('the start at first use', () => {
 
 	it.each([
 		['no employer name', { employerName: ' ' }],
+		['an employment at 0 %', { employmentScope: '0' }],
 		['an empty customer name', { customerName: '' }],
 		['no codes', { codes: [] }],
 		['no assignment name', { assignment: { ...answers().assignment, name: '' } }],

@@ -26,6 +26,7 @@ import type {
 	FreeDay,
 	Id,
 	LegacyReceiver,
+	Receiver,
 	TimeCode
 } from '../domain/types.ts';
 import {
@@ -36,10 +37,11 @@ import {
 	employerCodec,
 	freeDayCodec,
 	legacyReceiverCodec,
+	receiverCodec,
 	type Codec
 } from './dokument.ts';
 import { createMeta, updateMeta } from './kodning.ts';
-import { readScopedReceiver, type ReceiverChange } from './periodrapporter.ts';
+import { readScopedReceiver, scopedReceiversPath, type ReceiverChange } from './periodrapporter.ts';
 import { logData, userDoc, userPath } from './skrivning.ts';
 
 /** Follows a collection below the user; `parentId` is the assignment for codes and receivers. */
@@ -175,8 +177,9 @@ export const saveInternalCode = (
 	});
 
 /**
- * The start at first use (issue 64): the employer, the customer, a new assignment, its codes and
- * its first receivers, in one transaction, so that nothing is saved unless everything is.
+ * The start at first use (issue 64): the employer, its internal assignment and codes, the
+ * customer, a new assignment, its codes and the receivers of the reports (ADR 0024), in one
+ * transaction, so that nothing is saved unless everything is.
  */
 export const saveFirstAssignment = (
 	db: Firestore,
@@ -186,11 +189,12 @@ export const saveFirstAssignment = (
 		customer: Customer | null;
 		assignment: Assignment;
 		codes: readonly TimeCode[];
-		receivers: readonly LegacyReceiver[];
+		internal: { assignment: Assignment; codes: readonly TimeCode[] };
+		receivers: readonly Receiver[];
 	}
 ): Promise<void> =>
 	runTransaction(db, async (tx) => {
-		const { employer, customer, assignment } = docs;
+		const { employer, customer, assignment, internal } = docs;
 		write(
 			db,
 			uid,
@@ -211,15 +215,31 @@ export const saveFirstAssignment = (
 				false
 			);
 		}
-		writeAssignment(
-			db,
-			uid,
-			tx,
-			null,
-			assignment,
-			docs.codes.map((after) => ({ before: null, after })),
-			docs.receivers
-		);
+		for (const [one, codes] of [
+			[assignment, docs.codes],
+			[internal.assignment, internal.codes]
+		] as const) {
+			writeAssignment(
+				db,
+				uid,
+				tx,
+				null,
+				one,
+				codes.map((after) => ({ before: null, after })),
+				[]
+			);
+		}
+		for (const receiver of docs.receivers) {
+			write(
+				db,
+				uid,
+				tx,
+				userPath(scopedReceiversPath, receiver.id),
+				null,
+				receiverCodec.toData(receiver),
+				false
+			);
+		}
 	});
 
 const writeAssignment = (
