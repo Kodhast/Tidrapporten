@@ -38,4 +38,4 @@ Ingen GUI-ändring.
 
 ## Agent · modell · effort
 
-- huvudsessionen · Opus 5.5 · standard – rättningen
+- huvudsessionen · Opus 5.6 · standard – rättningen
