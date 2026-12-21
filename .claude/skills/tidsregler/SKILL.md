@@ -112,7 +112,10 @@ så att alla mottagare med samma läge får samma summa.
   kommer före söndagen och mottagaren bryter perioden vid månadsskifte (`breakAtMonthEnd`).
   28 december 2026 (måndag) ger 28–31 december, fyra dagar; utan brytning 28 december–3 januari.
   30 november 2026 (måndag) ger en period på en dag.
-- **Nästa period** börjar dagen efter mottagarens senaste skickade eller upplåsta rapport.
+- **Nästa period** börjar dagen efter mottagarens senaste skickade eller upplåsta rapport. Före
+  den första skickade rapporten börjar perioderna på mottagarens `firstFrom` (måndagen i veckan
+  då mottagaren skapades; vid bytet från veckorapporter måndagen efter, om veckan redan var
+  skickad). En mottagare utan `firstFrom` börjar med innevarande vecka.
 - Två skickade eller upplåsta rapporter till samma mottagare får inte dela en dag. Utkast håller
   inga dagar. En rapport heter efter sin första dag och är högst 14 dagar, så bara rapporter som
   börjar från 13 dagar före perioden till dess slut kan krocka (`overlapCandidates`).

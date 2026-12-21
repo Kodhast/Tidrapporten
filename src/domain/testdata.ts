@@ -191,6 +191,7 @@ export const scopedReceiver = (overrides: Partial<Receiver> = {}): Receiver => (
 		utbildning: 'R-internt'
 	},
 	breakAtMonthEnd: true,
+	firstFrom: null,
 	archived: false,
 	order: 0,
 	...overrides

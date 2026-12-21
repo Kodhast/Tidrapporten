@@ -47,6 +47,8 @@ test('an account with receivers per assignment moves to a report per receiver', 
 		'Exempelkonsult AB',
 		'Kund A'
 	]);
+	// The first period is fixed to a Monday, so that the week of the move stays asked for.
+	for (const r of receivers) expect(r.fields.firstFrom!.stringValue).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 	const log = (await stored(request, user, 'changeLog')).filter(
 		(l) => l.fields.path!.stringValue === 'receivers'
 	);

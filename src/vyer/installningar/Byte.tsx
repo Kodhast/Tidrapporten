@@ -23,6 +23,10 @@ const REFUSALS: Record<MoveRefusal, { title: string; detail: string }> = {
 	nothing: {
 		title: 'Det finns ingen arbetsgivare att rapportera till',
 		detail: 'Lägg till en arbetsgivare först.'
+	},
+	rows: {
+		title: 'Arbetsgivarens rapport får för många rader',
+		detail: 'En rapport har högst 100 rader. Arkivera tidkoder som inte används och byt sedan.'
 	}
 };
 
@@ -55,7 +59,10 @@ export function Byte({ online, onMove }: ByteProps) {
 					title="Kontot rapporterar nu per mottagare"
 					detail={[
 						`${result.receivers.map((r) => r.name).join(', ')} har fått sin rapport. Raderna ställs in under arbetsgivaren och kunden.`,
-						result.left.length > 0 ? `Inte flyttade: ${result.left.join(', ')}.` : ''
+						result.left.length > 0 ? `Inte flyttade: ${result.left.join(', ')}.` : '',
+						result.unreported.length > 0
+							? `Uppdrag utan arbetsgivare kommer inte med i någon rapport: ${result.unreported.join(', ')}.`
+							: ''
 					]
 						.filter(Boolean)
 						.join(' ')}
@@ -95,7 +102,7 @@ export function Byte({ online, onMove }: ByteProps) {
 				isOpen={asking}
 				onOpenChange={setAsking}
 				title="Byta till rapport per mottagare?"
-				text="Först laddas en kopia av all data ner. Arbetsgivaren och de kunder som får en rapport får var sin mottagare med raderna från uppdragen. Skickade veckor rörs inte. Det nya flödet börjar med den här veckan: skicka äldre veckor som inte är skickade innan du byter. Andra mottagare än arbetsgivaren och kunden flyttas inte. Bytet går inte att ångra i appen."
+				text="Först laddas en kopia av all data ner. Arbetsgivaren och de kunder som får en rapport får var sin mottagare med raderna från uppdragen. Tidkoder utan rad hos arbetsgivaren får en egen rad. Skickade veckor rörs inte. Det nya flödet börjar med den här veckan, eller veckan efter om den redan är skickad: skicka äldre veckor som inte är skickade innan du byter. Andra mottagare än arbetsgivaren och kunden flyttas inte. Bytet går inte att ångra i appen."
 				confirmLabel="Ladda ner och byt"
 				onConfirm={move}
 			/>

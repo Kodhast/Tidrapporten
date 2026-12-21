@@ -2,11 +2,14 @@
 // receivers it had below its assignments. Sent weekly reports and the old receivers stay as they are.
 import { cleanMapping } from './installningar.ts';
 import { newReceiver, withRowForCode } from './mottagare.ts';
+import { mondayOf } from './rapportperiod.ts';
+import { addDays, daysOfWeek } from './tid.ts';
 import type {
 	Assignment,
 	Customer,
 	Employer,
 	Id,
+	IsoDate,
 	LegacyReceiver,
 	LegacyReport,
 	Receiver,
@@ -21,6 +24,8 @@ export interface MoveInput {
 	/** The receivers below the assignments, each with its `assignmentId`. */
 	legacy: readonly LegacyReceiver[];
 	codes: Readonly<Record<Id, readonly TimeCode[]>>;
+	/** The weekly reports, for where each receiver's first period begins. */
+	weeks: readonly LegacyReport[];
 }
 
 const inOrder = <T extends { order: number; id: Id }>(items: readonly T[]): T[] =>
@@ -62,24 +67,43 @@ const merged = (receivers: readonly LegacyReceiver[]): Pick<Receiver, 'rows' | '
 };
 
 /**
+ * Where the party's first period begins: the Monday of this week, or the day after the last week
+ * its old receivers were sent when that is this week or later, so that no day is reported twice.
+ */
+const firstFrom = (input: MoveInput, old: readonly LegacyReceiver[], today: IsoDate): IsoDate => {
+	const monday = mondayOf(today);
+	const sentUntil = input.weeks
+		.filter(
+			(w) =>
+				w.status !== 'draft' &&
+				old.some((r) => r.id === w.receiverId && r.assignmentId === w.assignmentId)
+		)
+		.map((w) => daysOfWeek(w.week)[6]!)
+		.reduce<IsoDate | null>((last, day) => (last === null || day > last ? day : last), null);
+	return sentUntil !== null && sentUntil >= monday ? addDays(sentUntil, 1) : monday;
+};
+
+/**
  * The receivers on the top level for an account that has none (ADR 0024). Every employer that is
  * not archived gets one, with the rows of its old receivers in the assignments' order; a time code
  * of its assignments that has no row gets one of its own, as a new code does, so that no time is
  * left out of the report. A customer gets one when it had an old receiver. Other old receivers
- * (of one assignment's time) are not moved.
+ * (of one assignment's time) are not moved. A receiver's id is its employer's or customer's, so
+ * that a move made twice (two devices) cannot give two receivers for the same party.
  */
-export const movedReceivers = (input: MoveInput, makeId: () => Id): Receiver[] => {
+export const movedReceivers = (input: MoveInput, today: IsoDate, makeId: () => Id): Receiver[] => {
 	const employers = inOrder(input.employers)
 		.filter((e) => !e.archived)
 		.map((employer, index) => {
 			const old = receiversOf(input, { kind: 'employer', id: employer.id });
 			const start: Receiver = {
 				...newReceiver(
-					makeId(),
+					employer.id,
 					{ kind: 'employer', id: employer.id },
 					employer.name,
 					employer.suggestionMode,
-					index
+					index,
+					firstFrom(input, old, today)
 				),
 				...merged(old)
 			};
@@ -101,21 +125,47 @@ export const movedReceivers = (input: MoveInput, makeId: () => Id): Receiver[] =
 		})
 		.map(({ customer, old }, index): Receiver => ({
 			...newReceiver(
-				makeId(),
+				customer.id,
 				{ kind: 'customer', id: customer.id },
 				customer.name,
 				old[0]!.suggestionMode,
-				employers.length + index
+				employers.length + index,
+				firstFrom(input, old, today)
 			),
 			...merged(old)
 		}));
 	return [...employers, ...customers];
 };
 
-/** The old receivers that are not moved: those that are neither the employer's nor a customer's. */
-export const leftBehind = (legacy: readonly LegacyReceiver[]): LegacyReceiver[] =>
-	legacy.filter((r) => !r.archived && r.party === null);
+/**
+ * The old receivers that are not moved: those of one assignment's time, and those of an employer
+ * or a customer that got no receiver (archived, or no longer there).
+ */
+export const leftBehind = (
+	legacy: readonly LegacyReceiver[],
+	moved: readonly Receiver[]
+): LegacyReceiver[] =>
+	legacy.filter(
+		(r) =>
+			!r.archived && !moved.some((m) => m.scope.kind === r.party?.kind && m.scope.id === r.party.id)
+	);
+
+/**
+ * The assignments whose time no moved receiver gets: those without an employer, or with one that
+ * got no receiver.
+ */
+export const unreported = (
+	assignments: readonly Assignment[],
+	moved: readonly Receiver[]
+): Assignment[] =>
+	inOrder(assignments).filter(
+		(a) =>
+			!a.archived && !moved.some((m) => m.scope.kind === 'employer' && m.scope.id === a.employerId)
+	);
 
 /** The weekly reports that are unlocked: they are sent again before the account is moved. */
 export const unlockedWeeks = (reports: readonly LegacyReport[]): LegacyReport[] =>
 	reports.filter((r) => r.status === 'unlocked');
+
+/** The most rows a receiver can have, as the rules say. */
+export const MAX_ROWS = 100;

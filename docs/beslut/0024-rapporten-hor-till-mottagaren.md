@@ -25,7 +25,8 @@ datumintervall. Internt arbete hos arbetsgivaren ligger i ett inbyggt internt up
 
 - **`receivers/{id}`** på toppnivå: `name`, `scope`, `suggestionMode`, `rows` (mottagarens rader i
   mottagarens ordning; det som hette `codes`), `mapping` (intern tidkod eller frånvarotyp → rad),
-  `breakAtMonthEnd`, `archived`, `order`. Slumpat id.
+  `breakAtMonthEnd`, `firstFrom`, `archived`, `order`. Slumpat id; vid flytten av gamla mottagare
+  arbetsgivarens eller kundens id, så att en flytt som görs två gånger inte ger två mottagare.
 - **Räckvidden** `scope` är `{ kind: 'employer' | 'customer' | 'assignment'; id }`. Arbetsgivaren
   får all tid i sina uppdrag, det interna och frånvaron. Kunden får tiden i sina uppdrag. En annan
   mottagare (mellanhand) får ett uppdrags tid. Varje arbetsgivare har en mottagare; en kund har en
@@ -41,7 +42,9 @@ true`, utan kund och med 0 % omfattning. Dess tidkoder är arbetsgivarens intern
   mottagares perioder ligger i följd utan luckor och överlapp: nästa börjar dagen efter den senast
   skickade. Förslaget till slut är söndagen, eller månadens sista dag om den kommer först och
   mottagaren har `breakAtMonthEnd` (förval: på för arbetsgivaren, av för övriga). Ägaren kan ändra
-  slutet innan rapporten skickas.
+  slutet innan rapporten skickas. Mottagarens första period börjar på `firstFrom`: måndagen i
+  veckan då mottagaren skapades, eller måndagen efter om veckan redan var skickad i det gamla
+  formatet. En mottagare utan `firstFrom` börjar med innevarande vecka.
 - **`reports/{receiverId}_{from}`:** `receiverId`, `from`, `to`, `status`
   (`draft | sent | unlocked`), `mode`, `lines` (rad och minuter per dag i periodens längd),
   `overrides` (de celler ägaren ändrat för hand), `byAssignment` (rapporterade minuter per uppdrag,
@@ -70,6 +73,7 @@ interface Receiver {
 	rows: ReceiverCode[];
 	mapping: Record<Id, Id>; // time code or absence type id -> row id
 	breakAtMonthEnd: boolean;
+	firstFrom: IsoDate | null; // the first day of its first period
 	archived: boolean;
 	order: number;
 }

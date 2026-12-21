@@ -1196,9 +1196,11 @@ describe('Byte', () => {
 
 	it('moves after a confirmation and says who got a report and who was left', async () => {
 		const user = userEvent.setup();
-		const onMove = vi
-			.fn()
-			.mockResolvedValue({ receivers: [scopedReceiver()], left: ['Mellanhand'] });
+		const onMove = vi.fn().mockResolvedValue({
+			receivers: [scopedReceiver()],
+			left: ['Mellanhand'],
+			unreported: ['Uppdrag C']
+		});
 		const { rerender } = render(<Byte online onMove={onMove} />);
 		const dialog = await open(user);
 		expect(dialog.textContent).toContain('Först laddas en kopia av all data ner.');
@@ -1207,6 +1209,9 @@ describe('Byte', () => {
 		expect(await screen.findByText('Kontot rapporterar nu per mottagare')).toBeTruthy();
 		expect(
 			screen.getByText(/Exempelkonsult AB har fått sin rapport.*Inte flyttade: Mellanhand\./)
+		).toBeTruthy();
+		expect(
+			screen.getByText(/Uppdrag utan arbetsgivare kommer inte med i någon rapport: Uppdrag C\./)
 		).toBeTruthy();
 		// The account is moved now: the result stays, the button does not.
 		rerender(<Byte online />);

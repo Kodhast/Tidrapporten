@@ -6,6 +6,7 @@ import type {
 	AbsenceType,
 	Assignment,
 	Id,
+	IsoDate,
 	Receiver,
 	ReceiverCode,
 	ReceiverScope,
@@ -194,14 +195,16 @@ export const receiverOf = (
 
 /**
  * A new receiver without rows. The employer's report breaks at the end of the month by default,
- * the others' do not (ADR 0024).
+ * the others' do not (ADR 0024). Its first period begins on `firstFrom`: the Monday of the week
+ * it is made in, unless something is reported for that week already.
  */
 export const newReceiver = (
 	id: Id,
 	scope: ReceiverScope,
 	name: string,
 	suggestionMode: SuggestionMode,
-	order: number
+	order: number,
+	firstFrom: IsoDate
 ): Receiver => ({
 	id,
 	name,
@@ -210,6 +213,7 @@ export const newReceiver = (
 	rows: [],
 	mapping: {},
 	breakAtMonthEnd: scope.kind === 'employer',
+	firstFrom,
 	archived: false,
 	order
 });

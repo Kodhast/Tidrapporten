@@ -53,6 +53,7 @@ import {
 	withCodePlaced
 } from '../../domain/mottagare.ts';
 import { termsOn } from '../../domain/norm.ts';
+import { mondayOf } from '../../domain/rapportperiod.ts';
 import { dateOf } from '../../domain/tid.ts';
 import { scopeAssignments } from '../../domain/periodforslag.ts';
 import type { Employer, Id, Receiver, ReceiverScope } from '../../domain/types.ts';
@@ -189,7 +190,8 @@ export function InstallningarRutt({ db, functions, uid, route, online }: Install
 			scope,
 			employer.name,
 			employer.suggestionMode,
-			nextReceiverOrder()
+			nextReceiverOrder(),
+			mondayOf(today)
 		);
 	};
 	const sourcesOf = (scope: ReceiverScope) =>
@@ -218,7 +220,7 @@ export function InstallningarRutt({ db, functions, uid, route, online }: Install
 						moved || scopedAll.length > 0 || !employers.some((e) => !e.archived)
 							? undefined
 							: // The copy first: the move is made from what it holds.
-								async () => moveToReceivers(db, uid, await saveCopy())
+								async () => moveToReceivers(db, uid, await saveCopy(), dateOf(Date.now()))
 					}
 					onEmpty={async () => {
 						// The copy first: without it nothing is deleted.
@@ -390,7 +392,8 @@ export function InstallningarRutt({ db, functions, uid, route, online }: Install
 														scope,
 														customer.name,
 														'fillNorm',
-														nextReceiverOrder()
+														nextReceiverOrder(),
+														mondayOf(today)
 													)
 										)
 								}

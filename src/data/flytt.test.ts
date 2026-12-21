@@ -93,12 +93,13 @@ describe('exportedAccount', () => {
 
 describe('moveToReceivers', () => {
 	it('writes the receivers and one log entry in a batch, and names what is not moved', async () => {
-		const result = await moveToReceivers(db, 'testperson-1', documents, ids());
+		const result = await moveToReceivers(db, 'testperson-1', documents, '2026-12-16', ids());
 		expect(result.left).toEqual(['Mellanhand']);
+		expect(result.unreported).toEqual([]);
 		expect(recorded.commits).toBe(1);
 		expect(recorded.sets.map((s) => s.path.replace(U, ''))).toEqual([
-			'receivers/ny1',
-			'receivers/ny3',
+			'receivers/g1',
+			'receivers/k1',
 			'changeLog/logg1'
 		]);
 		expect(recorded.sets[0]!.data).toMatchObject({
@@ -108,6 +109,7 @@ describe('moveToReceivers', () => {
 			rows: [{ id: 'R1', name: 'Kund A' }],
 			mapping: { c1: 'R1' },
 			breakAtMonthEnd: true,
+			firstFrom: '2026-12-14',
 			archived: false,
 			schemaVersion: 1,
 			createdAt: 'SERVERTID'
@@ -122,7 +124,7 @@ describe('moveToReceivers', () => {
 			action: 'create',
 			week: null,
 			before: null,
-			after: { receiverIds: ['ny1', 'ny3'] },
+			after: { receiverIds: ['g1', 'k1'] },
 			reason: 'Bytt till rapport per mottagare',
 			by: 'app'
 		});
@@ -133,6 +135,7 @@ describe('moveToReceivers', () => {
 			db,
 			'testperson-1',
 			[...documents.filter((d) => !drop.includes(d.path)), ...extra],
+			'2026-12-16',
 			ids()
 		).catch((e: unknown) => e);
 		expect(error).toBeInstanceOf(MoveRefusedError);
@@ -155,6 +158,14 @@ describe('moveToReceivers', () => {
 				}
 			])
 		).toBe('unlocked');
+	});
+
+	it('is refused when the employer would get more rows than a receiver can have', async () => {
+		const codes = Array.from({ length: 101 }, (_, i) => ({
+			path: `assignments/a1/codes/x${i}`,
+			data: { name: `Kod ${i}`, order: i + 1 }
+		}));
+		expect(await refused(codes)).toBe('rows');
 	});
 
 	it('is refused without an employer or a customer’s receiver to move', async () => {

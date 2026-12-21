@@ -282,8 +282,10 @@ service cloud.firestore {
 
     // A receiver on the top level (ADR 0024).
     function isValidScopedReceiver() {
-      return hasExactly(['name', 'scope', 'suggestionMode', 'rows', 'mapping', 'breakAtMonthEnd',
-          'archived', 'order'])
+      return hasExactlyOrOlder(['name', 'scope', 'suggestionMode', 'rows', 'mapping',
+          'breakAtMonthEnd', 'archived', 'order'], ['firstFrom'])
+        && (!data().keys().hasAny(['firstFrom']) || data().firstFrom == null
+          || isDay(data().firstFrom))
         && isName(data().name)
         && isValidScope(data().scope)
         && data().suggestionMode in ['fillNorm', 'actualQuarter']

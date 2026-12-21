@@ -175,6 +175,11 @@ export interface Receiver {
 	rows: ReceiverCode[]; // the rows of the receiver's time report, in the receiver's order
 	mapping: Record<Id, Id>; // time code or absence type id -> row id
 	breakAtMonthEnd: boolean; // a period ends on the month's last day when that comes before Sunday
+	/**
+	 * The first day of the receiver's first period, set when it is made. Null for an older receiver:
+	 * until its first report is sent, its periods begin with the current week.
+	 */
+	firstFrom: IsoDate | null;
 	archived: boolean;
 	order: number;
 }
