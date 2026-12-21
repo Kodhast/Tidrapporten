@@ -106,6 +106,9 @@ describe('Cloud Messaging (issue 169)', () => {
 	it('launches through the activity that hands the token to the web app', () => {
 		const manifest = read('src/main/AndroidManifest.xml');
 		expect(manifest).toContain('android:name=".PairingLauncherActivity"');
+		// The timer notice's messages are drawn by the shell's own service (issue 169).
+		expect(manifest).toContain('android:name=".TimerMessagingService"');
+		expect(manifest).toContain('com.google.firebase.MESSAGING_EVENT');
 		expect(manifest).not.toContain(
 			'android:name="com.google.androidbrowserhelper.trusted.LauncherActivity"'
 		);

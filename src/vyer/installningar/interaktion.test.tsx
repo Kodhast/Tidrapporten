@@ -866,6 +866,7 @@ describe('PaminnelserVy', () => {
 			settings: DEFAULT_SETTINGS,
 			device,
 			notificationsConfigured: true,
+			androidPaired: false,
 			online: true,
 			onSave: vi.fn().mockResolvedValue(undefined),
 			onEnableDevice: vi.fn().mockResolvedValue('on'),
@@ -899,7 +900,8 @@ describe('PaminnelserVy', () => {
 			timerRunningAt: null,
 			remindEmptyDay: false,
 			reportReminderFridayAt: null,
-			flexWarning: 0
+			flexWarning: 0,
+			timerNotice: 'pauses' as const
 		};
 		const { onSave } = setup({ settings: off });
 		await user.click(screen.getByRole('switch', { name: 'Timern går sent' }));
@@ -910,6 +912,25 @@ describe('PaminnelserVy', () => {
 		expect(onSave).toHaveBeenLastCalledWith({ ...off, reportReminderFridayAt: '15:00' });
 		await user.click(screen.getByRole('switch', { name: /^Dag utan tid/ }));
 		expect(onSave).toHaveBeenLastCalledWith({ ...off, remindEmptyDay: true });
+	});
+
+	it('saves the Android notice for the whole day, offered only with the app paired (issue 169)', async () => {
+		const user = userEvent.setup();
+		setup();
+		expect(screen.queryByRole('switch', { name: /^Notis hela dagen/ })).toBeNull();
+		cleanup();
+		const { onSave } = setup({ androidPaired: true });
+		const allDay = screen.getByRole('switch', { name: /^Notis hela dagen/ });
+		expect((allDay as HTMLInputElement).checked).toBe(false);
+		await user.click(allDay);
+		expect(onSave).toHaveBeenLastCalledWith({ ...DEFAULT_SETTINGS, timerNotice: 'allDay' });
+		cleanup();
+		const on = setup({
+			androidPaired: true,
+			settings: { ...DEFAULT_SETTINGS, timerNotice: 'allDay' }
+		});
+		await user.click(screen.getByRole('switch', { name: /^Notis hela dagen/ }));
+		expect(on.onSave).toHaveBeenLastCalledWith({ ...DEFAULT_SETTINGS, timerNotice: 'pauses' });
 	});
 
 	it('saves a time from the wheels, in steps of five minutes', async () => {

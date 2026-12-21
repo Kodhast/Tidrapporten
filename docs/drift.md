@@ -190,6 +190,25 @@ dagen. Cloud Scheduler-jobbet är ett av tre fria per betalkonto, och Cloud Mess
 `paminnelser: misslyckades` (error, uid), `provnotis: skickad` och `provnotis: misslyckades`.
 Aldrig vad påminnelserna säger.
 
+## Notisen i Android-appen
+
+Issue 169. **`timerlage`** körs vid varje ändring av `users/{uid}/state/timer`, och vid en ändring
+av valet `timerNotice` i `state/settings`, och skickar timerns läge som ett datameddelande till
+kontots Android-skal (`devices` med `kind: 'android'`). Skalet ritar notisen och låter telefonen
+räkna tiden, så inget skickas medan tiden går. Funktionen körs som **`tidrapporten-paminnelser`**
+(samma roller som påminnelserna) och finns bara i drift; i testmiljön kommer alltså ingen notis.
+Påminnelser och provnotis går som förut bara till webbläsare.
+
+Det är den första funktionen med en Firestore-utlösare (Eventarc). Inte provat: att rollerna från
+release 1.0 (Eventarc Event Receiver och Cloud Run Invoker för standardkontot för Compute) räcker.
+Den skarpa driftsättningen skriver ut en roll som saknas.
+
+**Kostnad:** en körning per ändring av timern (start, stopp, paus, byte av kod), några om dagen.
+En användare utan Android-skal kostar en läsning av `devices`.
+
+**Loggar:** `timerlage: skickad` (info: uid, läget, antal enheter) och `timerlage: misslyckades`
+(error, uid). Aldrig kodens namn eller tider.
+
 ## Tömningen och raderingen
 
 Issue 26 och beslut 0020. **`tomKonto`** raderar allt under `users/{uid}`, ändringsloggen också;

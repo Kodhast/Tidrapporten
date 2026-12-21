@@ -3,8 +3,12 @@
 // (they need the server); a device is `devices/{id}` with its Cloud Messaging token. What is due
 // and when is decided by the scheduled function (firebase-functions/src/paminnelser.ts).
 import {
+	collection,
 	deleteDoc,
+	limit,
 	onSnapshot,
+	query,
+	where,
 	runTransaction,
 	type DocumentData,
 	type Firestore
@@ -51,6 +55,14 @@ export const watchDevice = (
 /** Registers the device, or gives it the token it has now. */
 export const saveDevice = (db: Firestore, uid: Id, device: Device): Promise<void> =>
 	put(db, uid, devicePath(device.id), deviceCodec.toData(device));
+
+/** Follows whether the account has the Android shell paired (issue 169). */
+export const watchAndroidPaired = (db: Firestore, uid: Id, onChange: (paired: boolean) => void) =>
+	onSnapshot(
+		query(collection(db, 'users', uid, 'devices'), where('kind', '==', 'android'), limit(1)),
+		(snapshot) => onChange(!snapshot.empty),
+		() => onChange(false)
+	);
 
 export const removeDevice = (db: Firestore, uid: Id, id: Id): Promise<void> =>
 	deleteDoc(userDoc(db, uid, devicePath(id)));

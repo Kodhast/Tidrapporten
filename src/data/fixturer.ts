@@ -101,7 +101,12 @@ export const pausedTimer: Timer = {
 	pauseKind: 'lunch'
 };
 
-export const settings: Settings = { ...DEFAULT_SETTINGS, noTimerBy: null, flexWarning: 600 };
+export const settings: Settings = {
+	...DEFAULT_SETTINGS,
+	noTimerBy: null,
+	flexWarning: 600,
+	timerNotice: 'allDay'
+};
 
 // [name, codec, value, id, parent id]
 export const roundTrips: [string, Codec<never>, unknown, string, string?][] = [

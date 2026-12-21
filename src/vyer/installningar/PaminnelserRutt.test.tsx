@@ -14,6 +14,7 @@ import { PaminnelserRutt } from './PaminnelserRutt';
 const mocks = vi.hoisted(() => ({
 	settings: (() => {}) as (settings: Settings) => void,
 	device: (() => {}) as (device: Device | null) => void,
+	paired: (() => {}) as (paired: boolean) => void,
 	saveSettings: vi.fn(),
 	deviceId: vi.fn(),
 	enable: vi.fn(),
@@ -28,6 +29,10 @@ vi.mock('../../data/paminnelser.ts', () => ({
 	},
 	watchDevice: (_db: unknown, _uid: unknown, _id: unknown, on: typeof mocks.device) => {
 		mocks.device = on;
+		return () => {};
+	},
+	watchAndroidPaired: (_db: unknown, _uid: unknown, on: typeof mocks.paired) => {
+		mocks.paired = on;
 		return () => {};
 	},
 	saveSettings: mocks.saveSettings
@@ -81,6 +86,9 @@ describe('PaminnelserRutt', () => {
 		});
 		await user.click(screen.getByRole('button', { name: 'Skicka en provnotis' }));
 		expect(await screen.findByText('Skickad till 2 enheter')).toBeTruthy();
+		expect(screen.queryByText('Android-appen')).toBeNull();
+		act(() => mocks.paired(true));
+		expect(screen.getByText('Android-appen')).toBeTruthy();
 	});
 
 	it('turns notifications on with the key, and off again', async () => {

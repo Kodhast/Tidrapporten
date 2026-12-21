@@ -7,12 +7,16 @@ import { initializeApp } from 'firebase-admin/app';
 import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
+import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { onMessagePublished } from 'firebase-functions/v2/pubsub';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { RefusedFile, restoreMissing, type RestoreEffects } from './aterstall.ts';
 import { handleBudget, type BudgetEffects } from './budget.ts';
 import { reminderEffects } from './paminnelser-effekter.ts';
 import { runReminders, sendTest } from './paminnelser.ts';
+import { noticeChanged, sendTimerState } from './timerlage.ts';
+import { timerEffects } from './timerlage-effekter.ts';
+import { settingsCodec } from '../../src/data/dokument.ts';
 import { deleteAssignment, deletePart, emptyAccount, readPart, RefusedDelete } from './radering.ts';
 
 initializeApp();
@@ -215,6 +219,37 @@ export const raderaDel = onCall(
 				throw new HttpsError('failed-precondition', error.message, { reason: error.message });
 			logger.error('raderaDel: misslyckades', { uid, kind: part.kind, id: part.id });
 			throw new HttpsError('internal', 'Det gick inte att radera.');
+		}
+	}
+);
+
+/**
+ * The timer's notice in the Android shell (issue 169): every change of the timer, and a change of
+ * the choice between pauses and the whole day, sends the shell the timer's state. Runs as
+ * tidrapporten-paminnelser (Firestore and Cloud Messaging) in drift only, as the reminders do.
+ */
+export const timerlage = onDocumentWritten(
+	{
+		document: 'users/{uid}/state/{doc}',
+		region: REGION,
+		serviceAccount: 'tidrapporten-paminnelser@',
+		maxInstances: 5,
+		retry: false
+	},
+	async (event) => {
+		const { uid, doc } = event.params;
+		if (doc !== 'timer' && doc !== 'settings') return;
+		if (doc === 'settings') {
+			const before = event.data?.before.data();
+			const after = event.data?.after.data();
+			const read = (data: typeof before) =>
+				data ? settingsCodec.fromData('settings', data) : null;
+			if (!noticeChanged(read(before), read(after))) return;
+		}
+		try {
+			await sendTimerState(uid, Date.now(), timerEffects);
+		} catch {
+			logger.error('timerlage: misslyckades', { uid });
 		}
 	}
 );

@@ -364,7 +364,9 @@ export function useStart(
 		if (!shortcut || !action || loading) return;
 		const at = Date.now();
 		const known = reports ?? [];
-		if (action === 'stoppa' && timer && stopBlockedOffline(timer, at, known, online)) return;
+		// A stop, or a lunch now, that the network blocks waits for the network.
+		const ends = action === 'stoppa' || (action === 'lunch' && pausesAtOnce('lunch', at));
+		if (ends && timer && stopBlockedOffline(timer, at, known, online)) return;
 		shortcut.done();
 		let save: (() => Promise<unknown>) | null = null;
 		if (action === 'starta' && !timer && next) {
@@ -377,6 +379,17 @@ export function useStart(
 				stopsWithoutEntry(timer, at)
 					? stopPausedTimer(db, uid, timer, at, currentBreak, timerMark)
 					: stopTimer(db, uid, timer, at, known);
+		}
+		// The timer notice's buttons (issue 169): what the pause's Tillbaka and the Lunch button do.
+		if (action === 'tillbaka' && timer && isPaused(timer, at)) {
+			const back = Math.max(at, timer.pausedSince ?? 0);
+			save = () => moveTimerStart(db, uid, timer, back, currentBreak, timerMark);
+		}
+		if (action === 'lunch' && timer && !isPaused(timer, at) && !isTimerForgotten(timer, at)) {
+			// Outside lunchtime the sheet asks when, opened after the effect like a write's result.
+			if (!pausesAtOnce('lunch', at))
+				save = () => Promise.resolve().then(() => setPausing('lunch'));
+			else save = () => startOpenPause(db, uid, timer, 'lunch', at, known);
 		}
 		save?.().catch(() => setProblem('failed'));
 	}, [db, uid, shortcut, loading, timer, next, reports, online, currentBreak, timerMark]);

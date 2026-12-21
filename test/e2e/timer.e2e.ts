@@ -80,6 +80,34 @@ test('the app icon’s shortcuts start and stop the timer once (issue 59)', asyn
 	await expect.poll(async () => (await entriesOnServer(request, user)).length).toBe(1);
 });
 
+test('the timer notice’s Tillbaka nu ends an open pause (issue 169)', async ({ page, request }) => {
+	const user = uid('tillbaka');
+	await seedAssignment(request, user, ['Utveckling']);
+	const since = new Date(Date.now() - 20 * 60_000);
+	await seed(request, user, 'state/timer', {
+		assignmentId: 'a1',
+		subject: { kind: 'code', codeId: 'c1' },
+		start: since,
+		pausedSince: since,
+		pauseKind: 'lunch',
+		schemaVersion: 1,
+		createdAt: new Date(),
+		updatedAt: new Date()
+	});
+	await signIn(page, user);
+	await expect(page.getByRole('button', { name: 'Tillbaka nu' })).toBeVisible();
+
+	await page.goto('/?gor=tillbaka');
+	await expect(page.getByRole('button', { name: 'Lunch', exact: true })).toBeVisible();
+	await expect(page).toHaveURL(/\/$/);
+	await expect
+		.poll(async () => {
+			const timer = (await stored(request, user, 'state')).find((d) => d.id === 'timer');
+			return timer?.fields.pausedSince?.nullValue === null;
+		})
+		.toBe(true);
+});
+
 test('the Android shell’s token becomes a device and leaves the address (issue 169)', async ({
 	page,
 	request

@@ -4,7 +4,12 @@ import type { FirebaseApp } from 'firebase/app';
 import type { Firestore } from 'firebase/firestore';
 import type { Functions } from 'firebase/functions';
 import { useEffect, useState } from 'react';
-import { watchDevice, watchSettings, saveSettings } from '../../data/paminnelser.ts';
+import {
+	watchAndroidPaired,
+	watchDevice,
+	watchSettings,
+	saveSettings
+} from '../../data/paminnelser.ts';
 import type { Device, Id, Settings } from '../../domain/types.ts';
 import {
 	deviceId,
@@ -36,7 +41,9 @@ export function PaminnelserRutt({
 	// The id is kept in the browser and appears when notifications are first turned on here.
 	const [id, setId] = useState<Id | null>(() => deviceId());
 	const [followed, setFollowed] = useState<{ id: Id; device: Device | null } | null>(null);
+	const [androidPaired, setAndroidPaired] = useState(false);
 	useEffect(() => watchSettings(db, uid, setSettings), [db, uid]);
+	useEffect(() => watchAndroidPaired(db, uid, setAndroidPaired), [db, uid]);
 	useEffect(() => {
 		if (id) return watchDevice(db, uid, id, (device) => setFollowed({ id, device }));
 	}, [db, uid, id]);
@@ -49,6 +56,7 @@ export function PaminnelserRutt({
 			settings={settings}
 			device={device}
 			notificationsConfigured={vapidKey !== null}
+			androidPaired={androidPaired}
 			online={online}
 			onSave={(next) => saveSettings(db, uid, next)}
 			onEnableDevice={async () => {
