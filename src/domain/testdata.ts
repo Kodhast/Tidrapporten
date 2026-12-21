@@ -44,6 +44,7 @@ export const assignment = (overrides: Partial<Assignment> = {}): Assignment => (
 	order: 0,
 	employerId: null,
 	customerId: null,
+	internal: false,
 	...overrides
 });
 

@@ -470,6 +470,90 @@ describe('PartVy', () => {
 		);
 	});
 
+	it('adds, changes and archives an internal code, each saved at once (ADR 0024)', async () => {
+		const user = userEvent.setup();
+		const onSave = vi.fn().mockResolvedValue(undefined);
+		const employed = employer({
+			terms: [{ from: '2026-01-01', scopePercent: 100, workdayMinutes: 480 }]
+		});
+		const internal = [code('m1', { assignmentId: 'i1', name: 'Internmöte', billable: false })];
+		render(
+			<PartVy
+				kind="employer"
+				value={employed}
+				nextOrder={1}
+				online
+				internal={{ codes: internal, onSave, onDelete: vi.fn() }}
+				onSave={vi.fn()}
+				onDelete={vi.fn()}
+			/>
+		);
+		expect(screen.getByRole('heading', { name: 'Interna tidkoder' })).toBeTruthy();
+		await user.click(screen.getByRole('button', { name: 'Lägg till intern tidkod' }));
+		// An internal code starts as not billable.
+		expect(within(sheet()).getByRole('switch', { name: 'Debiterbar' })).toHaveProperty(
+			'checked',
+			false
+		);
+		await user.type(within(sheet()).getByLabelText('Namn'), ' Utbildning ');
+		await user.click(within(sheet()).getByRole('button', { name: 'Lägg till' }));
+		expect(onSave).toHaveBeenLastCalledWith({
+			before: null,
+			after: {
+				id: expect.any(String),
+				assignmentId: '',
+				name: 'Utbildning',
+				billable: false,
+				archived: false,
+				order: 1
+			}
+		});
+		await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+		await user.click(screen.getByRole('button', { name: /^Internmöte/ }));
+		await user.click(within(sheet()).getByRole('switch', { name: 'Debiterbar' }));
+		await user.click(within(sheet()).getByRole('button', { name: 'Klar' }));
+		expect(onSave).toHaveBeenLastCalledWith({
+			before: internal[0],
+			after: { ...internal[0], billable: true }
+		});
+		await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+		await user.click(screen.getByRole('button', { name: /^Internmöte/ }));
+		await user.click(within(sheet()).getByRole('button', { name: 'Arkivera tidkoden' }));
+		expect(onSave).toHaveBeenLastCalledWith({
+			before: internal[0],
+			after: { ...internal[0], archived: true }
+		});
+	});
+
+	it('asks for the employment before an internal code, and keeps the sheet open when the save fails', async () => {
+		const user = userEvent.setup();
+		const onSave = vi.fn().mockRejectedValue(new Error('offline'));
+		const view = (value: ReturnType<typeof employer>) => (
+			<PartVy
+				kind="employer"
+				value={value}
+				nextOrder={1}
+				online
+				internal={{ codes: [], onSave, onDelete: vi.fn() }}
+				onSave={vi.fn()}
+				onDelete={vi.fn()}
+			/>
+		);
+		const { rerender } = render(view(employer()));
+		expect(screen.queryByRole('button', { name: 'Lägg till intern tidkod' })).toBeNull();
+		expect(screen.getByText(/Lägg till anställningens omfattning och spara först/)).toBeTruthy();
+		rerender(
+			view(employer({ terms: [{ from: '2026-01-01', scopePercent: 100, workdayMinutes: 480 }] }))
+		);
+		await user.click(screen.getByRole('button', { name: 'Lägg till intern tidkod' }));
+		await user.type(within(sheet()).getByLabelText('Namn'), 'Administration');
+		await user.click(within(sheet()).getByRole('button', { name: 'Lägg till' }));
+		await waitFor(() => expect(screen.getByText('Det gick inte att spara')).toBeTruthy());
+		expect(within(sheet()).getByLabelText('Namn')).toHaveProperty('value', 'Administration');
+	});
+
 	it('renames a customer, and Spara is off until the name changes', async () => {
 		const user = userEvent.setup();
 		const onSave = vi.fn().mockResolvedValue(undefined);

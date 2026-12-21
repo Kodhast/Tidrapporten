@@ -92,7 +92,8 @@ export const assignmentCodec: Codec<Assignment> = {
 		archived: bool(d.archived),
 		order: int(d.order),
 		employerId: strOrNull(d.employerId),
-		customerId: strOrNull(d.customerId)
+		customerId: strOrNull(d.customerId),
+		internal: d.internal === true
 	})
 };
 

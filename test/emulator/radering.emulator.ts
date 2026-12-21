@@ -238,7 +238,16 @@ describe('deletePart (issue 80)', () => {
 		await expect(deletePart(ME, { kind: 'employer', id: 'g1' })).rejects.toThrow(
 			'Arbetsgivaren har uppdrag. Arkivera i stället.'
 		);
-		expect(await deletePart(ME, { kind: 'employer', id: 'g2' })).toBe(1);
+		// The internal assignment is shown as the employer's internal codes (ADR 0024).
+		await put(ME, 'assignments/internt-g2', { name: 'Internt', employerId: 'g2', internal: true });
+		await put(ME, 'assignments/internt-g2/codes/m1', { name: 'Internmöte' });
+		await expect(deletePart(ME, { kind: 'employer', id: 'g2' })).rejects.toThrow(
+			'Arbetsgivaren har interna tidkoder. Arkivera i stället.'
+		);
+		// Without codes and time the internal assignment goes with the employer.
+		await db().doc(`users/${ME}/assignments/internt-g2/codes/m1`).delete();
+		expect(await deletePart(ME, { kind: 'employer', id: 'g2' })).toBe(2);
+		expect(await paths(ME)).not.toContain('assignments/internt-g2');
 		const r1 = (await doc('assignments/a1/receivers/r1'))!;
 		expect(r1.party).toBeNull();
 		expect(r1.name).toBe('Arbetsgivare B');

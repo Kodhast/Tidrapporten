@@ -24,6 +24,7 @@ import {
 	sentLabel,
 	sentReport,
 	weekLabel,
+	noReceiversText,
 	weekView,
 	workdaysOf,
 	type WeekInput
@@ -67,6 +68,13 @@ const line = (receiverCodeId: string, minutesPerDay: number[]): LegacyReportLine
 });
 
 describe('weekView', () => {
+	it('says why an assignment without receivers has no report, the internal one too (ADR 0024)', () => {
+		expect(noReceiversText(assignment())).toContain('Lägg till dem under Inställningar');
+		expect(noReceiversText(assignment({ internal: true }))).toBe(
+			'Intern tid hos arbetsgivaren rapporteras inte per uppdrag.'
+		);
+	});
+
 	it('counts the week and suggests a report per receiver in the chain order', () => {
 		const view = weekView(input());
 		expect(view.actual).toBe(hm('24:40'));

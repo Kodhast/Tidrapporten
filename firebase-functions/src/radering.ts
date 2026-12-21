@@ -163,8 +163,20 @@ export async function deletePart(uid: string, part: Part): Promise<number> {
 			case 'employer':
 			case 'customer': {
 				const field = part.kind === 'employer' ? 'employerId' : 'customerId';
-				if (assignments.docs.some((a) => a.get(field) === part.id))
+				const own = assignments.docs.filter((a) => a.get(field) === part.id);
+				if (own.some((a) => a.get('internal') !== true))
 					throw new RefusedDelete(`${name} har uppdrag. Arkivera i stället.`);
+				// The built-in internal assignment (ADR 0024) is not shown as an assignment: it goes
+				// with the employer once it has neither codes nor time.
+				for (const internal of own) {
+					const [codes, time] = await Promise.all([
+						tx.get(internal.ref.collection('codes').limit(1)),
+						tx.get(user.collection('entries').where('assignmentId', '==', internal.id).limit(1))
+					]);
+					if (!codes.empty || !time.empty || timer.get('assignmentId') === internal.id)
+						throw new RefusedDelete(`${name} har interna tidkoder. Arkivera i stället.`);
+					deletes.push(internal.ref);
+				}
 				// The scope never changes, so the receiver would point at nothing for good.
 				if (
 					scoped.docs.some(

@@ -14,7 +14,8 @@ import {
 import {
 	assignmentChangeIsLogged,
 	DEFAULT_ABSENCE_TYPES,
-	employmentChangeIsLogged
+	employmentChangeIsLogged,
+	internalFollowing
 } from '../domain/installningar.ts';
 import type {
 	AbsenceType,
@@ -118,6 +119,35 @@ export const saveAssignment = (
 	runTransaction(db, async (tx) => writeAssignment(db, uid, tx, before, after, codes, receivers));
 
 /**
+ * Saves one of an employer's internal codes (ADR 0024). The internal assignment is created with
+ * the first code; whether it exists is read in the transaction, so that a device that has not
+ * seen another device create it does not try to create it again.
+ */
+export const saveInternalCode = (
+	db: Firestore,
+	uid: Id,
+	internal: Assignment,
+	change: CodeChange
+): Promise<void> =>
+	runTransaction(db, async (tx) => {
+		const path = userPath(assignmentsPath, internal.id);
+		const existing = await tx.get(userDoc(db, uid, path));
+		if (!existing.exists()) {
+			write(db, uid, tx, path, null, assignmentCodec.toData(internal), false);
+		}
+		const after = { ...change.after, assignmentId: internal.id };
+		write(
+			db,
+			uid,
+			tx,
+			userPath(codesPath(internal.id), after.id),
+			change.before && codeCodec.toData(change.before),
+			codeCodec.toData(after),
+			false
+		);
+	});
+
+/**
  * The start at first use (issue 64): the employer, the customer, a new assignment, its codes and
  * its first receivers, in one transaction, so that nothing is saved unless everything is.
  */
@@ -210,14 +240,23 @@ const writeAssignment = (
 /**
  * Saves an employer (ADR 0019). Its name is copied to receivers, so a new name is not logged; a
  * change of the employment's periods, end or opening balance alters its flex and is (ADR 0021).
+ * Its internal assignment (ADR 0024) follows the employment's start, end and archiving in the
+ * same transaction.
  */
 export const saveEmployer = (
 	db: Firestore,
 	uid: Id,
 	before: Employer | null,
-	after: Employer
+	after: Employer,
+	internal: Assignment | null = null
 ): Promise<void> =>
 	runTransaction(db, async (tx) => {
+		if (internal) {
+			const following = internalFollowing(internal, after);
+			if (JSON.stringify(following) !== JSON.stringify(internal)) {
+				writeAssignment(db, uid, tx, internal, following, [], []);
+			}
+		}
 		write(
 			db,
 			uid,

@@ -49,6 +49,44 @@ export const timerCodeGroups = (
 		}))
 		.filter((group) => group.codes.length > 0);
 
+/** How many codes the list on Idag shows before the rest (issue 148). */
+export const FRONT_CODES = 4;
+/** How far back the use of a code counts for its place in the list. */
+export const FRONT_DAYS = 60;
+
+/**
+ * The codes shown first when one is chosen on Idag: those with the most intervals since `since`,
+ * and among equals the one used last. Only codes that can be chosen, at most `limit`. Empty when
+ * the groups hold no more codes than that: the whole list is then short enough.
+ */
+export const frontCodes = (
+	groups: readonly CodeGroup[],
+	entries: readonly Entry[],
+	since: UtcMillis,
+	limit = FRONT_CODES
+): CodeChoice[] => {
+	const total = groups.reduce((sum, g) => sum + g.codes.length, 0);
+	if (total <= limit) return [];
+	const used = new Map<string, { choice: CodeChoice; count: number; last: UtcMillis }>();
+	for (const entry of entries) {
+		if (entry.subject.kind !== 'code' || entry.time.kind !== 'interval') continue;
+		if (entry.time.start < since) continue;
+		const choice = { assignmentId: entry.assignmentId, codeId: entry.subject.codeId };
+		if (!findCode(groups, choice)) continue;
+		const key = `${choice.assignmentId}/${choice.codeId}`;
+		const seen = used.get(key);
+		used.set(key, {
+			choice,
+			count: (seen?.count ?? 0) + 1,
+			last: Math.max(seen?.last ?? 0, entry.time.start)
+		});
+	}
+	return [...used.values()]
+		.sort((a, b) => b.count - a.count || b.last - a.last)
+		.slice(0, limit)
+		.map((u) => u.choice);
+};
+
 const findCode = (groups: readonly CodeGroup[], choice: CodeChoice) =>
 	groups
 		.find((g) => g.assignment.id === choice.assignmentId)

@@ -3,6 +3,15 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 1.28.0
+
+- Interna tidkoder hos arbetsgivaren (beslut 0024, issue 152): under arbetsgivaren i
+  inställningarna läggs tidkoder för arbete som inte hör till något uppdrag. De väljs på timern
+  som andra tidkoder, och tiden räknas mot anställningens flex. Kräver att anställningens
+  omfattning är angiven. Tiden kommer inte med i någon rapport förrän mottagarna flyttats.
+- Välj tidkod på Idag visar de mest använda koderna först, över alla uppdrag och de interna.
+  Resten nås med Alla tidkoder.
+
 ## 1.27.0
 
 - Räkningen för rapport per period (beslut 0024, issue 147): flex mot perioden som skickats till

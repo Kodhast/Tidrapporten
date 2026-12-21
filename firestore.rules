@@ -17,7 +17,8 @@ rules_version = '2';
 //
 // assignments/{id}: name string 1–100, startDate day, endDate day|null, terms list 1–50,
 //   openingFlex int, standardDay list ≤ 20, archived bool, order int, lastChangeId string|null,
-//   employerId id|null, customerId id|null (ADR 0019)
+//   employerId id|null, customerId id|null (ADR 0019); internal bool (ADR 0024), missing on older
+//   ones, never changed, and true only with an employer and no customer
 // employers/{id}: name string 1–100, suggestionMode 'fillNorm'|'actualQuarter', archived bool,
 //   order int (ADR 0019); terms list ≤ 50, endDate day|null, openingFlex int, lastChangeId
 //   string|null (ADR 0021), all four missing on employers from before it
@@ -194,7 +195,7 @@ service cloud.firestore {
 
     function isValidAssignment() {
       return hasExactlyOrOlder(['name', 'startDate', 'endDate', 'terms', 'openingFlex', 'standardDay',
-          'archived', 'order', 'lastChangeId'], ['employerId', 'customerId'])
+          'archived', 'order', 'lastChangeId'], ['employerId', 'customerId', 'internal'])
         && isName(data().name)
         && isDay(data().startDate)
         && (data().endDate == null || (isDay(data().endDate) && data().endDate >= data().startDate))
@@ -205,7 +206,16 @@ service cloud.firestore {
         && data().order is int
         && isIdOrNull(data().lastChangeId)
         && isIdOrNull(data().get('employerId', null))
-        && isIdOrNull(data().get('customerId', null));
+        && isIdOrNull(data().get('customerId', null))
+        && isValidInternal();
+    }
+    // The employer's built-in assignment for internal work (ADR 0024): it has the employer and no
+    // customer, and an assignment never becomes or stops being one.
+    function isValidInternal() {
+      let internal = data().get('internal', false);
+      return internal is bool
+        && (!internal || (isId(data().get('employerId', null)) && data().get('customerId', null) == null))
+        && (resource == null || resource.data.get('internal', false) == internal);
     }
 
     function isValidEmployer() {

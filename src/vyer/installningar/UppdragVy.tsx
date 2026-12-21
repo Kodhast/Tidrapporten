@@ -1,21 +1,11 @@
 // An assignment (mockup "Uppdrag"): name, the periods of scope (ADR 0021), opening balance, the internal
 // codes with billable, the employer and customer (ADR 0019), and the receivers in the chain.
-import {
-	BottomSheet,
-	Button,
-	buttonClass,
-	Row,
-	SwitchRow,
-	TextField,
-	TopBar
-} from '@kodhast/web-ui-react';
+import { Button, buttonClass, Row, SwitchRow, TextField, TopBar } from '@kodhast/web-ui-react';
 import { useState } from 'react';
 import {
 	assignmentAfter,
 	assignmentForm,
-	nameError,
 	newId,
-	nextNumber,
 	plural,
 	readAssignmentForm,
 	receiversForNewAssignment,
@@ -38,6 +28,7 @@ import type {
 import type { CodeChange } from '../../data/installningar.ts';
 import { goBackTo, href } from '../rutter.ts';
 import { ArchiveDelete, ChoiceRow, OfflineNotice, SaveFailed, useSave } from './delar';
+import { codeFromSheet, codeSubtitle, KodArk, type CodeSheet } from './KodArk';
 import { Perioder } from './Perioder';
 import { Standarddag } from './Standarddag';
 
@@ -147,11 +138,7 @@ export function UppdragVy({
 		});
 	}
 	// The code sheet: a new code (id null) or one in the list being changed.
-	const [codeSheet, setCodeSheet] = useState<{
-		id: Id | null;
-		name: string;
-		billable: boolean;
-	} | null>(null);
+	const [codeSheet, setCodeSheet] = useState<CodeSheet | null>(null);
 	const [customerReceives, setCustomerReceives] = useState(true);
 	const save = useSave();
 
@@ -206,22 +193,9 @@ export function UppdragVy({
 
 	const applyCode = () => {
 		if (!codeSheet) return;
-		const { id, billable } = codeSheet;
-		const name = codeSheet.name.trim();
+		const code = codeFromSheet(codeSheet, codeList, assignment?.id ?? '');
 		setCodeList((list) =>
-			id === null
-				? [
-						...list,
-						{
-							id: newId(),
-							assignmentId: assignment?.id ?? '',
-							name,
-							billable,
-							archived: false,
-							order: nextNumber(list.map((c) => c.order))
-						}
-					]
-				: list.map((c) => (c.id === id ? { ...c, name, billable } : c))
+			codeSheet.id === null ? [...list, code] : list.map((c) => (c.id === code.id ? code : c))
 		);
 		setCodeSheet(null);
 	};
@@ -241,12 +215,6 @@ export function UppdragVy({
 		}
 		return refused;
 	};
-	const codeSheetDirty =
-		codeSheet !== null &&
-		(!sheetCode ||
-			sheetCode.name !== codeSheet.name.trim() ||
-			sheetCode.billable !== codeSheet.billable);
-
 	// Archived ones too, so that they can be restored; the first still counts for flex.
 	const sortedReceivers = [...receivers].sort((a, b) => a.position - b.position);
 
@@ -331,10 +299,7 @@ export function UppdragVy({
 								<Row
 									key={c.id}
 									title={c.name}
-									subtitle={[
-										...(c.archived ? ['Arkiverad'] : []),
-										c.billable ? 'Debiterbar' : 'Inte debiterbar'
-									].join(' · ')}
+									subtitle={codeSubtitle(c)}
 									inactive={c.archived}
 									navigates
 									onPress={() => setCodeSheet({ id: c.id, name: c.name, billable: c.billable })}
@@ -436,56 +401,17 @@ export function UppdragVy({
 				)}
 			</div>
 
-			<BottomSheet
-				title={codeSheet?.id ? 'Ändra tidkod' : 'Ny tidkod'}
-				isOpen={codeSheet !== null}
-				onOpenChange={(open) => !open && setCodeSheet(null)}
-				footer={
-					<Button
-						variant="primary"
-						block
-						isDisabled={!codeSheet || nameError(codeSheet.name) !== null || !codeSheetDirty}
-						onPress={applyCode}
-					>
-						{codeSheet?.id ? 'Klar' : 'Lägg till'}
-					</Button>
-				}
-			>
-				{codeSheet && (
-					<>
-						<TextField
-							label="Namn"
-							value={codeSheet.name}
-							onChange={(name) => setCodeSheet({ ...codeSheet, name })}
-						/>
-						<SwitchRow
-							title="Debiterbar"
-							isSelected={codeSheet.billable}
-							onChange={(billable) => setCodeSheet({ ...codeSheet, billable })}
-						/>
-						{codeSheet.id && (
-							<p className="kh-text-item-subtitle dampad">
-								Sparas med uppdraget. Mottagarnas koder ändras inte.
-							</p>
-						)}
-						{savedCode && sheetCode && (
-							<ArchiveDelete
-								noun="tidkoden"
-								archived={sheetCode.archived}
-								hint={
-									sheetCode.archived
-										? 'Arkiverad: koden går inte att välja för ny tid.'
-										: 'En arkiverad kod går inte att välja för ny tid. Tiden som har den finns kvar.'
-								}
-								confirmText="Tidkoden raderas och tas bort ur mottagarnas koppling. Det går inte att ångra. En kod med tid kan bara arkiveras."
-								enabled={online && !save.pending}
-								onArchive={() => archiveCode(savedCode.id)}
-								onDelete={() => deleteCode(savedCode.id)}
-							/>
-						)}
-					</>
-				)}
-			</BottomSheet>
+			<KodArk
+				sheet={codeSheet}
+				onChange={setCodeSheet}
+				listed={sheetCode}
+				saved={savedCode}
+				changeHint="Sparas med uppdraget. Mottagarnas koder ändras inte."
+				enabled={online && !save.pending}
+				onApply={applyCode}
+				onArchive={archiveCode}
+				onDelete={deleteCode}
+			/>
 		</>
 	);
 }

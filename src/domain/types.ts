@@ -20,6 +20,8 @@ export interface Assignment {
 	order: number;
 	employerId: Id | null; // ADR 0019; null for assignments from before it
 	customerId: Id | null; // null: an internal assignment, or one from before ADR 0019
+	/** The employer's built-in assignment for internal work (ADR 0024): no customer, 0 %. */
+	internal: boolean;
 }
 
 /** The owner's employer (ADR 0019); one employer can have several assignments. */
