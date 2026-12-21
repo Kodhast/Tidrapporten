@@ -11,7 +11,7 @@ import { addDays, dateOf, daysOfWeek, isoWeekOf } from '../../domain/tid.ts';
 import type { ChangeLogEntry, Entry, Id, IsoWeek, LegacyReport } from '../../domain/types.ts';
 import { changeSubject } from '../../domain/underlag.ts';
 import { otherWeek, weekLabel } from '../../domain/vecka.ts';
-import { useNow } from '../lyssnare.ts';
+import { useLocks, useNow } from '../lyssnare.ts';
 import { useIntervallArk } from '../dag/useIntervallArk';
 import { replaceRoute } from '../rutter.ts';
 import { UnderlagVy, type Change } from './UnderlagVy';
@@ -59,7 +59,14 @@ export function UnderlagRutt({ db, uid, week, online }: UnderlagRuttProps) {
 			),
 		[db, uid, from]
 	);
-	const knownReports = reports?.week === from ? reports.value : null;
+	const weekReports = reports?.week === from ? reports.value : null;
+	const { locks: knownReports } = useLocks(
+		db,
+		uid,
+		weekReports,
+		data.view === null ? null : data.assignments,
+		() => setLogFailed(true)
+	);
 	// The week a save failed in, so that another week does not say it.
 	const [saveFailed, setSaveFailed] = useState<IsoWeek | null>(null);
 	const sheet = useIntervallArk({

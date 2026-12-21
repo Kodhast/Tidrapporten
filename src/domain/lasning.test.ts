@@ -3,9 +3,11 @@ import {
 	datesOfEntry,
 	dayStatus,
 	entryChange,
+	isOpenDay,
 	reportChange,
 	weekStatus,
 	weeksOfEntry,
+	withWeeks,
 	type PeriodLocks
 } from './lasning.ts';
 import {
@@ -188,13 +190,13 @@ describe('locking by period (ADR 0024)', () => {
 	it('locks a day in the sent period but not the day after it, in the same week', () => {
 		expect(dayStatus(locks(sent), 'a1', '2026-12-31')).toBe('sent');
 		expect(dayStatus(locks(sent), 'a1', '2027-01-01')).toBe('open');
-		expect(entryChange(null, thursday, [], locks(sent))).toEqual({
+		expect(entryChange(null, thursday, { weeks: [], periods: locks(sent) })).toEqual({
 			logged: true,
 			action: 'create',
 			week: null,
 			period: { from: '2026-12-28', to: '2026-12-31' }
 		});
-		expect(entryChange(null, friday, [], locks(sent))).toEqual({
+		expect(entryChange(null, friday, { weeks: [], periods: locks(sent) })).toEqual({
 			logged: false,
 			action: 'create',
 			week: null,
@@ -202,12 +204,47 @@ describe('locking by period (ADR 0024)', () => {
 		});
 	});
 
+	it('takes the reports per week and the periods as one, as the views hand them on', () => {
+		const both = { weeks: [], periods: locks(sent) };
+		expect(entryChange(null, thursday, both)).toEqual(
+			entryChange(null, thursday, { weeks: [], periods: locks(sent) })
+		);
+		expect(entryChange(null, friday, both).logged).toBe(false);
+		// A sent week wins over the period in the log entry, which names one of them.
+		const week53: LegacyReport = {
+			id: 'a1_r1_2026-W53',
+			assignmentId: 'a1',
+			receiverId: 'r1',
+			week: '2026-W53',
+			status: 'sent',
+			mode: 'fillNorm',
+			lines: [],
+			snapshot: null,
+			lastChangeId: null
+		};
+		expect(entryChange(null, friday, withWeeks(both, [week53]))).toMatchObject({
+			logged: true,
+			week: '2026-W53',
+			period: null
+		});
+		expect(withWeeks([], [week53])).toEqual([week53]);
+	});
+
+	it('says whether a day is open for an assignment, by its week and by the periods', () => {
+		const both = { weeks: [], periods: locks(sent) };
+		expect(isOpenDay(both, 'a1', '2026-12-31')).toBe(false);
+		expect(isOpenDay(both, 'a1', '2027-01-01')).toBe(true);
+		// Another employer's assignment is not locked by this employer's period.
+		expect(isOpenDay(both, 'a2', '2026-12-31')).toBe(true);
+		expect(isOpenDay([], 'a1', '2026-12-31')).toBe(true);
+	});
+
 	it('logs a move into the period and out of it, and an interval that runs out of it', () => {
 		const moved = { ...friday, time: thursday.time };
-		expect(entryChange(friday, moved, [], locks(sent)).logged).toBe(true);
-		expect(entryChange(moved, friday, [], locks(sent)).logged).toBe(true);
+		expect(entryChange(friday, moved, { weeks: [], periods: locks(sent) }).logged).toBe(true);
+		expect(entryChange(moved, friday, { weeks: [], periods: locks(sent) }).logged).toBe(true);
 		const night = work('2026-12-27', '22:00', '02:00', 'c1', '2026-12-28');
-		expect(entryChange(night, null, [], locks(sent)).period).toEqual({
+		expect(entryChange(night, null, { weeks: [], periods: locks(sent) }).period).toEqual({
 			from: '2026-12-28',
 			to: '2026-12-31'
 		});
@@ -215,10 +252,14 @@ describe('locking by period (ADR 0024)', () => {
 
 	it('locks only the assignments in the receiver’s scope', () => {
 		const other = { ...thursday, assignmentId: 'a2' };
-		expect(entryChange(null, other, [], locks(sent)).logged).toBe(false);
-		expect(entryChange(null, { ...thursday, assignmentId: 'saknas' }, [], locks(sent)).logged).toBe(
-			false
-		);
+		expect(entryChange(null, other, { weeks: [], periods: locks(sent) }).logged).toBe(false);
+		expect(
+			entryChange(
+				null,
+				{ ...thursday, assignmentId: 'saknas' },
+				{ weeks: [], periods: locks(sent) }
+			).logged
+		).toBe(false);
 		// The customer's receiver covers the customer's assignment, another customer's not.
 		const customer = (id: string) =>
 			locks([receiverReport('2026-12-28', '2026-12-31', 'sent', { receiverId: 'm2' })], {
@@ -244,7 +285,7 @@ describe('locking by period (ADR 0024)', () => {
 			)
 		).toBe('sent');
 		const draft = [receiverReport('2026-12-28', '2026-12-31', 'draft')];
-		expect(entryChange(null, thursday, [], locks(draft)).logged).toBe(false);
+		expect(entryChange(null, thursday, { weeks: [], periods: locks(draft) }).logged).toBe(false);
 	});
 
 	it('names the earliest period, and the week when an old report locks the entry too', () => {
@@ -253,11 +294,13 @@ describe('locking by period (ADR 0024)', () => {
 			receiverReport('2026-12-28', '2026-12-31', 'sent')
 		];
 		const night = work('2026-12-31', '22:00', '02:00', 'c1', '2027-01-01');
-		expect(entryChange(null, night, [], locks(two)).period).toEqual({
+		expect(entryChange(null, night, { weeks: [], periods: locks(two) }).period).toEqual({
 			from: '2026-12-28',
 			to: '2026-12-31'
 		});
-		expect(entryChange(null, thursday, [r('sent', 'r1', '2026-W53')], locks(sent))).toEqual({
+		expect(
+			entryChange(null, thursday, { weeks: [r('sent', 'r1', '2026-W53')], periods: locks(sent) })
+		).toEqual({
 			logged: true,
 			action: 'create',
 			week: '2026-W53',

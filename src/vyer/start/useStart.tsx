@@ -5,6 +5,7 @@
 import type { ToolbarAction } from '@kodhast/web-ui-react';
 import type { Firestore } from 'firebase/firestore';
 import { useEffect, useState, type ReactNode } from 'react';
+import type { LockSource } from '../../domain/lasning.ts';
 import { watchDayPauses } from '../../data/dag.ts';
 import {
 	absenceTypeCodec,
@@ -78,7 +79,7 @@ import type {
 	Timer,
 	UtcMillis
 } from '../../domain/types.ts';
-import { useCodes, useNow, useReceivers } from '../lyssnare.ts';
+import { useCodes, useLocks, useNow, useReceivers } from '../lyssnare.ts';
 import { useIntervallArk } from '../dag/useIntervallArk';
 import { newPause, usePausEfterhand } from '../dag/usePausEfterhand';
 import { useRadera } from '../dag/useRadera';
@@ -119,7 +120,7 @@ export function useStart(
 	const [loadedAssignments, setAssignments] = useState<Assignment[] | null>(null);
 	const assignments = loadedAssignments ?? [];
 	const [entries, setEntries] = useState<Entry[] | null>(null);
-	const [reports, setReports] = useState<LegacyReport[] | null>(null);
+	const [weekReports, setReports] = useState<LegacyReport[] | null>(null);
 	const [absenceTypes, setAbsenceTypes] = useState<AbsenceType[] | null>(null);
 	const [freeDays, setFreeDays] = useState<FreeDay[] | null>(null);
 	const [employers, setEmployers] = useState<Employer[] | null>(null);
@@ -183,6 +184,7 @@ export function useStart(
 	const codes = useCodes(db, uid, assignmentIds);
 	const receivers = useReceivers(db, uid, assignmentIds);
 	const groups = timerCodeGroups(assignments, codes, today);
+	const { locks: reports, periodData } = useLocks(db, uid, weekReports, loadedAssignments, failed);
 	// Until the timer, the assignments and their codes have come, nothing is offered: no empty
 	// state that is not true, and no start with the wrong code.
 	const loading =
@@ -208,7 +210,7 @@ export function useStart(
 
 	// In a pause (issues 95 and 115) the interval before it is written, so the stop only empties the
 	// timer.
-	const stopTimerAt = (running: Timer, end: UtcMillis, known: readonly LegacyReport[]) =>
+	const stopTimerAt = (running: Timer, end: UtcMillis, known: LockSource) =>
 		stopsWithoutEntry(running, end)
 			? stopPausedTimer(db, uid, running, end, currentBreak, timerMark)
 			: stopTimer(db, uid, running, end, known);
@@ -300,7 +302,9 @@ export function useStart(
 			employers,
 			receivers,
 			entries: entries ?? [],
-			reports: reports ?? [],
+			reports: weekReports ?? [],
+			scopedReceivers: periodData?.receivers,
+			periodReports: periodData?.reports,
 			freeDays: freeDaysByDate(freeDays),
 			countings: absenceCountings(absenceTypes),
 			timer: timer ?? null,

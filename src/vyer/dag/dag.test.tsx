@@ -12,7 +12,9 @@ import {
 	assignment,
 	at,
 	code,
+	receiverReport,
 	report,
+	scopedReceiver,
 	work
 } from '../../domain/testdata.ts';
 import { timerCodeGroups } from '../../domain/timer.ts';
@@ -488,6 +490,29 @@ describe('IntervallArk', () => {
 				['2026-11-24', '2026-11-26', '2026-11-27'],
 				''
 			);
+		});
+
+		it('needs a reason when a day is in a sent period (ADR 0024)', async () => {
+			const onSaveDays = vi.fn();
+			// The assignment's receiver has been sent 25–26 November; 24 November is open.
+			const reports = {
+				weeks: [],
+				periods: {
+					assignments: [assignment({ id: 'a1' })],
+					receivers: [scopedReceiver({ scope: { kind: 'assignment', id: 'a1' } })],
+					reports: [receiverReport('2026-11-25', '2026-11-26', 'sent')]
+				}
+			};
+			render(<IntervallArk {...sheet({ ahead: ahead({ reports }), onSaveDays })} />);
+			await wholeDay();
+			expect(screen.queryByLabelText('Skäl')).toBeNull();
+			await userEvent.click(screen.getByRole('button', { name: 'Öka arbetsdagar' }));
+			expect(screen.getByText(/Skäl krävs: en dag ligger i en skickad period\.$/)).toBeTruthy();
+			const add = screen.getByRole('button', { name: 'Lägg in 2 dagar' }) as HTMLButtonElement;
+			expect(add.disabled).toBe(true);
+			await userEvent.type(screen.getByLabelText('Skäl'), 'Glömde semestern');
+			await userEvent.click(add);
+			expect(onSaveDays.mock.calls[0]![2]).toBe('Glömde semestern');
 		});
 
 		it('needs a reason when a day is in a sent week', async () => {

@@ -49,10 +49,13 @@ export const watchCollection = <T>(
 	path: string,
 	codec: Codec<T>,
 	onChange: (values: T[]) => void,
-	parentId?: Id
+	parentId?: Id,
+	onError?: () => void
 ) =>
-	onSnapshot(collection(db, 'users', uid, path), (snapshot) =>
-		onChange(snapshot.docs.map((d) => codec.fromData(d.id, d.data(), parentId)))
+	onSnapshot(
+		collection(db, 'users', uid, path),
+		(snapshot) => onChange(snapshot.docs.map((d) => codec.fromData(d.id, d.data(), parentId))),
+		onError
 	);
 
 export const assignmentsPath = 'assignments';

@@ -16,9 +16,9 @@ import {
 	type SpanResult
 } from '../../domain/dag.ts';
 import type { Span } from '../../domain/intervall.ts';
-import { entryChange } from '../../domain/lasning.ts';
+import { entryChange, type LockSource } from '../../domain/lasning.ts';
 import { clockOf, dateOf } from '../../domain/tid.ts';
-import type { Entry, LegacyReport, UtcMillis } from '../../domain/types.ts';
+import type { Entry, UtcMillis } from '../../domain/types.ts';
 import { OfflineIcon, WarningIcon } from '../ikoner';
 
 type Interval = Entry & { time: Span };
@@ -32,7 +32,7 @@ export interface PausEfterhandProps {
 	around: { before: Interval; after: Interval } | null;
 	/** Why the span cannot be the pause's (it overlaps something), or null; only without `around`. */
 	conflict?: (span: Span) => string | null;
-	reports: readonly LegacyReport[];
+	reports: LockSource;
 	online: boolean;
 	/** The change needs the network: the interval after is the running timer. */
 	needsNetwork?: boolean;

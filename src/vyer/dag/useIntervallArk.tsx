@@ -8,16 +8,9 @@ import { newEntryId, watchDaysAhead, type DaysAhead } from '../../data/dag.ts';
 import { saveEntries, saveEntry } from '../../data/skrivning.ts';
 import type { Span } from '../../domain/intervall.ts';
 import { timerCodeGroups, type CodeChoice } from '../../domain/timer.ts';
-import type {
-	AbsenceType,
-	Assignment,
-	Entry,
-	Id,
-	IsoDate,
-	LegacyReport,
-	TimeCode
-} from '../../domain/types.ts';
+import type { AbsenceType, Assignment, Entry, Id, IsoDate, TimeCode } from '../../domain/types.ts';
 import { IntervallArk } from './IntervallArk';
+import { withWeeks, type LockSource } from '../../domain/lasning.ts';
 
 export interface IntervallArkInput {
 	db: Firestore;
@@ -28,7 +21,7 @@ export interface IntervallArkInput {
 	/** The entries around the day, for the overlap warning. */
 	entries: readonly Entry[];
 	/** The reports of the weeks an entry can touch, for the reason and the log. */
-	reports: readonly LegacyReport[];
+	reports: LockSource;
 	online: boolean;
 	/** The running timer's entry among `entries`, which an overlap's button cannot change. */
 	runningId?: Id | null;
@@ -76,7 +69,12 @@ export function useIntervallArk(input: IntervallArkInput) {
 		return [...offered, { assignment: own, codes: [...(codes[own.id] ?? [])] }];
 	};
 
-	const ahead = useDaysAhead(db, uid, sheet && !sheet.entry ? sheet.date : null);
+	const weeksAhead = useDaysAhead(db, uid, sheet && !sheet.entry ? sheet.date : null);
+	// The weeks ahead with the periods' locks, which hold every period (ADR 0024).
+	const ahead = weeksAhead && {
+		...weeksAhead,
+		reports: withWeeks(input.reports, weeksAhead.reports)
+	};
 
 	const element = sheet && (
 		<IntervallArk

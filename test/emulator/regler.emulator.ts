@@ -1000,6 +1000,33 @@ describe('the data layer’s writes pass the rules', () => {
 		expect(logs.docs.every((d) => d.data().reason === 'Semester inlagd i efterhand')).toBe(true);
 	});
 
+	it('saveEntry logs a correction on a day in a sent period with the period (ADR 0024)', async () => {
+		const db = owner();
+		const locks = {
+			weeks: [],
+			periods: {
+				assignments: [assignment({ employerId: 'g1' })],
+				receivers: [scopedReceiver()],
+				reports: [receiverReport('2026-12-28', '2026-12-31', 'sent')]
+			}
+		};
+		const inPeriod = { ...work('2026-12-31', '08:00', '17:00'), id: 'e-period' };
+		// The day after is in the same week but not in the period.
+		const after = { ...work('2027-01-01', '08:00', '17:00'), id: 'e-open' };
+		await saveEntry(db, OWNER, null, inPeriod, locks, 'Glömd dag');
+		await saveEntry(db, OWNER, null, after, locks);
+		const logs = await getDocs(collection(db, 'users', OWNER, 'changeLog'));
+		expect(logs.docs).toHaveLength(1);
+		expect(logs.docs[0]!.data()).toMatchObject({
+			path: 'entries/e-period',
+			action: 'create',
+			week: null,
+			from: '2026-12-28',
+			to: '2026-12-31',
+			reason: 'Glömd dag'
+		});
+	});
+
 	it('saveEntries splits an interval in a sent week in one batch, each part logged (issue 117)', async () => {
 		const db = owner();
 		const reports = [sent()];

@@ -14,7 +14,12 @@ import {
 	type Firestore
 } from 'firebase/firestore';
 import type { Span } from '../domain/intervall.ts';
-import { entryChange, reportChange, type ReportChange } from '../domain/lasning.ts';
+import {
+	entryChange,
+	reportChange,
+	type ReportChange,
+	type LockSource
+} from '../domain/lasning.ts';
 import { timerBreakId } from '../domain/pauser.ts';
 import { addDays, dateOf, startOfDay } from '../domain/tid.ts';
 import {
@@ -188,7 +193,7 @@ export const saveEntry = async (
 	uid: Id,
 	before: Entry | null,
 	after: Entry | null,
-	reports: readonly LegacyReport[],
+	reports: LockSource,
 	reason = ''
 ): Promise<void> => {
 	const batch = writeBatch(db);
@@ -205,7 +210,7 @@ export const saveEntries = async (
 	db: Firestore,
 	uid: Id,
 	changes: readonly (readonly [Entry | null, Entry | null])[],
-	reports: readonly LegacyReport[],
+	reports: LockSource,
 	reason = '',
 	/** A pause changed with them (ADR 0022: a deleted pause lets the interval before run on). */
 	pause: PauseWrite | null = null
@@ -278,7 +283,7 @@ const writeEntry = (
 	writes: Writes,
 	before: Entry | null,
 	after: Entry | null,
-	reports: readonly LegacyReport[],
+	reports: LockSource,
 	reason = ''
 ): void => {
 	const id = after?.id ?? before?.id;
@@ -347,7 +352,7 @@ const addTimerEntry = (
 	batch: WriteBatch,
 	timer: Timer,
 	end: UtcMillis,
-	reports: readonly LegacyReport[],
+	reports: LockSource,
 	note = ''
 ): Entry => {
 	const entry = timerEntry(timer, end, note);
@@ -394,7 +399,7 @@ export const stopTimer = async (
 	uid: Id,
 	timer: Timer,
 	end: UtcMillis,
-	reports: readonly LegacyReport[] = [],
+	reports: LockSource = [],
 	note = ''
 ): Promise<Entry> => {
 	const batch = writeBatch(db);
@@ -463,7 +468,7 @@ export const pauseTimer = async (
 	timer: Timer,
 	pause: Pause,
 	kind: PauseKind,
-	reports: readonly LegacyReport[] = [],
+	reports: LockSource = [],
 	marked: MarkedDay | null = null
 ): Promise<Timer> => {
 	const batch = writeBatch(db);
@@ -489,7 +494,7 @@ export const switchTimer = async (
 	timer: Timer,
 	next: Pick<Timer, 'assignmentId' | 'subject'>,
 	at: UtcMillis,
-	reports: readonly LegacyReport[] = []
+	reports: LockSource = []
 ): Promise<Timer> => {
 	const batch = writeBatch(db);
 	// In a pause, and within the first minute, the code changes in place and the pause stays.
@@ -585,7 +590,7 @@ export const startOpenPause = async (
 	timer: Timer,
 	kind: PauseKind,
 	at: UtcMillis,
-	reports: readonly LegacyReport[] = []
+	reports: LockSource = []
 ): Promise<Timer> => {
 	const from = openPauseFrom(timer, at);
 	const batch = writeBatch(db);
@@ -610,7 +615,7 @@ export const savePause = (
 	before: Entry | null,
 	from: UtcMillis,
 	until: UtcMillis | null,
-	reports: readonly LegacyReport[] = [],
+	reports: LockSource = [],
 	current: Break | null = null,
 	marked: MarkedDay | null = null
 ) =>
@@ -643,7 +648,7 @@ export const deleteTimerPause = (
 	uid: Id,
 	timer: Timer,
 	before: Entry,
-	reports: readonly LegacyReport[] = [],
+	reports: LockSource = [],
 	reason = '',
 	/** The pause of its own the timer is in, which goes too (ADR 0022). */
 	current: Break | null = null
@@ -672,7 +677,7 @@ export const movePause = async (
 	after: Entry,
 	from: UtcMillis,
 	until: UtcMillis,
-	reports: readonly LegacyReport[],
+	reports: LockSource,
 	reason = '',
 	timer: Timer | null = null,
 	/** The pause itself (ADR 0022), written in the same batch or transaction. */

@@ -49,7 +49,7 @@ import type {
 	LegacyReport,
 	Timer
 } from '../../domain/types.ts';
-import { useCodes, useNow } from '../lyssnare.ts';
+import { useCodes, useLocks, useNow } from '../lyssnare.ts';
 import { replaceRoute } from '../rutter.ts';
 import { DagVy } from './DagVy';
 import { useIntervallArk } from './useIntervallArk';
@@ -109,7 +109,8 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 	);
 
 	const entries = day?.date === date ? day.entries.filter((e) => isOnDay(e, date)) : null;
-	const knownReports = reports?.week === week ? reports.values : null;
+	const weekReports = reports?.week === week ? reports.values : null;
+	const { locks: knownReports } = useLocks(db, uid, weekReports, assignments, fail);
 	const loading = entries === null || assignments === null || knownReports === null;
 	const shown = entries ?? [];
 	const pauses = dayPauses?.date === date ? dayPauses.pauses : NO_PAUSES;
