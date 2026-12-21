@@ -22,6 +22,7 @@ import type { Entry } from '../../domain/types.ts';
 import { DagVy, type DagVyProps } from './DagVy';
 import { IntervallArk, type IntervallArkProps } from './IntervallArk';
 import { pickTime } from '../tidshjul.test-helper.ts';
+import { employmentOf } from './useIntervallArk';
 
 beforeAll(() => {
 	// jsdom has <dialog> but not showModal() or close(), which the sheets use (web-ui-react 0002).
@@ -574,6 +575,76 @@ describe('IntervallArk', () => {
 					'a2 2026-11-25',
 					'a3 2026-11-25'
 				]);
+			});
+
+			it('puts the day on the assignment with a norm, not on the chosen one without', async () => {
+				const internal = assignment({
+					id: 'i1',
+					name: 'Internt',
+					employerId: 'e1',
+					internal: true,
+					terms: [{ from: '2026-01-01', scopePercent: 0, workdayMinutes: 480 }]
+				});
+				const both = [internal, employment[0]!];
+				const onSaveDays = vi.fn();
+				render(
+					<IntervallArk
+						{...sheet({
+							groups: timerCodeGroups(
+								[internal],
+								{ i1: [code('c5', { assignmentId: 'i1' })] },
+								DAY
+							),
+							ahead: ahead(),
+							employment: both,
+							onSaveDays
+						})}
+					/>
+				);
+				await wholeDay();
+				await userEvent.click(screen.getByRole('button', { name: 'Spara' }));
+				expect(onSaveDays.mock.calls[0]![0].map((e: Entry) => e.assignmentId)).toEqual(['a1']);
+			});
+
+			it('passes over another assignment that already has an entry the day', async () => {
+				const onSaveDays = vi.fn();
+				const busy = { ...work(DAY, '08:00', '12:00'), assignmentId: 'a3' };
+				render(
+					<IntervallArk
+						{...sheet({
+							groups: employed,
+							ahead: ahead({ entries: [busy] }),
+							employment,
+							onSaveDays
+						})}
+					/>
+				);
+				await wholeDay();
+				expect(screen.queryByText(/^Läggs på/)).toBeNull();
+				await userEvent.click(screen.getByRole('button', { name: 'Spara' }));
+				expect(onSaveDays.mock.calls[0]![0].map((e: Entry) => e.assignmentId)).toEqual(['a1']);
+			});
+
+			it('waits for the days ahead before it saves', async () => {
+				render(<IntervallArk {...sheet({ groups: employed, ahead: null, employment })} />);
+				await wholeDay();
+				expect((screen.getByRole('button', { name: 'Spara' }) as HTMLButtonElement).disabled).toBe(
+					true
+				);
+			});
+
+			it('is only for an account with receivers on the top level', () => {
+				const periods = (receivers: Parameters<typeof scopedReceiver>[0][]) => ({
+					weeks: [],
+					periods: {
+						assignments: employment,
+						receivers: receivers.map(scopedReceiver),
+						reports: []
+					}
+				});
+				expect(employmentOf([], employment)).toBeUndefined();
+				expect(employmentOf(periods([{ archived: true }]), employment)).toBeUndefined();
+				expect(employmentOf(periods([{}]), employment)).toBe(employment);
 			});
 
 			it('saves as before with one assignment, and without the employment', async () => {

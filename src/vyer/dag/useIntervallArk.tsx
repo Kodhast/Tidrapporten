@@ -13,6 +13,16 @@ import { usesReceivers } from '../../domain/mottagare.ts';
 import { IntervallArk } from './IntervallArk';
 import { withWeeks, type LockSource } from '../../domain/lasning.ts';
 
+/**
+ * Every assignment when whole-day absence is on the employment: the account has receivers on the
+ * top level (ADR 0024), which the locks carry. Otherwise undefined, and absence is as before.
+ */
+export const employmentOf = (
+	locks: LockSource,
+	assignments: readonly Assignment[]
+): readonly Assignment[] | undefined =>
+	'weeks' in locks && usesReceivers(locks.periods.receivers) ? assignments : undefined;
+
 export interface IntervallArkInput {
 	db: Firestore;
 	uid: Id;
@@ -77,9 +87,6 @@ export function useIntervallArk(input: IntervallArkInput) {
 		reports: withWeeks(input.reports, weeksAhead.reports)
 	};
 
-	// The account has receivers on the top level (ADR 0024): the locks carry them.
-	const moved = 'weeks' in input.reports && usesReceivers(input.reports.periods.receivers);
-
 	const element = sheet && (
 		<IntervallArk
 			key={sheet.key}
@@ -105,7 +112,7 @@ export function useIntervallArk(input: IntervallArkInput) {
 				)
 			}
 			ahead={ahead}
-			employment={moved ? assignments : undefined}
+			employment={employmentOf(input.reports, assignments)}
 			onSaveDays={(entries, reason) =>
 				input.write(() =>
 					saveEntries(

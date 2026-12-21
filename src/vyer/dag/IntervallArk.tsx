@@ -23,6 +23,7 @@ import {
 	datesLabel,
 	dayName,
 	endWheelStart,
+	isOnDay,
 	listed,
 	overlapFix,
 	overlapping,
@@ -176,23 +177,33 @@ export function IntervallArk(props: IntervallArkProps) {
 
 	// Several days: only for a new whole-day absence, once the days ahead are known.
 	const ahead = !entry && allDay ? (props.ahead ?? null) : null;
+	// On the employment (ADR 0024) the absence belongs to the employer's assignments together.
+	const employerId = group?.assignment.employerId ?? null;
+	const sharing = ahead !== null && props.employment !== undefined && employerId !== null;
+	const employed = !group
+		? []
+		: sharing
+			? props.employment!.filter((a) => !a.archived && a.employerId === employerId)
+			: [group.assignment];
 	const several =
 		ahead && group && form.days > 1
-			? absenceDays(date, form.days, group.assignment, ahead.freeDays, ahead.entries)
+			? absenceDays(date, form.days, employed, ahead.freeDays, ahead.entries)
 			: null;
-	// On the employment, a day's absence goes on each of the employer's assignments with a norm.
+	// A day's absence goes on each of them with a norm that day. Another assignment than the
+	// chosen one is passed over when it already has an entry the day, so nothing is doubled.
 	const sharedOn = (d: IsoDate): Assignment[] =>
-		!group
-			? []
-			: ahead && props.employment
-				? absenceAssignments(props.employment, group.assignment, d, ahead.freeDays)
-				: [group.assignment];
-	const shared = sharedOn(date);
+		!group || !sharing
+			? employed
+			: absenceAssignments(employed, group.assignment, d, ahead.freeDays).filter(
+					(a) =>
+						a.id === group.assignment.id ||
+						!ahead.entries.some((e) => e.assignmentId === a.id && isOnDay(e, d))
+				);
 	// With one employer there is nothing to choose once the absence is shared.
-	const oneEmployer = groups.every((g) => g.assignment.employerId === group?.assignment.employerId);
-	// One entry per day and assignment, when that is more than the one entry.
+	const noChoice = sharing && groups.every((g) => g.assignment.employerId === employerId);
+	// One entry per day and assignment.
 	const many =
-		after && (several || shared.length > 1)
+		after && (several || sharing)
 			? (several ? several.dates : [date]).flatMap((d) =>
 					sharedOn(d).map((a): Entry => ({
 						...after,
@@ -216,6 +227,13 @@ export function IntervallArk(props: IntervallArkProps) {
 			fixes.some(([before, target]) => entryChange(before, target, props.reports).logged);
 	const blocked = locked && !props.online;
 	const reasonMissing = locked && form.reason.trim() === '';
+
+	// The assignments the absence is added on, over all the days.
+	const sharedNames = sharing
+		? employed.filter((a) => many?.some((e) => e.assignmentId === a.id)).map((a) => a.name)
+		: [];
+	// On the employment, which assignments get the absence is known once the days ahead are.
+	const waiting = !entry && allDay && props.employment !== undefined && !props.ahead;
 
 	const save = (target: Entry | null) => {
 		if (many && target) props.onSaveDays?.(many, form.reason.trim());
@@ -245,7 +263,7 @@ export function IntervallArk(props: IntervallArkProps) {
 					)}
 					<Button
 						variant="primary"
-						isDisabled={!after || count === 0 || blocked || reasonMissing}
+						isDisabled={!after || count === 0 || blocked || reasonMissing || waiting}
 						onPress={() => save(after)}
 					>
 						{several ? `Lägg in ${count} ${count === 1 ? 'dag' : 'dagar'}` : 'Spara'}
@@ -290,9 +308,9 @@ export function IntervallArk(props: IntervallArkProps) {
 					{locked && sentWeeks.length === 0 && ' Skäl krävs: en dag ligger i en skickad period.'}
 				</p>
 			)}
-			{ahead && shared.length > 1 && (
+			{sharedNames.length > 1 && (
 				<p className="kh-text-item-subtitle dampad">
-					Läggs på {listed(shared.map((a) => a.name))}, efter omfattningen.
+					Läggs på {listed(sharedNames)}, efter omfattningen.
 				</p>
 			)}
 			{!allDay && (
@@ -340,7 +358,7 @@ export function IntervallArk(props: IntervallArkProps) {
 					}
 				/>
 			)}
-			{groups.length > 1 && !(shared.length > 1 && oneEmployer) && (
+			{groups.length > 1 && !noChoice && (
 				<section className="sektion">
 					<span className="kh-text-caption dampad" id="uppdrag-rubrik">
 						UPPDRAG

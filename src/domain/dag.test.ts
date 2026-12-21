@@ -373,8 +373,21 @@ describe('absenceDays (issue 118)', () => {
 	const a1 = assignment();
 	const none = freeDaysByDate([]);
 
+	it("goes on past one assignment's end while another of the employer's lasts (ADR 0024)", () => {
+		const ends = assignment({ id: 'a1', endDate: '2026-11-24' });
+		const later = assignment({ id: 'a2', startDate: '2026-11-24', endDate: '2026-11-26' });
+		// Monday 23 to Thursday 26 November, then both have ended.
+		const days = absenceDays('2026-11-23', 10, [ends, later], none, []);
+		expect(days.dates).toEqual(['2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26']);
+		expect(days.ended).toBe('2026-11-26');
+		expect(absenceDays('2026-11-20', 2, [later], none, []).outside).toEqual([
+			'2026-11-20',
+			'2026-11-23'
+		]);
+	});
+
 	it('takes five workdays from a Monday', () => {
-		expect(absenceDays('2026-11-23', 5, a1, none, []).dates).toEqual([
+		expect(absenceDays('2026-11-23', 5, [a1], none, []).dates).toEqual([
 			'2026-11-23',
 			'2026-11-24',
 			'2026-11-25',
@@ -384,14 +397,14 @@ describe('absenceDays (issue 118)', () => {
 	});
 
 	it('takes 21, 22 and 23 December 2026', () => {
-		const days = absenceDays('2026-12-21', 3, a1, none, []);
+		const days = absenceDays('2026-12-21', 3, [a1], none, []);
 		expect(days.dates).toEqual(['2026-12-21', '2026-12-22', '2026-12-23']);
 		expect(datesLabel(days.dates)).toBe('21, 22 och 23 december');
 	});
 
 	it('passes over Christmas Eve, Christmas, Boxing Day and the weekend from 23 December', () => {
 		// 24 Thu eve, 25 Fri, 26 Sat, 27 Sun; 31 Thu eve, 1 Jan Fri holiday.
-		const days = absenceDays('2026-12-23', 5, a1, none, []);
+		const days = absenceDays('2026-12-23', 5, [a1], none, []);
 		expect(days.dates).toEqual([
 			'2026-12-23',
 			'2026-12-28',
@@ -407,12 +420,12 @@ describe('absenceDays (issue 118)', () => {
 			{ date: '2026-11-25', name: 'Ledig', free: true },
 			{ date: '2026-12-24', name: 'Julafton', free: false }
 		]);
-		expect(absenceDays('2026-11-24', 3, a1, freeDays, []).dates).toEqual([
+		expect(absenceDays('2026-11-24', 3, [a1], freeDays, []).dates).toEqual([
 			'2026-11-24',
 			'2026-11-26',
 			'2026-11-27'
 		]);
-		expect(absenceDays('2026-12-23', 2, a1, freeDays, []).dates).toEqual([
+		expect(absenceDays('2026-12-23', 2, [a1], freeDays, []).dates).toEqual([
 			'2026-12-23',
 			'2026-12-24'
 		]);
@@ -420,26 +433,26 @@ describe('absenceDays (issue 118)', () => {
 
 	it('passes over a day that already has time or absence, without counting it', () => {
 		const entries = [work('2026-11-24', '08:00', '09:00'), absentAllDay('2026-11-26', 'sjuk')];
-		const days = absenceDays('2026-11-23', 3, a1, none, entries);
+		const days = absenceDays('2026-11-23', 3, [a1], none, entries);
 		expect(days.dates).toEqual(['2026-11-23', '2026-11-25', '2026-11-27']);
 		expect(days.taken).toEqual(['2026-11-24', '2026-11-26']);
 	});
 
 	it('counts an interval from the evening before as time on the day', () => {
 		const late = work('2026-11-22', '22:00', '01:00', 'c1', '2026-11-23');
-		expect(absenceDays('2026-11-23', 1, a1, none, [late]).taken).toEqual(['2026-11-23']);
+		expect(absenceDays('2026-11-23', 1, [a1], none, [late]).taken).toEqual(['2026-11-23']);
 	});
 
 	it('stops where the assignment ends, and passes over days before it starts', () => {
 		const short = assignment({ startDate: '2026-11-25', endDate: '2026-11-26' });
-		const days = absenceDays('2026-11-24', 5, short, none, []);
+		const days = absenceDays('2026-11-24', 5, [short], none, []);
 		expect(days.dates).toEqual(['2026-11-25', '2026-11-26']);
 		expect(days.outside).toEqual(['2026-11-24']);
 		expect(days.ended).toBe('2026-11-26');
 	});
 
 	it('takes at most 30 workdays', () => {
-		const days = absenceDays('2026-11-02', 45, a1, none, []);
+		const days = absenceDays('2026-11-02', 45, [a1], none, []);
 		expect(days.dates).toHaveLength(ABSENCE_DAYS_MAX);
 		expect(days.dates.at(-1)).toBe('2026-12-11');
 	});
