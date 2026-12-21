@@ -175,11 +175,11 @@ export function PausEfterhand({
 					<Notice
 						tone="ton-las"
 						icon={online ? <WarningIcon /> : <OfflineIcon />}
-						title="Veckan är skickad"
+						title="Tiden är skickad"
 						detail={
 							online
 								? 'Ändringen skrivs i ändringsloggen med skälet. Flexen ändras, rapporten inte.'
-								: 'En ändring i en skickad vecka sparas bara med nät, så att den loggas.'
+								: 'En ändring i skickad tid sparas bara med nät, så att den loggas.'
 						}
 					/>
 					<TextField label="Skäl" value={reason} onChange={setReason} />

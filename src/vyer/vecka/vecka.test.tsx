@@ -13,7 +13,9 @@ import {
 	at,
 	code,
 	receiver,
-	work
+	work,
+	receiverReport,
+	scopedReceiver
 } from '../../domain/testdata.ts';
 import type { ChangeLogEntry, Entry, LegacyReport } from '../../domain/types.ts';
 import { SammanfattningRutt } from './SammanfattningRutt';
@@ -448,6 +450,31 @@ describe('RapportRutt', () => {
 });
 
 describe('UnderlagRutt', () => {
+	it('shows actual and reported per receiver and period for an account that reports per period', () => {
+		render(<UnderlagRutt db={{} as Firestore} uid="testperson-1" week={WEEK} online />);
+		feed([]);
+		act(() => {
+			feeds.collections.get('receivers')?.([scopedReceiver()]);
+		});
+		act(() => {
+			feeds.collections.get('periodReports')?.([
+				receiverReport('2026-11-16', '2026-11-22', 'sent', {
+					lines: [{ rowId: 'R-arbete', minutesPerDay: [480, 480, 0, 0, 0, 0, 0] }],
+					snapshot: {
+						sentAt: Date.UTC(2026, 10, 23, 8, 0),
+						receiverName: 'Exempelkonsult AB',
+						rowNames: {},
+						assignmentNames: {},
+						actualMinutes: 990
+					}
+				})
+			]);
+		});
+		const row = screen.getByText('Exempelkonsult AB · Vecka 47 · 16–22 nov').closest('.kh-row')!;
+		expect(row.textContent).toContain('Faktisk 16,5 h · rapporterad 16 h · skickad mån 23 nov');
+		expect(row.textContent).toContain('−0,5 h');
+	});
+
 	it('shows actual against reported, the days and the week’s changes, and prints', async () => {
 		const print = vi.spyOn(window, 'print').mockImplementation(() => {});
 		render(<UnderlagRutt db={{} as Firestore} uid="testperson-1" week={WEEK} online />);
@@ -527,7 +554,7 @@ describe('UnderlagRutt', () => {
 		await userEvent.click(row('08:00–16:30'));
 		const dialog = screen.getByRole('dialog');
 		expect(within(dialog).getByText('Ändra intervall')).toBeTruthy();
-		expect(within(dialog).queryByText('Veckan är skickad')).toBeNull();
+		expect(within(dialog).queryByText('Tiden är skickad')).toBeNull();
 		await userEvent.click(within(dialog).getByRole('button', { name: 'Radera' }));
 		expect(entryWrites.saveEntry).toHaveBeenCalledWith(
 			expect.anything(),
@@ -543,7 +570,7 @@ describe('UnderlagRutt', () => {
 		underlag([sentToCustomer]);
 		await userEvent.click(row('08:00–14:00'));
 		const dialog = screen.getByRole('dialog');
-		expect(within(dialog).getByText('Veckan är skickad')).toBeTruthy();
+		expect(within(dialog).getByText('Tiden är skickad')).toBeTruthy();
 		const remove = within(dialog).getByRole('button', { name: 'Radera' }) as HTMLButtonElement;
 		expect(remove.disabled).toBe(true);
 		await userEvent.type(within(dialog).getByLabelText('Skäl'), 'Fel dag');
@@ -569,7 +596,7 @@ describe('UnderlagRutt', () => {
 		act(() => feeds.entries([late]));
 		await userEvent.click(screen.getByText(/^22:00–/).closest('.kh-row') as HTMLElement);
 		const dialog = screen.getByRole('dialog');
-		expect(within(dialog).getByText('Veckan är skickad')).toBeTruthy();
+		expect(within(dialog).getByText('Tiden är skickad')).toBeTruthy();
 		await userEvent.type(within(dialog).getByLabelText('Skäl'), 'Fel kväll');
 		await userEvent.click(within(dialog).getByRole('button', { name: 'Radera' }));
 		expect(entryWrites.saveEntry).toHaveBeenCalledWith(

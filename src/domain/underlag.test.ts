@@ -8,7 +8,9 @@ import {
 	at,
 	hm,
 	receiver,
+	receiverReport,
 	report,
+	scopedReceiver,
 	work
 } from './testdata.ts';
 import type { ChangeLogEntry, Entry } from './types.ts';
@@ -16,6 +18,7 @@ import {
 	changeLabel,
 	dayBasis,
 	entryChangeDetail,
+	periodBasis,
 	receiverBasis,
 	weekChanges
 } from './underlag.ts';
@@ -169,5 +172,58 @@ describe('the change log', () => {
 			'ons 18 nov hela dagen'
 		);
 		expect(entryChangeDetail(null, null)).toBeNull();
+	});
+});
+
+describe('periodBasis', () => {
+	it('lists the sent and unlocked periods that share a day with the week, per receiver', () => {
+		const employerReceiver = scopedReceiver();
+		const customerReceiver = scopedReceiver({ id: 'm2', name: 'Kund A', order: 1 });
+		const line = (minutes: number[]) => [{ rowId: 'R-arbete', minutesPerDay: minutes }];
+		const snapshot = (actualMinutes: number) => ({
+			sentAt: at('2027-01-01', '09:00'),
+			receiverName: '',
+			rowNames: {},
+			assignmentNames: {},
+			actualMinutes
+		});
+		const reports = [
+			// Week 53 of 2026 is 28 December to 3 January; the employer's period ends with the month.
+			receiverReport('2026-12-28', '2026-12-31', 'sent', {
+				lines: line([480, 480, 480, 480]),
+				snapshot: snapshot(1950)
+			}),
+			receiverReport('2027-01-01', '2027-01-03', 'unlocked', { lines: line([0, 0, 0]) }),
+			receiverReport('2026-12-21', '2026-12-27', 'sent'),
+			receiverReport('2026-12-28', '2027-01-03', 'draft', { receiverId: 'm2' })
+		];
+		const basis = periodBasis(
+			[customerReceiver, employerReceiver],
+			reports,
+			'2026-W53',
+			(from, to) => `${from}–${to}`
+		);
+		expect(basis).toEqual([
+			{
+				key: 'm1_2026-12-28',
+				assignmentName: 'Exempelkonsult AB',
+				receiverName: '2026-12-28–2026-12-31',
+				actual: 1950,
+				reported: 1920,
+				sentAt: at('2027-01-01', '09:00'),
+				unlocked: false,
+				difference: -30
+			},
+			{
+				key: 'm1_2027-01-01',
+				assignmentName: 'Exempelkonsult AB',
+				receiverName: '2027-01-01–2027-01-03',
+				actual: 0,
+				reported: 0,
+				sentAt: null,
+				unlocked: true,
+				difference: 0
+			}
+		]);
 	});
 });

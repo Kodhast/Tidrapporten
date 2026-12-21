@@ -210,7 +210,7 @@ test('a row in the basis opens the day view’s sheet, with a reason once the we
 	// An open week: the change is saved without a reason, and nothing is logged.
 	await day('Måndag 16 november').getByText('08:00–16:30').click();
 	const sheet = page.getByRole('dialog', { name: 'Ändra intervall' });
-	await expect(sheet.getByText('Veckan är skickad')).toBeHidden();
+	await expect(sheet.getByText('Tiden är skickad')).toBeHidden();
 	await pickTime(page, sheet, 'Slut', '17:00');
 	await sheet.getByRole('button', { name: 'Spara' }).click();
 	await expect(page.getByText('Måndag 16 november · 9 h')).toBeVisible();
@@ -225,7 +225,7 @@ test('a row in the basis opens the day view’s sheet, with a reason once the we
 	await expect(page.getByText(/^Skickad .* · låst$/)).toBeVisible();
 	await page.goto(`/#/underlag/${WEEK}`);
 	await day('Fredag 20 november').getByText('08:00–16:30').click();
-	await expect(sheet.getByText('Veckan är skickad')).toBeVisible();
+	await expect(sheet.getByText('Tiden är skickad')).toBeVisible();
 	await pickTime(page, sheet, 'Slut', '16:00');
 	await expect(sheet.getByRole('button', { name: 'Spara' })).toBeDisabled();
 	await sheet.getByLabel('Skäl').fill('Gick tidigare');

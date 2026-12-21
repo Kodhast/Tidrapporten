@@ -9,7 +9,9 @@ import { watchReportsFrom } from '../../data/timer.ts';
 import { entryName } from '../../domain/dag.ts';
 import { addDays, dateOf, daysOfWeek, isoWeekOf } from '../../domain/tid.ts';
 import type { ChangeLogEntry, Entry, Id, IsoWeek, LegacyReport } from '../../domain/types.ts';
-import { changeSubject } from '../../domain/underlag.ts';
+import { usesReceivers } from '../../domain/mottagare.ts';
+import { periodLabel } from '../../domain/rapportperiod.ts';
+import { changeSubject, periodBasis } from '../../domain/underlag.ts';
 import { otherWeek, weekLabel } from '../../domain/vecka.ts';
 import { useLocks, useNow } from '../lyssnare.ts';
 import { useIntervallArk } from '../dag/useIntervallArk';
@@ -60,7 +62,7 @@ export function UnderlagRutt({ db, uid, week, online }: UnderlagRuttProps) {
 		[db, uid, from]
 	);
 	const weekReports = reports?.week === from ? reports.value : null;
-	const { locks: knownReports } = useLocks(
+	const { locks: knownReports, periodData } = useLocks(
 		db,
 		uid,
 		weekReports,
@@ -102,6 +104,13 @@ export function UnderlagRutt({ db, uid, week, online }: UnderlagRuttProps) {
 			week={week}
 			label={weekLabel(week, dateOf(now))}
 			view={data.view}
+			receivers={
+				periodData && usesReceivers(periodData.receivers)
+					? periodBasis(periodData.receivers, periodData.reports, week, (from, to) =>
+							periodLabel(from, to, dateOf(now))
+						)
+					: undefined
+			}
 			entries={data.entries}
 			changes={changes}
 			failed={data.failed || logFailed}

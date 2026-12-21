@@ -206,8 +206,8 @@ export function StartVy({
 					<Notice
 						tone="ton-las"
 						icon={<WarningIcon />}
-						title="Veckan är skickad"
-						detail="Ett intervall i en skickad vecka sparas bara med nät, så att ändringen loggas. Försök igen när nätet är tillbaka."
+						title="Tiden är skickad"
+						detail="Ett intervall i skickad tid sparas bara med nät, så att ändringen loggas. Försök igen när nätet är tillbaka."
 					/>
 				)}
 				{problem === 'failed' && (

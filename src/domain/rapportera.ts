@@ -3,10 +3,11 @@
 import { firstOverlap, isOnDay, listed, spanLabel as clockSpan } from './dag.ts';
 import { timeByDay, type AbsenceCountings } from './flex.ts';
 import type { FreeDays } from './helgdagar.ts';
-import { formatHours, INTERNAL_NAME } from './installningar.ts';
+import { formatHours } from './installningar.ts';
 import { clipToDay, type Span } from './intervall.ts';
 import { ABSENCE_GROUP, sourcesOfRow, type RowSource } from './mottagare.ts';
 import { normMinutes } from './norm.ts';
+import { linesMinutes } from './vecka.ts';
 import { openGaps } from './pauser.ts';
 import { scopeAssignments, type PeriodReport } from './periodforslag.ts';
 import {
@@ -237,9 +238,26 @@ export const receiverPeriods = (
 		});
 
 /**
- * The period the week tab asks the owner to report: the oldest one that has ended, has time in
- * the receiver's scope and is not reported, to the employer first, as the start page counts them.
- * Null when nothing waits.
+ * A receiver's periods that wait for a report: its unlocked reports that have ended, which must
+ * be sent again, and its open periods that have ended with time in its scope, oldest first.
+ */
+const waitingPeriods = (
+	receiver: Receiver,
+	reports: readonly Report[],
+	today: IsoDate,
+	worked: Worked
+): Period[] =>
+	[
+		...reports
+			.filter((r) => r.receiverId === receiver.id && r.status === 'unlocked' && r.to < today)
+			.map((r) => ({ from: r.from, to: r.to })),
+		...openPeriods(receiver, reports, today).filter((p) => p.to < today && worked(receiver, p))
+	].sort((a, b) => a.from.localeCompare(b.from));
+
+/**
+ * The period the week tab asks the owner to report: the oldest one that waits (ended and not
+ * reported with time in the receiver's scope, or unlocked), to the employer first, as the start
+ * page counts them. Null when nothing waits.
  */
 export const pendingPeriod = (
 	receivers: readonly Receiver[],
@@ -251,9 +269,7 @@ export const pendingPeriod = (
 	const waiting = receivers
 		.filter((r) => !r.archived)
 		.flatMap((receiver) => {
-			const first = openPeriods(receiver, reports, today).find(
-				(p) => p.to < today && worked(receiver, p)
-			);
+			const first = waitingPeriods(receiver, reports, today, worked)[0];
 			return first ? [{ receiver, ...first }] : [];
 		})
 		.sort(
@@ -263,6 +279,30 @@ export const pendingPeriod = (
 				a.receiver.order - b.receiver.order
 		);
 	return waiting[0] ?? null;
+};
+
+/**
+ * The period the guide goes on to when one is sent: another receiver's oldest open period, when
+ * it lies within the days just reported and has time. The guide has the entries of those days
+ * only, so a receiver whose oldest open period begins before them is left to the week tab.
+ */
+export const nextPeriod = (
+	receivers: readonly Receiver[],
+	reports: readonly Report[],
+	today: IsoDate,
+	worked: Worked,
+	done: Period & { receiverId: Id }
+): (Period & { receiver: Receiver }) | null => {
+	const rank = (r: Receiver) => (r.scope.kind === 'employer' ? 0 : 1);
+	for (const receiver of receivers
+		.filter((r) => !r.archived && r.id !== done.receiverId)
+		.sort((a, b) => rank(a) - rank(b) || a.order - b.order)) {
+		for (const period of openPeriods(receiver, reports, today)) {
+			if (period.from < done.from || period.to > done.to || period.to >= today) break;
+			if (worked(receiver, period)) return { receiver, ...period };
+		}
+	}
+	return null;
 };
 
 /** `Vecka 51 är slut och inte rapporterad`, `Perioden 28–31 dec är slut och inte rapporterad`. */
@@ -333,40 +373,38 @@ export interface TableGroup {
 
 /**
  * The report's rows in groups, as the employer's table shows them: a row goes under the
- * assignment all its time codes belong to, under Internt for the internal one, or under Frånvaro
- * for absence types. A row with sources of several kinds, or with none left, comes first without
- * a heading. The groups follow the receiver's order of rows. `grouped` false gives one group.
+ * assignment all its time codes belong to (the internal one too, under its name), or under
+ * Frånvaro for absence types. A row with sources of several kinds, or with none left, comes first
+ * without a heading. The groups follow the receiver's order of rows. `grouped` false gives one
+ * group. `assignmentTitle` names an assignment's group from its id.
  */
 export const tableGroups = (
 	receiver: Receiver,
 	report: PeriodReport,
 	sources: readonly RowSource[],
-	assignmentTitle: (name: string) => string,
+	assignmentTitle: (assignmentId: Id) => string,
 	rowNames: Readonly<Record<Id, string>> = {},
 	grouped = receiver.scope.kind === 'employer'
-): TableGroup[] => {
-	const groups: TableGroup[] = [];
+): (TableGroup & { key: string })[] => {
+	const groups: (TableGroup & { key: string })[] = [];
 	for (const line of report.lines) {
 		const from = sourcesOfRow(receiver, line.rowId, sources);
-		const kinds = new Set(from.map((s) => (s.absence ? ABSENCE_GROUP : (s.assignment ?? ''))));
-		const kind = kinds.size === 1 ? [...kinds][0]! : '';
-		const title = !grouped
-			? ''
-			: kind === ABSENCE_GROUP || kind === '' || kind === INTERNAL_NAME
-				? kind
-				: assignmentTitle(kind);
+		// An absence type's key cannot be an assignment's id: ids have no colon.
+		const kinds = new Set(from.map((s) => (s.absence ? 'absence:' : (s.assignmentId ?? ''))));
+		const key = grouped && kinds.size === 1 ? [...kinds][0]! : '';
+		const title = key === '' ? '' : key === 'absence:' ? ABSENCE_GROUP : assignmentTitle(key);
 		const row: TableRow = {
 			rowId: line.rowId,
 			name:
 				receiver.rows.find((r) => r.id === line.rowId)?.name ?? rowNames[line.rowId] ?? line.rowId,
 			minutes: line.minutesPerDay
 		};
-		const group = groups.find((g) => g.title === title);
+		const group = groups.find((g) => g.key === key);
 		if (group) group.rows.push(row);
-		else groups.push({ title, rows: [row] });
+		else groups.push({ key, title, rows: [row] });
 	}
 	// Rows without a group first, then the groups as they came.
-	return [...groups.filter((g) => g.title === ''), ...groups.filter((g) => g.title !== '')];
+	return [...groups.filter((g) => g.key === ''), ...groups.filter((g) => g.key !== '')];
 };
 
 /** The days of one ISO week of a period, by their place in it. */
@@ -413,10 +451,6 @@ export const isWholeWeek = (from: IsoDate, to: IsoDate): boolean =>
 export const rowClipboard = (minutes: readonly Minutes[], days: readonly number[]): string =>
 	days.map((i) => formatHours(minutes[i] ?? 0)).join('\t');
 
-/** The minutes a report holds, over its rows and days. */
-export const reportedMinutes = (report: Pick<Report, 'lines'>): Minutes =>
-	report.lines.reduce((sum, line) => sum + line.minutesPerDay.reduce((a, b) => a + b, 0), 0);
-
 /**
  * A period's line on the week tab: `Vecka 51 · 14–20 dec · 40 h · skickad sön 20 dec`,
  * `28–31 dec · inte rapporterad`, `Vecka 52 · 21–27 dec · pågår`.
@@ -435,13 +469,13 @@ export const periodLine = (
 				: report.snapshot
 					? `skickad ${sentLabel(report.snapshot.sentAt)}`
 					: 'skickad';
-		return `${label} · ${hours(reportedMinutes(report))} · ${sent}`;
+		return `${label} · ${hours(linesMinutes(report.lines))} · ${sent}`;
 	}
 	const text = { ended: 'inte rapporterad', empty: 'ingen tid', ongoing: 'pågår' };
 	return `${label} · ${text[state as keyof typeof text]}`;
 };
 
-/** How many periods have ended with time and without a report, over every receiver. */
+/** How many periods wait for a report, over every receiver. */
 export const endedCount = (
 	receivers: readonly Receiver[],
 	reports: readonly Report[],
@@ -450,8 +484,4 @@ export const endedCount = (
 ): number =>
 	receivers
 		.filter((r) => !r.archived)
-		.reduce(
-			(sum, r) =>
-				sum + openPeriods(r, reports, today).filter((p) => p.to < today && worked(r, p)).length,
-			0
-		);
+		.reduce((sum, r) => sum + waitingPeriods(r, reports, today, worked).length, 0);

@@ -61,6 +61,31 @@ const seedAccount = async (request: APIRequestContext, user: string) => {
 		order: 0,
 		...common()
 	});
+	// The customer gets a report of its own, with its own row.
+	await seed(request, user, 'receivers/m2', {
+		name: 'Kund A',
+		scope: { kind: 'customer', id: 'k1' },
+		suggestionMode: 'actualQuarter',
+		rows: [{ id: 'K1', name: 'Konsulttid' }],
+		mapping: { c1: 'K1' },
+		breakAtMonthEnd: false,
+		archived: false,
+		order: 1,
+		...common()
+	});
+	await seed(request, user, 'reports/m2_2026-12-07', {
+		receiverId: 'm2',
+		from: '2026-12-07',
+		to: '2026-12-13',
+		status: 'sent',
+		mode: 'actualQuarter',
+		lines: [],
+		overrides: [],
+		byAssignment: {},
+		snapshot: null,
+		lastChangeId: null,
+		...common()
+	});
 	// The week before is sent, so the periods go on from Monday 14 December.
 	await seed(request, user, 'reports/m1_2026-12-07', {
 		receiverId: 'm1',
@@ -91,13 +116,16 @@ const seedAccount = async (request: APIRequestContext, user: string) => {
 	}
 };
 
-const report = async (request: APIRequestContext, user: string) =>
-	(await stored(request, user, 'reports')).find((r) => r.id === 'm1_2026-12-14');
+const report = async (request: APIRequestContext, user: string, id = 'm1_2026-12-14') =>
+	(await stored(request, user, 'reports')).find((r) => r.id === id);
 
 const status = (doc: Awaited<ReturnType<typeof report>>) =>
 	(doc?.fields.status as { stringValue: string } | undefined)?.stringValue;
 
-test('veckan som är slut rapporteras i guiden och låses', async ({ page, request }) => {
+test('veckan som är slut rapporteras till arbetsgivaren och kunden, låses upp och skickas om', async ({
+	page,
+	request
+}) => {
 	const user = uid('rapportera');
 	await seedAccount(request, user);
 	await page.clock.setFixedTime(NOW);
@@ -107,7 +135,7 @@ test('veckan som är slut rapporteras i guiden och låses', async ({ page, reque
 	await expect(
 		page.getByRole('heading', { name: 'Vecka 51 är slut och inte rapporterad' })
 	).toBeVisible();
-	await expect(page.getByText('1 period att rapportera')).toBeVisible();
+	await expect(page.getByText('2 perioder att rapportera')).toBeVisible();
 	await page.getByRole('link', { name: 'Rapportera vecka 51' }).click();
 
 	// Step 1: the days, with Friday to look over.
@@ -150,11 +178,49 @@ test('veckan som är slut rapporteras i guiden och låses', async ({ page, reque
 	await expect(page.getByText('Låst', { exact: true })).toBeVisible();
 	await expect.poll(async () => status(await report(request, user))).toBe('sent');
 
-	// Back on the week tab, at week 51: nothing waits, and the period shows as locked.
+	// The guide goes on to the customer's report for the same week.
+	await page.getByRole('link', { name: 'Fortsätt till Kund A' }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Rapportera vecka 51' })).toBeVisible();
+	await page.getByRole('button', { name: 'Fortsätt till Kund A' }).click();
+	await expect(page.getByRole('button', { name: /^Konsulttid mån 14 dec/ })).toHaveText('8,5');
+	await page.getByRole('button', { name: 'Markera som skickad' }).click();
+	await expect(
+		page.getByRole('heading', { level: 1, name: 'Vecka 51 är rapporterad' })
+	).toBeVisible();
+	await expect.poll(async () => status(await report(request, user, 'm2_2026-12-14'))).toBe('sent');
+
+	// Back on the week tab, at week 51: nothing waits, and both periods show as locked.
 	await page.getByRole('button', { name: 'Klar', exact: true }).click();
 	await expect(page.getByRole('heading', { level: 1, name: 'Veckan' })).toBeVisible();
 	await expect(page.getByText('Inget att rapportera')).toBeVisible();
-	await expect(page.getByRole('link', { name: /Exempelkonsult AB/ })).toContainText(
-		'Vecka 51 · 14–20 dec · 33,5 h'
+	const employerRow = page.getByRole('link', { name: /Exempelkonsult AB/ });
+	await expect(employerRow).toContainText('Vecka 51 · 14–20 dec · 33,5 h');
+	await expect(page.getByRole('link', { name: /Kund A/ })).toContainText('34 h');
+
+	// The employer's period is unlocked with a reason, changed and sent again; both are logged.
+	await employerRow.click();
+	await page.getByRole('button', { name: 'Lås upp' }).click();
+	const unlock = page.getByRole('alertdialog', { name: 'Lås upp rapporten?' });
+	await unlock.getByLabel('Skäl').fill('Fel timmar på måndagen');
+	await unlock.getByRole('button', { name: 'Lås upp' }).click();
+	await expect(page.getByText('Upplåst').first()).toBeVisible();
+	await expect.poll(async () => status(await report(request, user))).toBe('unlocked');
+	const again = page.getByRole('button', { name: /^Arbete mån 14 dec/ });
+	await expect(again).toHaveText('8');
+	await again.click();
+	await sheet.getByRole('button', { name: 'Öka Timmar' }).click();
+	await sheet.getByRole('button', { name: 'Klar', exact: true }).click();
+	await expect(again).toHaveText('8,25');
+	await page.getByRole('button', { name: 'Markera som skickad' }).click();
+	await expect(
+		page.getByRole('heading', { level: 1, name: 'Vecka 51 är rapporterad' })
+	).toBeVisible();
+	await expect.poll(async () => status(await report(request, user))).toBe('sent');
+	const log = (await stored(request, user, 'changeLog')).filter((l) =>
+		JSON.stringify(l.fields.path).includes('m1_2026-12-14')
 	);
+	expect(log.map((l) => (l.fields.action as { stringValue: string }).stringValue).sort()).toEqual([
+		'send',
+		'unlock'
+	]);
 });

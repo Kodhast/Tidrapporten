@@ -7,6 +7,7 @@ import {
 	endedCount,
 	isWholeWeek,
 	listedDays,
+	nextPeriod,
 	openSince,
 	pendingPeriod,
 	pendingTitle,
@@ -333,6 +334,53 @@ describe('periods without time', () => {
 	});
 });
 
+describe('unlocked periods and the next receiver', () => {
+	const today = '2026-12-21';
+	const week51 = { from: '2026-12-14', to: '2026-12-20' };
+	const both = workedIn(
+		[assignment({ employerId: 'g1', customerId: 'k1' })],
+		[work('2026-12-15', '08:00', '12:00')]
+	);
+
+	it('counts an unlocked period that has ended as waiting, as the start page does', () => {
+		const reports = [{ ...sent('m1', '2026-12-07', '2026-12-13'), status: 'unlocked' as const }];
+		const never = () => false;
+		expect(pendingPeriod([employer], reports, today, never)).toMatchObject({
+			from: '2026-12-07',
+			to: '2026-12-13'
+		});
+		expect(endedCount([employer], reports, today, never)).toBe(1);
+	});
+
+	it('goes on to the customer’s period within the days just sent', () => {
+		const reports = [
+			sent('m1', '2026-12-07', '2026-12-13'),
+			sent('m2', '2026-12-07', '2026-12-13'),
+			sent('m1', '2026-12-14', '2026-12-20')
+		];
+		const done = { receiverId: 'm1', ...week51 };
+		expect(nextPeriod([employer, customer], reports, today, both, done)).toMatchObject({
+			receiver: customer,
+			...week51
+		});
+		// Nothing more when the customer has its report too, or has no time in the days.
+		const all = [...reports, sent('m2', '2026-12-14', '2026-12-20')];
+		expect(nextPeriod([employer, customer], all, today, both, done)).toBeNull();
+		expect(nextPeriod([employer, customer], reports, today, () => false, done)).toBeNull();
+	});
+
+	it('does not go on to a period outside the days just sent', () => {
+		// The customer is a week behind: its period 7–13 December is not the next step of week 51.
+		const reports = [
+			sent('m1', '2026-12-07', '2026-12-13'),
+			sent('m2', '2026-11-30', '2026-12-06'),
+			sent('m1', '2026-12-14', '2026-12-20')
+		];
+		const done = { receiverId: 'm1', ...week51 };
+		expect(nextPeriod([employer, customer], reports, today, () => true, done)).toBeNull();
+	});
+});
+
 describe('endChoices', () => {
 	it('offers the month’s end and Sunday when the month ends in the week', () => {
 		expect(endChoices('2026-12-28', true)).toEqual([
@@ -359,10 +407,10 @@ describe('the table', () => {
 		mapping: { c1: 'R-arbete', i1: 'R-internt', semester: 'R-ledigt' }
 	});
 	const sources = [
-		{ id: 'c1', name: 'Utveckling', assignment: 'Uppdrag A', absence: false },
-		{ id: 'c2', name: 'Möten', assignment: 'Uppdrag B', absence: false },
-		{ id: 'i1', name: 'Internmöte', assignment: 'Internt', absence: false },
-		{ id: 'semester', name: 'Semester', assignment: null, absence: true }
+		{ id: 'c1', name: 'Utveckling', assignment: 'Uppdrag A', assignmentId: 'a1', absence: false },
+		{ id: 'c2', name: 'Möten', assignment: 'Uppdrag B', assignmentId: 'a2', absence: false },
+		{ id: 'i1', name: 'Internmöte', assignment: 'Internt', assignmentId: 'int', absence: false },
+		{ id: 'semester', name: 'Semester', assignment: null, assignmentId: null, absence: true }
 	];
 	const report = {
 		lines: [
@@ -372,16 +420,36 @@ describe('the table', () => {
 		],
 		byAssignment: {}
 	};
-	const title = (name: string) => `${name} · Kund A`;
+	const title = (id: string) => (id === 'int' ? 'Internt' : `Uppdrag A · Kund A (${id})`);
 
 	it('groups the employer’s rows by assignment, internal time and absence', () => {
 		const groups = tableGroups(receiver, report, sources, title);
 		expect(groups.map((g) => [g.title, g.rows.map((r) => r.name)])).toEqual([
-			['Uppdrag A · Kund A', ['Arbete']],
+			['Uppdrag A · Kund A (a1)', ['Arbete']],
 			['Internt', ['Internt']],
 			['Frånvaro', ['Frånvaro']]
 		]);
 		expect(groups[0]!.rows[0]!.minutes).toEqual([480, 0]);
+	});
+
+	it('keeps two assignments with the same name in groups of their own', () => {
+		const twins = [
+			{ id: 'c1', name: 'Utveckling', assignment: 'Uppdrag', assignmentId: 'a1', absence: false },
+			{ id: 'c2', name: 'Utveckling', assignment: 'Uppdrag', assignmentId: 'a2', absence: false }
+		];
+		const two = scopedReceiver({
+			rows: [
+				{ id: 'R1', name: 'Ett' },
+				{ id: 'R2', name: 'Två' }
+			],
+			mapping: { c1: 'R1', c2: 'R2' }
+		});
+		const lines = [
+			{ rowId: 'R1', minutesPerDay: [60] },
+			{ rowId: 'R2', minutesPerDay: [60] }
+		];
+		const groups = tableGroups(two, { lines, byAssignment: {} }, twins, (id) => `Uppdrag (${id})`);
+		expect(groups.map((g) => g.title)).toEqual(['Uppdrag (a1)', 'Uppdrag (a2)']);
 	});
 
 	it('puts a row with time of several kinds first, without a heading', () => {

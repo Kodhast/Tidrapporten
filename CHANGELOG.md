@@ -3,6 +3,16 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 1.33.0
+
+- Guiden går vidare till nästa mottagare (beslut 0024, issue 162), för konton vars mottagare
+  flyttats till det nya flödet: när arbetsgivarens period är skickad leder sista steget till
+  kundens rapport för samma dagar. En skickad period kan låsas upp med skäl, ändras och skickas
+  om, och räknas som väntande tills den är skickad igen. Underlaget visar faktisk och rapporterad
+  tid per mottagare och period.
+- Texten när en ändring rör skickad tid säger "Tiden är skickad" i stället för "Veckan är
+  skickad", eftersom en period också kan låsa.
+
 ## 1.32.0
 
 - Guiden som rapporterar en period (beslut 0024, issue 160), för konton vars mottagare flyttats

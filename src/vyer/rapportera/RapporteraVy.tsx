@@ -5,14 +5,16 @@ import {
 	Button,
 	buttonClass,
 	Chevron,
+	ConfirmDialog,
 	Notice,
 	Pill,
 	Row,
 	SegmentedChoice,
 	Steps,
+	TextField,
 	TopBar
 } from '@kodhast/web-ui-react';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { genitive } from '../../domain/installningar.ts';
 import { flexLabel } from '../../domain/oversikt.ts';
 import {
@@ -57,6 +59,10 @@ export interface RapporteraVyProps {
 	/** When the report was sent, on the last step. */
 	sentAt: UtcMillis | null;
 	status: 'open' | 'sent' | 'unlocked';
+	/** Unlocks the sent report with a reason. */
+	onUnlock?: (reason: string) => void;
+	/** The next period that waits, another receiver's, on the last step. */
+	next?: { label: string; href: string } | null;
 	/** The balance, shown on the last step for the employer; null while it loads or for others. */
 	balance?: ReactNode;
 	/** `sön 27 dec` when the period has days after today, which a send locks too. */
@@ -103,6 +109,8 @@ function Figures({ figures, balance }: Pick<RapporteraVyProps, 'figures' | 'bala
 export function RapporteraVy(props: RapporteraVyProps) {
 	const { step, days, receiverName } = props;
 	const steps = ['Stäm av', receiverName, 'Klart'];
+	const [unlocking, setUnlocking] = useState(false);
+	const [reason, setReason] = useState('');
 	let body: ReactNode;
 	if (step === 0) {
 		const listed = days ? listedDays(days) : [];
@@ -171,7 +179,7 @@ export function RapporteraVy(props: RapporteraVyProps) {
 				/>
 				<div className="sammanfattning-rubrik">
 					<h2 className="kh-text-section-title">{`${genitive(receiverName)} tidrapport`}</h2>
-					<Pill tone="ton-varning">Ej skickad</Pill>
+					<Pill tone="ton-varning">{props.status === 'unlocked' ? 'Upplåst' : 'Ej skickad'}</Pill>
 				</div>
 				{props.table &&
 					(props.table.groups.length === 0 ? (
@@ -240,20 +248,63 @@ export function RapporteraVy(props: RapporteraVyProps) {
 				</div>
 				{props.table && props.table.groups.length > 0 && <PeriodTabell {...props.table} />}
 				<p className="kh-text-item-subtitle dampad">
-					{props.status === 'unlocked'
-						? 'Perioden är upplåst. Ändringar av tiden i den loggas.'
-						: 'Perioden är låst. En ändring av tiden i den kräver ett skäl, som loggas.'}
+					Perioden är låst. En ändring av tiden i den kräver ett skäl, som loggas.
 				</p>
 				<div className="guide-fot">
-					<Button variant="primary" block onPress={props.onLeave}>
-						Klar
-					</Button>
+					{props.next ? (
+						<>
+							<a
+								className={buttonClass({ variant: 'primary', block: true })}
+								href={props.next.href}
+							>
+								{props.next.label}
+							</a>
+							<Button variant="text" block onPress={props.onLeave}>
+								Klar för nu
+							</Button>
+						</>
+					) : (
+						<Button variant="primary" block onPress={props.onLeave}>
+							Klar
+						</Button>
+					)}
 					{props.basisHref && (
 						<a className={buttonClass({ variant: 'text', block: true })} href={props.basisHref}>
 							Underlag för veckan
 						</a>
 					)}
+					{props.status === 'sent' && props.onUnlock && (
+						<Button
+							variant="text"
+							block
+							isDisabled={!props.online || props.busy}
+							onPress={() => {
+								setReason('');
+								setUnlocking(true);
+							}}
+						>
+							Lås upp
+						</Button>
+					)}
 				</div>
+				<ConfirmDialog
+					isOpen={unlocking}
+					onOpenChange={setUnlocking}
+					title="Lås upp rapporten?"
+					text="Rapporten blir upplåst tills du markerar den som skickad igen. Varje ändring loggas med tid och skäl."
+					confirmLabel="Lås upp"
+					isConfirmDisabled={reason.trim() === ''}
+					onConfirm={() => props.onUnlock?.(reason.trim())}
+				>
+					<TextField
+						label="Skäl"
+						description="Krävs"
+						multiline
+						value={reason}
+						onChange={setReason}
+						maxLength={500}
+					/>
+				</ConfirmDialog>
 			</>
 		);
 	}

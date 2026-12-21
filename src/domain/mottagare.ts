@@ -19,6 +19,8 @@ export interface RowSource {
 	name: string;
 	/** The assignment's name for a code; null for an absence type. */
 	assignment: string | null;
+	/** The assignment's id for a code; null for an absence type. */
+	assignmentId: Id | null;
 	absence: boolean;
 }
 
@@ -47,12 +49,18 @@ export const rowSources = (
 			[...(codes[a.id] ?? [])]
 				.filter((c) => !c.archived)
 				.sort((x, y) => x.order - y.order)
-				.map((c) => ({ id: c.id, name: c.name, assignment: a.name, absence: false }))
+				.map((c) => ({
+					id: c.id,
+					name: c.name,
+					assignment: a.name,
+					assignmentId: a.id,
+					absence: false
+				}))
 		),
 	...[...absenceTypes]
 		.filter((t) => !t.archived)
 		.sort((x, y) => x.order - y.order)
-		.map((t) => ({ id: t.id, name: t.name, assignment: null, absence: true }))
+		.map((t) => ({ id: t.id, name: t.name, assignment: null, assignmentId: null, absence: true }))
 ];
 
 /** The row a source lands on; undefined when it has none, or one the receiver no longer has. */

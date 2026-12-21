@@ -32,6 +32,8 @@ export interface UnderlagVyProps {
 	label: string;
 	/** Null while the week loads. */
 	view: WeekView | null;
+	/** Actual and reported per receiver and period, for an account that reports per period. */
+	receivers?: readonly ReceiverBasis[];
 	entries: readonly Entry[];
 	/** The week's change log; null while it loads. */
 	changes: readonly Change[] | null;
@@ -57,7 +59,7 @@ const receiverSubtitle = (r: ReceiverBasis): string =>
 
 export function UnderlagVy(props: UnderlagVyProps) {
 	const { week, view, changes } = props;
-	const receivers = view ? receiverBasis(view) : [];
+	const receivers = props.receivers ?? (view ? receiverBasis(view) : []);
 	const days = view ? dayBasis(props.entries, week) : [];
 	const logged = changes
 		? weekChanges(
