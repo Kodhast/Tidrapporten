@@ -6,8 +6,8 @@ import {
 	endChoices,
 	endedCount,
 	isWholeWeek,
-	latestEnd,
 	listedDays,
+	openSince,
 	pendingPeriod,
 	pendingTitle,
 	periodLine,
@@ -19,7 +19,8 @@ import {
 	rowClipboard,
 	shortDay,
 	tableGroups,
-	tableWeeks
+	tableWeeks,
+	workedIn
 } from './rapportera.ts';
 import { periodDates } from './rapportperiod.ts';
 import {
@@ -131,6 +132,22 @@ describe('reconcileDays', () => {
 		expect(reconcileText(days[4]!)).toBe('2 h av 8 h · timern går');
 	});
 
+	it('gives each day its part of an interval over midnight', () => {
+		const days = reconcile([work('2026-12-14', '22:00', '02:00', 'c1', '2026-12-15')]);
+		expect(reconcileText(days[0]!)).toBe('2 h av 8 h · 22:00–00:00');
+		expect(reconcileText(days[1]!)).toBe('2 h av 8 h · 00:00–02:00');
+		expect(days[1]!.pause).toBe(0);
+	});
+
+	it('counts the hours of the day summer time ends, 25 October 2026, by the clock', () => {
+		// 01:00 to 05:00 by the clock is five hours: 02:00–03:00 comes twice.
+		const [sunday] = reconcile([work('2026-10-25', '01:00', '05:00')], {
+			dates: ['2026-10-25'],
+			today: '2026-10-26'
+		});
+		expect(sunday).toMatchObject({ actual: 300, pause: 0 });
+	});
+
 	it('has nothing to look over on days after today', () => {
 		const days = reconcile(
 			[work('2026-12-17', '08:00', '09:00'), work('2026-12-17', '10:00', '11:00')],
@@ -167,6 +184,8 @@ const customer = scopedReceiver({
 	breakAtMonthEnd: false,
 	order: 1
 });
+// Every period has time, unless a test says otherwise.
+const any = () => true;
 const sent = (receiverId: string, from: IsoDate, to: IsoDate) =>
 	receiverReport(from, to, 'sent', { receiverId, id: `${receiverId}_${from}` });
 
@@ -174,7 +193,7 @@ describe('pendingPeriod', () => {
 	const before = [sent('m1', '2026-12-07', '2026-12-13'), sent('m2', '2026-12-07', '2026-12-13')];
 
 	it('asks for the oldest ended period, to the employer first', () => {
-		const pending = pendingPeriod([customer, employer], before, TODAY)!;
+		const pending = pendingPeriod([customer, employer], before, TODAY, any)!;
 		expect(pending).toMatchObject({ from: '2026-12-14', to: '2026-12-20', receiver: employer });
 		expect(pendingTitle(pending, TODAY)).toBe('Vecka 51 är slut och inte rapporterad');
 		expect(reportTitle(pending, TODAY)).toBe('Rapportera vecka 51');
@@ -182,7 +201,7 @@ describe('pendingPeriod', () => {
 
 	it('goes on to the customer when the employer has its report', () => {
 		const reports = [...before, sent('m1', '2026-12-14', '2026-12-20')];
-		expect(pendingPeriod([customer, employer], reports, TODAY)?.receiver).toBe(customer);
+		expect(pendingPeriod([customer, employer], reports, TODAY, any)?.receiver).toBe(customer);
 	});
 
 	it('asks for nothing when only the running period is open, or nothing is sent yet', () => {
@@ -191,21 +210,21 @@ describe('pendingPeriod', () => {
 			sent('m1', '2026-12-14', '2026-12-20'),
 			sent('m2', '2026-12-14', '2026-12-20')
 		];
-		expect(pendingPeriod([customer, employer], reports, TODAY)).toBeNull();
-		expect(pendingPeriod([customer, employer], [], TODAY)).toBeNull();
-		expect(pendingPeriod([{ ...employer, archived: true }], before, TODAY)).toBeNull();
+		expect(pendingPeriod([customer, employer], reports, TODAY, any)).toBeNull();
+		expect(pendingPeriod([customer, employer], [], TODAY, any)).toBeNull();
+		expect(pendingPeriod([{ ...employer, archived: true }], before, TODAY, any)).toBeNull();
 	});
 
 	it('breaks the employer’s period at the month’s end: 28–31 December, then 1–3 January', () => {
 		const today = '2027-01-04';
 		const reports = [sent('m1', '2026-12-21', '2026-12-27')];
-		const pending = pendingPeriod([employer], reports, today)!;
+		const pending = pendingPeriod([employer], reports, today, any)!;
 		expect(pending).toMatchObject({ from: '2026-12-28', to: '2026-12-31' });
 		expect(pendingTitle(pending, today)).toBe(
 			'Perioden 28–31 dec 2026 är slut och inte rapporterad'
 		);
 		expect(reportTitle(pending, today)).toBe('Rapportera 28–31 dec 2026');
-		expect(endedCount([employer], reports, today)).toBe(2);
+		expect(endedCount([employer], reports, today, any)).toBe(2);
 	});
 });
 
@@ -229,7 +248,7 @@ describe('receiverPeriods', () => {
 			},
 			sent('m2', '2026-12-21', '2026-12-27')
 		];
-		const periods = receiverPeriods([customer, employer], reports, week53, today);
+		const periods = receiverPeriods([customer, employer], reports, week53, today, any);
 		expect(periods.map((p) => [p.receiver.id, p.from, p.to, p.state])).toEqual([
 			['m1', '2026-12-28', '2026-12-31', 'sent'],
 			['m1', '2027-01-01', '2027-01-03', 'ended'],
@@ -245,11 +264,11 @@ describe('receiverPeriods', () => {
 			sent('m1', '2026-12-21', '2026-12-27'),
 			receiverReport('2026-12-28', '2027-01-03', 'draft')
 		];
-		const periods = receiverPeriods([employer], reports, week53, today);
+		const periods = receiverPeriods([employer], reports, week53, today, any);
 		expect(periods.map((p) => [p.from, p.to, p.state, p.report?.status])).toEqual([
 			['2026-12-28', '2027-01-03', 'ended', 'draft']
 		]);
-		const now = receiverPeriods([employer], reports, { from: today, to: '2027-01-10' }, today);
+		const now = receiverPeriods([employer], reports, { from: today, to: '2027-01-10' }, today, any);
 		expect(now.map((p) => p.state)).toEqual(['ongoing']);
 		expect(periodLine(now[0]!, today, () => '')).toBe('Vecka 1 · 4–10 jan · pågår');
 	});
@@ -263,7 +282,8 @@ describe('receiverPeriods', () => {
 			[employer, { ...customer, archived: true }],
 			reports,
 			week53,
-			today
+			today,
+			any
 		);
 		expect(periods.map((p) => [p.receiver.id, p.from, p.state])).toEqual([
 			['m1', '2026-12-28', 'unlocked'],
@@ -274,6 +294,42 @@ describe('receiverPeriods', () => {
 		expect(periodLine(periods[2]!, today, () => '')).toBe(
 			'Vecka 53 · 28 dec–3 jan · 0 h · skickad'
 		);
+	});
+});
+
+describe('periods without time', () => {
+	const reports = [sent('m1', '2026-12-07', '2026-12-13')];
+	const today = '2026-12-28';
+	// Time in week 52 only; week 51 has none.
+	const worked = workedIn(
+		[assignment({ employerId: 'g1' })],
+		[work('2026-12-22', '08:00', '12:00')]
+	);
+
+	it('asks only for a period with time in the receiver’s scope, as the start page does', () => {
+		expect(pendingPeriod([employer], reports, today, worked)).toMatchObject({
+			from: '2026-12-21'
+		});
+		expect(endedCount([employer], reports, today, worked)).toBe(1);
+		const week51 = { from: '2026-12-14', to: '2026-12-20' };
+		const [empty] = receiverPeriods([employer], reports, week51, today, worked);
+		expect(empty!.state).toBe('empty');
+		expect(periodLine(empty!, today, () => '')).toBe('Vecka 51 · 14–20 dec · ingen tid');
+	});
+
+	it('does not count time on an assignment outside the scope', () => {
+		const other = workedIn(
+			[assignment({ employerId: 'g2' })],
+			[work('2026-12-22', '08:00', '12:00')]
+		);
+		expect(pendingPeriod([employer], reports, today, other)).toBeNull();
+	});
+
+	it('follows the entries from the oldest open period', () => {
+		expect(openSince([employer, customer], reports, today)).toBe('2026-12-14');
+		// Before a first sent report the periods begin with this week.
+		expect(openSince([customer], [], today)).toBe('2026-12-28');
+		expect(openSince([{ ...employer, archived: true }], reports, today)).toBeNull();
 	});
 });
 
@@ -295,10 +351,6 @@ describe('endChoices', () => {
 		expect(endChoices('2027-01-01', true)).toEqual([
 			{ to: '2027-01-03', detail: '3 dagar · veckan ut (förslaget)' }
 		]);
-	});
-
-	it('lets a period be at most 14 days', () => {
-		expect(latestEnd('2026-12-28')).toBe('2027-01-10');
 	});
 });
 

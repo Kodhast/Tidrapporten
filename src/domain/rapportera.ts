@@ -4,15 +4,15 @@ import { firstOverlap, isOnDay, listed, spanLabel as clockSpan } from './dag.ts'
 import { timeByDay, type AbsenceCountings } from './flex.ts';
 import type { FreeDays } from './helgdagar.ts';
 import { formatHours, INTERNAL_NAME } from './installningar.ts';
-import type { Span } from './intervall.ts';
+import { clipToDay, type Span } from './intervall.ts';
 import { ABSENCE_GROUP, sourcesOfRow, type RowSource } from './mottagare.ts';
 import { normMinutes } from './norm.ts';
 import { openGaps } from './pauser.ts';
-import type { PeriodReport } from './periodforslag.ts';
+import { scopeAssignments, type PeriodReport } from './periodforslag.ts';
 import {
 	isClosed,
-	MAX_PERIOD_DAYS,
 	openPeriods,
+	periodDates,
 	periodLabel,
 	spansOverlap,
 	suggestedEnd,
@@ -87,7 +87,10 @@ export const reconcileDays = (input: ReconcileInput): ReconcileDay[] => {
 			(sum, a) => sum + normMinutes(a, date, input.freeDays),
 			0
 		);
-		const starts = onDay.flatMap((e) => (e.time.kind === 'interval' ? [e.time] : []));
+		// The intervals as they lie on the day: one over midnight counts on each day to its part.
+		const starts = onDay.flatMap((e) =>
+			e.time.kind === 'interval' ? (clipToDay(e.time, date) ?? []) : []
+		);
 		const span =
 			starts.length === 0
 				? null
@@ -165,8 +168,35 @@ export interface ReceiverPeriod extends Period {
 	receiver: Receiver;
 	/** The stored report; null for a period nothing is saved for. */
 	report: Report | null;
-	state: 'sent' | 'unlocked' | 'ended' | 'ongoing';
+	/** `ended` waits for a report; `empty` has ended without time in the receiver's scope. */
+	state: 'sent' | 'unlocked' | 'ended' | 'empty' | 'ongoing';
 }
+
+/** Whether a receiver's period has time in its scope: only then is a report asked for. */
+export type Worked = (receiver: Receiver, period: Period) => boolean;
+
+/** `Worked` from the assignments and the entries on and around the open periods. */
+export const workedIn =
+	(assignments: readonly Assignment[], entries: readonly Entry[]): Worked =>
+	(receiver, period) => {
+		const ids = new Set(scopeAssignments(receiver.scope, assignments).map((a) => a.id));
+		const dates = periodDates(period.from, period.to);
+		return entries.some((e) => ids.has(e.assignmentId) && dates.some((d) => isOnDay(e, d)));
+	};
+
+/**
+ * The first day of the oldest period that is not closed, over the receivers that are not
+ * archived: the entries from that day on say which periods have time. Null without receivers.
+ */
+export const openSince = (
+	receivers: readonly Receiver[],
+	reports: readonly Report[],
+	today: IsoDate
+): IsoDate | null =>
+	receivers
+		.filter((r) => !r.archived)
+		.map((r) => openPeriods(r, reports, today)[0]?.from ?? today)
+		.reduce<IsoDate | null>((first, from) => (first === null || from < first ? from : first), null);
 
 /**
  * Each receiver's periods that share a day with the span: its sent and unlocked reports, and its
@@ -177,7 +207,8 @@ export const receiverPeriods = (
 	receivers: readonly Receiver[],
 	reports: readonly Report[],
 	span: Period,
-	today: IsoDate
+	today: IsoDate,
+	worked: Worked
 ): ReceiverPeriod[] =>
 	[...receivers]
 		.sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
@@ -200,26 +231,30 @@ export const receiverPeriods = (
 							receiver,
 							...p,
 							report: own.find((r) => r.from === p.from && !isClosed(r)) ?? null,
-							state: p.to < today ? 'ended' : 'ongoing'
+							state: p.to >= today ? 'ongoing' : worked(receiver, p) ? 'ended' : 'empty'
 						}));
 			return [...closed, ...open].sort((a, b) => a.from.localeCompare(b.from));
 		});
 
 /**
- * The period the week tab asks the owner to report: the oldest one that has ended and is not
- * reported, to the employer first. Null when nothing waits.
+ * The period the week tab asks the owner to report: the oldest one that has ended, has time in
+ * the receiver's scope and is not reported, to the employer first, as the start page counts them.
+ * Null when nothing waits.
  */
 export const pendingPeriod = (
 	receivers: readonly Receiver[],
 	reports: readonly Report[],
-	today: IsoDate
+	today: IsoDate,
+	worked: Worked
 ): (Period & { receiver: Receiver }) | null => {
 	const rank = (r: Receiver) => (r.scope.kind === 'employer' ? 0 : 1);
 	const waiting = receivers
 		.filter((r) => !r.archived)
 		.flatMap((receiver) => {
-			const first = openPeriods(receiver, reports, today)[0];
-			return first && first.to < today ? [{ receiver, ...first }] : [];
+			const first = openPeriods(receiver, reports, today).find(
+				(p) => p.to < today && worked(receiver, p)
+			);
+			return first ? [{ receiver, ...first }] : [];
 		})
 		.sort(
 			(a, b) =>
@@ -281,9 +316,6 @@ export const endChoices = (from: IsoDate, breakAtMonthEnd: boolean): EndChoice[]
 	});
 	return choices;
 };
-
-/** The last day a period from `from` can end on. */
-export const latestEnd = (from: IsoDate): IsoDate => addDays(from, MAX_PERIOD_DAYS - 1);
 
 /** A row of the report's table. */
 export interface TableRow {
@@ -381,7 +413,8 @@ export const isWholeWeek = (from: IsoDate, to: IsoDate): boolean =>
 export const rowClipboard = (minutes: readonly Minutes[], days: readonly number[]): string =>
 	days.map((i) => formatHours(minutes[i] ?? 0)).join('\t');
 
-const reportedMinutes = (report: Report): Minutes =>
+/** The minutes a report holds, over its rows and days. */
+export const reportedMinutes = (report: Pick<Report, 'lines'>): Minutes =>
 	report.lines.reduce((sum, line) => sum + line.minutesPerDay.reduce((a, b) => a + b, 0), 0);
 
 /**
@@ -404,15 +437,21 @@ export const periodLine = (
 					: 'skickad';
 		return `${label} · ${hours(reportedMinutes(report))} · ${sent}`;
 	}
-	return `${label} · ${state === 'ended' ? 'inte rapporterad' : 'pågår'}`;
+	const text = { ended: 'inte rapporterad', empty: 'ingen tid', ongoing: 'pågår' };
+	return `${label} · ${text[state as keyof typeof text]}`;
 };
 
-/** How many periods have ended without a report, over every receiver: what is left to do. */
+/** How many periods have ended with time and without a report, over every receiver. */
 export const endedCount = (
 	receivers: readonly Receiver[],
 	reports: readonly Report[],
-	today: IsoDate
+	today: IsoDate,
+	worked: Worked
 ): number =>
 	receivers
 		.filter((r) => !r.archived)
-		.reduce((sum, r) => sum + openPeriods(r, reports, today).filter((p) => p.to < today).length, 0);
+		.reduce(
+			(sum, r) =>
+				sum + openPeriods(r, reports, today).filter((p) => p.to < today && worked(r, p)).length,
+			0
+		);

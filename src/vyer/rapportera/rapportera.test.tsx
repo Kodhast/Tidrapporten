@@ -388,6 +388,15 @@ describe('RapporteraRutt', () => {
 		expect(await screen.findByText('Det gick inte att skicka')).toBeTruthy();
 	});
 
+	it('warns that a period with days left locks them too', async () => {
+		const user = userEvent.setup();
+		render(<RapporteraRutt db={db} uid="testperson-1" receiverId="m1" from="2026-12-21" online />);
+		feed([before, receiverReport('2026-12-14', '2026-12-20', 'sent')]);
+		await user.click(screen.getByRole('button', { name: 'Fortsätt till Exempelkonsult AB' }));
+		expect(screen.getByText('Perioden är inte slut')).toBeTruthy();
+		expect(screen.getByText(/Den går till och med sön 27 dec/)).toBeTruthy();
+	});
+
 	it('warns of time without a row at the receiver', () => {
 		render(guide());
 		feed([before], [{ ...m1, mapping: {} }]);

@@ -23,12 +23,14 @@ import {
 import {
 	isWholeWeek,
 	reconcileDays,
+	reportedMinutes,
 	reportTitle,
 	rowClipboard,
+	shortDay,
 	tableGroups
 } from '../../domain/rapportera.ts';
 import { isClosed, openPeriods, periodDates, periodLabel } from '../../domain/rapportperiod.ts';
-import { addDays, dateOf, isoWeekOf, startOfDay } from '../../domain/tid.ts';
+import { dateOf, isoWeekOf } from '../../domain/tid.ts';
 import type {
 	Employer,
 	Entry,
@@ -36,7 +38,8 @@ import type {
 	IsoDate,
 	LegacyReport,
 	ReportOverride,
-	SuggestionMode
+	SuggestionMode,
+	UtcMillis
 } from '../../domain/types.ts';
 import { subjectName } from '../../domain/vecka.ts';
 import { OfflineIcon, WarningIcon } from '../ikoner';
@@ -58,10 +61,16 @@ export interface RapporteraRuttProps {
 const COPIED_MS = 3000;
 
 /**
- * The flex balance after the period, as the start page counts it: every entry and report. Null
- * until they have come.
+ * The flex balance as it is now, as the start page counts it: every entry and report. Null until
+ * they have come.
  */
-function useBalance(db: Firestore, uid: Id, data: PeriodData | null, wanted: boolean) {
+function useBalance(
+	db: Firestore,
+	uid: Id,
+	data: PeriodData | null,
+	wanted: boolean,
+	now: UtcMillis
+) {
 	const [entries, setEntries] = useState<Entry[] | null>(null);
 	const [reports, setReports] = useState<LegacyReport[] | null>(null);
 	const [employers, setEmployers] = useState<Employer[] | null>(null);
@@ -76,7 +85,6 @@ function useBalance(db: Firestore, uid: Id, data: PeriodData | null, wanted: boo
 	}, [db, uid, wanted]);
 	const ids = wanted && data ? data.assignments.map((a) => a.id) : [];
 	const receivers = useReceivers(db, uid, ids);
-	const now = useNow();
 	if (!data || !entries || !reports || !employers) return null;
 	if (!ids.every((id) => receivers[id] !== undefined)) return null;
 	return overview({
@@ -90,8 +98,7 @@ function useBalance(db: Firestore, uid: Id, data: PeriodData | null, wanted: boo
 		freeDays: data.freeDays,
 		countings: absenceCountings(data.absenceTypes),
 		timer: null,
-		// At the period's end, or now while it is still running.
-		now: Math.min(now, startOfDay(addDays(data.to, 1)) - 1)
+		now
 	}).total;
 }
 
@@ -113,7 +120,7 @@ export function RapporteraRutt({ db, uid, receiverId, from, online }: Rapportera
 	const known = data !== null && data !== 'missing' ? data : null;
 	const closed = known?.stored ? isClosed(known.stored) : false;
 	const isEmployer = known?.receiver.scope.kind === 'employer';
-	const balance = useBalance(db, uid, known, closed && isEmployer);
+	const balance = useBalance(db, uid, known, closed && isEmployer, now);
 
 	const weekRoute: Route = { view: 'vecka', week: isoWeekOf(from) };
 	const leave = () => goBackTo(weekRoute);
@@ -225,10 +232,7 @@ export function RapporteraRutt({ db, uid, receiverId, from, online }: Rapportera
 		stored && closed
 			? { lines: stored.lines, byAssignment: stored.byAssignment ?? {} }
 			: periodReport(suggestion, receiver, overrides);
-	const reported = report.lines.reduce(
-		(sum, line) => sum + line.minutesPerDay.reduce((a, b) => a + b, 0),
-		0
-	);
+	const reported = reportedMinutes(report);
 	const actual =
 		stored && closed ? (stored.snapshot?.actualMinutes ?? suggestion.actual) : suggestion.actual;
 	const sources = rowSources(receiver.scope, known.assignments, known.codes, known.absenceTypes);
@@ -301,7 +305,8 @@ export function RapporteraRutt({ db, uid, receiverId, from, online }: Rapportera
 				groups,
 				withDay: !wholeWeek,
 				today,
-				...(closed
+				// Read only once sent, also in the moment before the sent report has come back.
+				...(closed || step === 2
 					? {}
 					: {
 							changed: new Set(overrides.map((o) => cellKey(o.rowId, o.date))),
@@ -323,6 +328,7 @@ export function RapporteraRutt({ db, uid, receiverId, from, online }: Rapportera
 			sentAt={stored?.snapshot?.sentAt ?? null}
 			status={stored?.status === 'unlocked' ? 'unlocked' : closed ? 'sent' : 'open'}
 			balance={closed && isEmployer ? (balance === null ? '…' : flexLabel(balance)) : undefined}
+			ongoingUntil={!closed && to > today ? shortDay(to).toLowerCase() : null}
 			copied={copied}
 			notices={notices}
 			basisHref={wholeWeek ? href({ view: 'underlag', week: isoWeekOf(from) }) : null}

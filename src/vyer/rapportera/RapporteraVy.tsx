@@ -59,6 +59,8 @@ export interface RapporteraVyProps {
 	status: 'open' | 'sent' | 'unlocked';
 	/** The balance, shown on the last step for the employer; null while it loads or for others. */
 	balance?: ReactNode;
+	/** `sön 27 dec` when the period has days after today, which a send locks too. */
+	ongoingUntil?: string | null;
 	/** `Kopierat: Utveckling` after a copy. */
 	copied: string | null;
 	notices?: ReactNode;
@@ -185,6 +187,14 @@ export function RapporteraVy(props: RapporteraVyProps) {
 						detail={`${props.unmapped.join(', ')} kommer inte med. Ge dem en rad under Inställningar.`}
 					/>
 				)}
+				{props.ongoingUntil && (
+					<Notice
+						tone="ton-varning"
+						icon={<WarningIcon />}
+						title="Perioden är inte slut"
+						detail={`Den går till och med ${props.ongoingUntil}. Det som står för dagarna efter idag låses också när rapporten markeras som skickad.`}
+					/>
+				)}
 				<p className="kh-text-item-subtitle dampad">
 					{`Raderna står som i ${genitive(receiverName)} system. Tryck på en siffra för att ändra den, eller på ikonen för att kopiera radens timmar. Ändringar sparas som utkast direkt.`}
 				</p>
@@ -230,7 +240,9 @@ export function RapporteraVy(props: RapporteraVyProps) {
 				</div>
 				{props.table && props.table.groups.length > 0 && <PeriodTabell {...props.table} />}
 				<p className="kh-text-item-subtitle dampad">
-					Perioden är låst. En ändring av tiden i den kräver ett skäl, som loggas.
+					{props.status === 'unlocked'
+						? 'Perioden är upplåst. Ändringar av tiden i den loggas.'
+						: 'Perioden är låst. En ändring av tiden i den kräver ett skäl, som loggas.'}
 				</p>
 				<div className="guide-fot">
 					<Button variant="primary" block onPress={props.onLeave}>

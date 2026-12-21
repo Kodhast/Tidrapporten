@@ -66,6 +66,7 @@ const STATE = {
 	),
 	unlocked: <Pill tone="ton-varning">Upplåst</Pill>,
 	ended: <Pill tone="ton-varning">Ej skickad</Pill>,
+	empty: <Chevron />,
 	ongoing: <Chevron />
 };
 

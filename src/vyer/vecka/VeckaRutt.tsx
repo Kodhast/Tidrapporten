@@ -6,7 +6,7 @@
 import { Notice, TopBar } from '@kodhast/web-ui-react';
 import type { Firestore } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
-import { watchBreaksIn } from '../../data/dag.ts';
+import { watchBreaksIn, watchEntriesIn } from '../../data/dag.ts';
 import { saveDraft } from '../../data/periodrapporter.ts';
 import { unlockReport } from '../../data/reports.ts';
 import { watchTimer } from '../../data/timer.ts';
@@ -15,18 +15,22 @@ import { usesReceivers } from '../../domain/mottagare.ts';
 import { draftReport, periodReportId } from '../../domain/periodforslag.ts';
 import {
 	endedCount,
+	openSince,
 	pendingPeriod,
 	pendingTitle,
 	periodLine,
 	receiverPeriods,
 	reconcileDays,
-	reportTitle
+	reportTitle,
+	workedIn
 } from '../../domain/rapportera.ts';
 import type { Span } from '../../domain/rapportperiod.ts';
-import { dateOf, daysOfWeek, isoWeekOf } from '../../domain/tid.ts';
+import { addDays, dateOf, daysOfWeek, isoWeekOf } from '../../domain/tid.ts';
 import type {
 	Break,
+	Entry,
 	Id,
+	IsoDate,
 	IsoWeek,
 	LegacyReportLine,
 	Receiver,
@@ -80,7 +84,8 @@ export function VeckaRutt({ db, uid, week }: VeckaRuttProps) {
 	const looking = week === null && !moved && checksPreviousWeek(today) && !previousDone;
 	const shown = week ?? (looking ? otherWeek(current, -1) : current);
 	const data = useVecka(db, uid, shown, now);
-	const extras = usePeriodWeek(db, uid, moved ? shown : null);
+	const since = moved ? openSince(periods.receivers, periods.reports, today) : null;
+	const extras = usePeriodWeek(db, uid, moved ? shown : null, since, today);
 	// The period the sheet changes the end of.
 	const [changing, setChanging] = useState<(Span & { receiver: Receiver }) | null>(null);
 	const [problem, setProblem] = useState(false);
@@ -94,8 +99,9 @@ export function VeckaRutt({ db, uid, week }: VeckaRuttProps) {
 			<VeckaVy
 				week={shown}
 				label={label}
-				view={previousSent || periods === null ? null : data.view}
-				failed={data.failed || (periods === null && periodsFailed)}
+				// Until the receivers are known the week waits; when they cannot be read it shows as before.
+				view={previousSent || (periods === null && !periodsFailed) ? null : data.view}
+				failed={data.failed}
 				onWeek={onWeek}
 			/>
 		);
@@ -103,12 +109,13 @@ export function VeckaRutt({ db, uid, week }: VeckaRuttProps) {
 
 	const dates = daysOfWeek(shown);
 	const span = { from: dates[0]!, to: dates[6]! };
-	const pending = pendingPeriod(periods.receivers, periods.reports, today);
+	// Which periods have time, and so wait for a report; null until the entries have come.
+	const worked = extras.openEntries && workedIn(data.assignments, extras.openEntries);
+	const pending = worked && pendingPeriod(periods.receivers, periods.reports, today, worked);
 	const stored = (period: Span & { receiver: Receiver }) =>
 		periods.reports.find(
 			(r) => r.id === periodReportId(period.receiver.id, period.from) && r.status === 'draft'
 		) ?? null;
-	const listed = receiverPeriods(periods.receivers, periods.reports, span, today);
 	return (
 		<PeriodVeckaVy
 			label={label}
@@ -124,11 +131,14 @@ export function VeckaRutt({ db, uid, week }: VeckaRuttProps) {
 					onChange: () => setChanging(pending)
 				}
 			}
-			toReport={endedCount(periods.receivers, periods.reports, today)}
-			periods={listed.map((period) => ({
-				period,
-				line: periodLine(period, today, sentLabel)
-			}))}
+			toReport={worked ? endedCount(periods.receivers, periods.reports, today, worked) : 0}
+			periods={
+				worked &&
+				receiverPeriods(periods.receivers, periods.reports, span, today, worked).map((period) => ({
+					period,
+					line: periodLine(period, today, sentLabel)
+				}))
+			}
 			days={
 				data.view && extras.breaks && extras.timer !== undefined
 					? reconcileDays({
@@ -189,10 +199,32 @@ export function VeckaRutt({ db, uid, week }: VeckaRuttProps) {
  * What the week needs beside `useVecka` when the account reports per period: the week's pauses and
  * the timer, for the days that need looking over. Follows nothing for a null week.
  */
-function usePeriodWeek(db: Firestore, uid: Id, week: IsoWeek | null) {
+function usePeriodWeek(
+	db: Firestore,
+	uid: Id,
+	week: IsoWeek | null,
+	since: IsoDate | null,
+	today: IsoDate
+) {
 	const [breaks, setBreaks] = useState<{ week: IsoWeek; value: Break[] } | null>(null);
 	const [timer, setTimer] = useState<Timer | null | undefined>(undefined);
 	const [failed, setFailed] = useState(false);
+	// The entries of the periods that are not closed, which say what waits for a report.
+	const [open, setOpen] = useState<{ key: string; value: Entry[] } | null>(null);
+	const key = `${since}_${today}`;
+	useEffect(() => {
+		if (since === null) return;
+		return watchEntriesIn(
+			db,
+			uid,
+			since,
+			addDays(today, 1),
+			(value) => setOpen({ key, value }),
+			() => setFailed(true)
+		);
+		// `key` holds `since` and `today`.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [db, uid, key]);
 	useEffect(() => {
 		if (week === null) return;
 		const dates = daysOfWeek(week);
@@ -210,7 +242,12 @@ function usePeriodWeek(db: Firestore, uid: Id, week: IsoWeek | null) {
 		if (!wanted) return;
 		return watchTimer(db, uid, setTimer, () => setTimer(null));
 	}, [db, uid, wanted]);
-	return { breaks: breaks?.week === week ? breaks.value : null, timer, failed };
+	return {
+		breaks: breaks?.week === week ? breaks.value : null,
+		timer,
+		failed,
+		openEntries: since !== null && open?.key === key ? open.value : null
+	};
 }
 
 export interface RapportRuttProps {
