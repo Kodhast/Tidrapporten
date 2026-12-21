@@ -14,6 +14,7 @@ import {
 	type Firestore,
 	type Transaction
 } from 'firebase/firestore';
+import { canonical } from '../domain/lasning.ts';
 import { periodReportId } from '../domain/periodforslag.ts';
 import { isClosed, overlapCandidates, overlappingClosed } from '../domain/rapportperiod.ts';
 import type { Id, IsoDate, Receiver, Report } from '../domain/types.ts';
@@ -52,20 +53,14 @@ export interface ReceiverChange {
 /** Thrown when a receiver was changed elsewhere after the view that saves it read it. */
 export class ReceiverChangedError extends Error {}
 
-/** JSON with the keys of every map in order, so that two equal values give the same text. */
-const stable = (value: unknown): string =>
-	JSON.stringify(value, (_, v: unknown) =>
-		v && typeof v === 'object' && !Array.isArray(v)
-			? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)))
-			: v
-	);
-
 /**
  * Reads a receiver in a transaction and gives the write of the change, so that it can be saved
  * with what its rows are for: a transaction reads everything before it writes. The whole receiver
- * is written, so a receiver that is no longer as the view saw it (`before`; another device
+ * is written, so a stored receiver that is no longer as the view saw it (`before`; another device
  * changed its rows meanwhile) is not written over: ReceiverChangedError is thrown, and the view
- * shows the new rows when the save has failed.
+ * shows the new rows when the save has failed. A receiver that is not stored is created, also
+ * when the view made it up with a `before` (an employer older than the account's receivers), and
+ * a change that changes nothing is not written.
  */
 export const readScopedReceiver = async (
 	db: Firestore,
@@ -76,13 +71,13 @@ export const readScopedReceiver = async (
 	const ref = userDoc(db, uid, userPath(scopedReceiversPath, after.id));
 	const snapshot = await tx.get(ref);
 	const stored = snapshot.exists() ? receiverCodec.fromData(after.id, snapshot.data()) : null;
-	if (stable(stored) !== stable(before)) {
+	if (stored && canonical(stored) !== canonical(before)) {
 		throw new ReceiverChangedError(`Receiver ${after.id} was changed elsewhere`);
 	}
 	const data = receiverCodec.toData(after);
 	return () => {
-		if (stored) tx.update(ref, { ...data, ...updateMeta() });
-		else tx.set(ref, { ...data, ...createMeta() });
+		if (!stored) tx.set(ref, { ...data, ...createMeta() });
+		else if (canonical(stored) !== canonical(after)) tx.update(ref, { ...data, ...updateMeta() });
 	};
 };
 

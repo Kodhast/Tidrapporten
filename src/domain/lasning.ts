@@ -167,7 +167,7 @@ export const reportChange = <T extends { status: ReportStatus }>(
 };
 
 /** A JSON form with sorted keys, so that key order does not count. */
-const canonical = (value: unknown): string =>
+export const canonical = (value: unknown): string =>
 	JSON.stringify(value, (_, v: unknown) =>
 		v && typeof v === 'object' && !Array.isArray(v)
 			? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)))

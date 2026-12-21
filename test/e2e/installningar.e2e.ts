@@ -385,7 +385,8 @@ test("a receiver's rows at the employer, the row of a code and a report to the c
 	);
 
 	// A new employer gets its receiver with it.
-	await page.goto('/#/installningar/arbetsgivare');
+	await page.goto('/#/installningar');
+	await page.getByRole('link', { name: 'Lägg till arbetsgivare' }).click();
 	await page.getByLabel('Arbetsgivare').fill('Annan konsult AB');
 	await save(page).click();
 	await expect(

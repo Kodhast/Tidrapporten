@@ -151,8 +151,10 @@ export const saveInternalCode = (
 ): Promise<void> =>
 	runTransaction(db, async (tx) => {
 		const path = userPath(assignmentsPath, internal.id);
-		const writeRows = await readScopedReceivers(db, uid, tx, scoped);
-		const existing = await tx.get(userDoc(db, uid, path));
+		const [writeRows, existing] = await Promise.all([
+			readScopedReceivers(db, uid, tx, scoped),
+			tx.get(userDoc(db, uid, path))
+		]);
 		if (!existing.exists()) {
 			write(db, uid, tx, path, null, assignmentCodec.toData(internal), false);
 		}

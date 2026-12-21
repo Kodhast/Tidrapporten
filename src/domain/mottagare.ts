@@ -1,6 +1,6 @@
 // The settings of a receiver on the top level (ADR 0024): the rows of its time report, and which
 // time codes and absence types land on each row.
-import { INTERNAL_NAME } from './installningar.ts';
+import { cleanMapping, INTERNAL_NAME } from './installningar.ts';
 import { inScope, scopeAssignments } from './periodforslag.ts';
 import type {
 	AbsenceType,
@@ -99,11 +99,10 @@ export const withRow = (
 };
 
 /** The receiver without the row; what landed on it has no row. */
-export const withoutRow = (receiver: Receiver, rowId: Id): Receiver => ({
-	...receiver,
-	rows: receiver.rows.filter((r) => r.id !== rowId),
-	mapping: Object.fromEntries(Object.entries(receiver.mapping).filter(([, id]) => id !== rowId))
-});
+export const withoutRow = (receiver: Receiver, rowId: Id): Receiver => {
+	const rows = receiver.rows.filter((r) => r.id !== rowId);
+	return { ...receiver, rows, mapping: cleanMapping(receiver.mapping, rows) };
+};
 
 /** The receiver with the source on the row, or on none (`rowId` null). */
 export const withSourceOn = (receiver: Receiver, sourceId: Id, rowId: Id | null): Receiver => {

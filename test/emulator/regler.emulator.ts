@@ -1908,6 +1908,17 @@ describe('receivers on the top level (ADR 0024)', () => {
 		expect((await getDoc(at(owner(), 'assignments/a1'))).get('name')).toBe(a.name);
 	});
 
+	it('creates a receiver the view made up, and writes nothing for a change that changes nothing', async () => {
+		// An employer older than the account's receivers: the view shows a receiver that is not stored.
+		const made = scopedReceiver({ rows: [], mapping: {} });
+		const first = scopedReceiver({ rows: [{ id: 'R1', name: 'Arbete' }], mapping: {} });
+		await allowed(saveScopedReceiver(owner(), OWNER, made, first));
+		expect(receiverCodec.fromData('m1', (await getDoc(ref())).data()!)).toEqual(first);
+		const updatedAt = (await getDoc(ref())).get('updatedAt');
+		await allowed(saveScopedReceiver(owner(), OWNER, first, first));
+		expect((await getDoc(ref())).get('updatedAt')).toEqual(updatedAt);
+	});
+
 	it('saves a new employer with its receiver', async () => {
 		const made = scopedReceiver({ id: 'm7', rows: [], mapping: {} });
 		await allowed(

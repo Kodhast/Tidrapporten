@@ -34,11 +34,7 @@ import {
 	type Codec
 } from '../../data/dokument.ts';
 import { readAll } from '../../data/export.ts';
-import {
-	saveScopedReceiver,
-	scopedReceiversPath,
-	type ReceiverChange
-} from '../../data/periodrapporter.ts';
+import { saveScopedReceiver, scopedReceiversPath } from '../../data/periodrapporter.ts';
 import { deleteAssignment, deletePart, emptyAccount } from '../../data/radering.ts';
 import { exportFile, exportFileName } from '../../data/exportformat.ts';
 import {
@@ -57,6 +53,7 @@ import {
 } from '../../domain/mottagare.ts';
 import { termsOn } from '../../domain/norm.ts';
 import { dateOf } from '../../domain/tid.ts';
+import { scopeAssignments } from '../../domain/periodforslag.ts';
 import type { Employer, Id, Receiver, ReceiverScope } from '../../domain/types.ts';
 import { useCodes } from '../lyssnare.ts';
 import { replaceRoute, type Route } from '../rutter.ts';
@@ -149,12 +146,23 @@ export function InstallningarRutt({ db, functions, uid, route, online }: Install
 	// per receiver; one that has none keeps the receivers per assignment.
 	const scopedAll = useCollection(db, uid, scopedReceiversPath, receiverCodec);
 	const moved = scopedAll !== null && usesReceivers(scopedAll);
-	// A receiver's rows take the codes of every assignment in its scope, on the employer's and the
+	// The ids of receivers a page may create: the same for an employer through the renders.
+	const [freshIds] = useState(() => new Map<Id, Id>());
+	// A receiver's rows take the codes of the assignments in its scope, on the employer's and the
 	// customer's page.
-	// The ids of receivers a page may create: the same for a scope through the renders.
-	const [freshIds] = useState(() => new Map<string, Id>());
-	const wide = moved && (route.view === 'arbetsgivare' || route.view === 'kund');
-	const allCodes = useCodes(db, uid, wide && assignments ? assignments.map((a) => a.id) : []);
+	const pageScope: ReceiverScope | null =
+		!moved || (route.view !== 'arbetsgivare' && route.view !== 'kund') || !route.id
+			? null
+			: { kind: route.view === 'kund' ? 'customer' : 'employer', id: route.id };
+	const allCodes = useCodes(
+		db,
+		uid,
+		pageScope && assignments
+			? scopeAssignments(pageScope, assignments)
+					.filter((a) => !a.archived)
+					.map((a) => a.id)
+			: []
+	);
 
 	const saveCopy = async () => {
 		const now = Date.now();
@@ -180,19 +188,10 @@ export function InstallningarRutt({ db, functions, uid, route, online }: Install
 			nextReceiverOrder()
 		);
 	};
-	const isStored = (receiver: Receiver) => scopedAll.some((r) => r.id === receiver.id);
-	/** The receiver as it is stored, for a change of it; null for one that is to be created. */
-	const storedOf = (receiver: Receiver) => (isStored(receiver) ? receiver : null);
-	const scoped = [
-		...scopedAll,
-		...employers
-			.filter((e) => !receiverOf(scopedAll, { kind: 'employer', id: e.id }))
-			.map(employerReceiver)
-	].filter((r) => !r.archived);
 	const sourcesOf = (scope: ReceiverScope) =>
 		rowSources(scope, assignments, allCodes, absenceTypes);
 	const saveReport = (shown: Receiver | undefined) => (after: Receiver) =>
-		saveScopedReceiver(db, uid, shown ? storedOf(shown) : null, after);
+		saveScopedReceiver(db, uid, shown ?? null, after);
 
 	switch (route.view) {
 		case 'installningar':
@@ -244,20 +243,21 @@ export function InstallningarRutt({ db, functions, uid, route, online }: Install
 					receivers={receivers ?? []}
 					employers={employers}
 					customers={customers}
-					scoped={moved ? scoped : undefined}
+					scoped={
+						moved
+							? [
+									...scopedAll,
+									...employers
+										.filter((e) => !receiverOf(scopedAll, { kind: 'employer', id: e.id }))
+										.map(employerReceiver)
+								].filter((r) => !r.archived)
+							: undefined
+					}
 					nextOrder={nextNumber(assignments.map((a) => a.order))}
 					today={today}
 					online={online}
 					onSave={async (before, after, codeChanges, firstReceivers, rowChanges) => {
-						await saveAssignment(
-							db,
-							uid,
-							before,
-							after,
-							codeChanges,
-							firstReceivers,
-							rowChanges.map((c) => ({ ...c, before: c.before && storedOf(c.before) }))
-						);
+						await saveAssignment(db, uid, before, after, codeChanges, firstReceivers, rowChanges);
 						if (!before) replaceRoute({ view: 'uppdrag', id: after.id });
 					}}
 					onDelete={async (id) => {
@@ -305,11 +305,13 @@ export function InstallningarRutt({ db, functions, uid, route, online }: Install
 												change.before === null,
 												newId()
 											);
-										const rowChanges: ReceiverChange[] =
-											placed && JSON.stringify(placed) !== JSON.stringify(receiver)
-												? [{ before: storedOf(receiver), after: placed }]
-												: [];
-										await saveInternalCode(db, uid, assignment, change, rowChanges);
+										await saveInternalCode(
+											db,
+											uid,
+											assignment,
+											change,
+											receiver && placed ? [{ before: receiver, after: placed }] : []
+										);
 									},
 									onDelete: (id) =>
 										deletePart(functions, { kind: 'code', id, assignmentId: internal?.id ?? '' })
