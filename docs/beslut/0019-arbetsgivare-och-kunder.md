@@ -1,6 +1,6 @@
 # 0019. Arbetsgivare och kunder över uppdragen
 
-- **Status:** Beslutat; anställningens omfattning i 0021
+- **Status:** Beslutat; anställningens omfattning i 0021, mottagarna ersatta av 0024
 - **Datum:** 2026-11-26
 
 ## Sammanhang
