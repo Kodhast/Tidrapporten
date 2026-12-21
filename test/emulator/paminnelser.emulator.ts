@@ -6,7 +6,7 @@ import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { reminderEffects } from '../../firebase-functions/src/paminnelser-effekter.ts';
 import { runReminders, type ReminderEffects } from '../../firebase-functions/src/paminnelser.ts';
-import { assignmentCodec, receiverCodec } from '../../src/data/dokument.ts';
+import { assignmentCodec, legacyReceiverCodec } from '../../src/data/dokument.ts';
 import { assignment, at, receiver } from '../../src/domain/testdata.ts';
 import { EMULATOR_HOST, EMULATOR_PORTS, EMULATOR_PROJECT_ID } from '../../src/firebase/config.ts';
 
@@ -33,7 +33,7 @@ const put = (path: string, data: object) => db().doc(`users/${UID}/${path}`).set
 describe('the reminder function against Firestore', () => {
 	it('reads the data, sends the due reminder once and forgets a gone device', async () => {
 		await put('assignments/a1', assignmentCodec.toData(assignment()));
-		await put('assignments/a1/receivers/r1', receiverCodec.toData(receiver()));
+		await put('assignments/a1/receivers/r1', legacyReceiverCodec.toData(receiver()));
 		await put('devices/d1', { fcmToken: 'token-1', label: 'Chrome på Android' });
 		await put('devices/d2', { fcmToken: 'gone-2', label: 'Chrome på dator' });
 		await put('state/timer', {

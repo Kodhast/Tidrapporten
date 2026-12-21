@@ -11,6 +11,8 @@ import type {
 	IsoDate,
 	IsoWeek,
 	Minutes,
+	LegacyReceiver,
+	LegacyReport,
 	Receiver,
 	Report,
 	ReportStatus,
@@ -104,7 +106,7 @@ export const absentBetween = (
 	time: { kind: 'interval', start: at(date, start), end: at(date, end) }
 });
 
-export const receiver = (overrides: Partial<Receiver> = {}): Receiver => ({
+export const receiver = (overrides: Partial<LegacyReceiver> = {}): LegacyReceiver => ({
 	id: 'r1',
 	assignmentId: 'a1',
 	name: 'Mottagare ett',
@@ -131,7 +133,7 @@ export const report = (
 	status: ReportStatus,
 	minutesPerDay: number[],
 	receiverId: Id = 'r1'
-): Report => ({
+): LegacyReport => ({
 	id: `a1_${receiverId}_${week}`,
 	assignmentId: 'a1',
 	receiverId,
@@ -141,7 +143,7 @@ export const report = (
 	lines: [
 		{
 			receiverCodeId: 'R-arbete',
-			minutesPerDay: minutesPerDay as Report['lines'][number]['minutesPerDay']
+			minutesPerDay: minutesPerDay as LegacyReport['lines'][number]['minutesPerDay']
 		}
 	],
 	snapshot: null,
@@ -165,5 +167,51 @@ export const customer = (overrides: Partial<Customer> = {}): Customer => ({
 	name: 'Kund A',
 	archived: false,
 	order: 0,
+	...overrides
+});
+
+/** The employer's receiver (ADR 0024) with a row for work, one for internal time and one for absence. */
+export const scopedReceiver = (overrides: Partial<Receiver> = {}): Receiver => ({
+	id: 'm1',
+	name: 'Exempelkonsult AB',
+	scope: { kind: 'employer', id: 'g1' },
+	suggestionMode: 'fillNorm',
+	rows: [
+		{ id: 'R-arbete', name: 'Arbete' },
+		{ id: 'R-internt', name: 'Internt' },
+		{ id: 'R-ledigt', name: 'Frånvaro' }
+	],
+	mapping: {
+		c1: 'R-arbete',
+		c2: 'R-arbete',
+		i1: 'R-internt',
+		semester: 'R-ledigt',
+		komptid: 'R-ledigt',
+		utbildning: 'R-internt'
+	},
+	breakAtMonthEnd: true,
+	archived: false,
+	order: 0,
+	...overrides
+});
+
+/** A report to a receiver for a period (ADR 0024). */
+export const receiverReport = (
+	from: IsoDate,
+	to: IsoDate,
+	status: ReportStatus,
+	overrides: Partial<Report> = {}
+): Report => ({
+	id: `${overrides.receiverId ?? 'm1'}_${from}`,
+	receiverId: 'm1',
+	from,
+	to,
+	status,
+	mode: 'fillNorm',
+	lines: [],
+	overrides: [],
+	byAssignment: null,
+	snapshot: null,
+	lastChangeId: null,
 	...overrides
 });

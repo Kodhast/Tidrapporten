@@ -15,7 +15,7 @@ import type {
 	Employer,
 	Id,
 	IsoDate,
-	Receiver,
+	LegacyReceiver,
 	SuggestionMode,
 	TimeCode
 } from './types.ts';
@@ -36,7 +36,7 @@ export interface StartDocuments {
 	customer: Customer | null;
 	assignment: Assignment;
 	codes: TimeCode[];
-	receivers: Receiver[];
+	receivers: LegacyReceiver[];
 }
 
 /** Monday of the week the date is in: where a new assignment starts by default. */

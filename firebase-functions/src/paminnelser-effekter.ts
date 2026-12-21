@@ -12,8 +12,8 @@ import {
 	employerCodec,
 	entryCodec,
 	freeDayCodec,
-	receiverCodec,
-	reportCodec,
+	legacyReceiverCodec,
+	legacyReportCodec,
 	settingsCodec,
 	timerCodec,
 	type Codec
@@ -21,7 +21,7 @@ import {
 import { absenceCountings } from '../../src/domain/flex.ts';
 import { freeDaysByDate } from '../../src/domain/helgdagar.ts';
 import { dateOf } from '../../src/domain/tid.ts';
-import type { Receiver } from '../../src/domain/types.ts';
+import type { LegacyReceiver, LegacyReport } from '../../src/domain/types.ts';
 import type { ReminderEffects } from './paminnelser.ts';
 
 const userDoc = (uid: string, path: string) => getFirestore().doc(`users/${uid}/${path}`);
@@ -29,6 +29,12 @@ const userDoc = (uid: string, path: string) => getFirestore().doc(`users/${uid}/
 const all = async <T>(path: string, codec: Codec<T>, parentId?: string): Promise<T[]> =>
 	(await getFirestore().collection(path).get()).docs.map((d) =>
 		codec.fromData(d.id, d.data(), parentId)
+	);
+
+/** The reports with a week: the reports per period (ADR 0024) share the collection. */
+const weekReports = async (uid: string): Promise<LegacyReport[]> =>
+	(await getFirestore().collection(`users/${uid}/reports`).where('week', '>=', '').get()).docs.map(
+		(d) => legacyReportCodec.fromData(d.id, d.data())
 	);
 
 /** Tokens Cloud Messaging answers that it no longer knows: the device is gone. */
@@ -72,7 +78,7 @@ export const reminderEffects: ReminderEffects = {
 		] = await Promise.all([
 			all(`${base}/assignments`, assignmentCodec),
 			all(`${base}/entries`, entryCodec),
-			all(`${base}/reports`, reportCodec),
+			weekReports(uid),
 			all(`${base}/freeDays`, freeDayCodec),
 			all(`${base}/absenceTypes`, absenceTypeCodec),
 			getFirestore().collection(`${base}/pauses`).select().get(),
@@ -80,11 +86,14 @@ export const reminderEffects: ReminderEffects = {
 			userDoc(uid, 'state/timer').get(),
 			all(`${base}/employers`, employerCodec)
 		]);
-		const receivers: Record<string, Receiver[]> = Object.fromEntries(
+		const receivers: Record<string, LegacyReceiver[]> = Object.fromEntries(
 			await Promise.all(
 				assignments.map(
 					async (a) =>
-						[a.id, await all(`${base}/assignments/${a.id}/receivers`, receiverCodec, a.id)] as const
+						[
+							a.id,
+							await all(`${base}/assignments/${a.id}/receivers`, legacyReceiverCodec, a.id)
+						] as const
 				)
 			)
 		);

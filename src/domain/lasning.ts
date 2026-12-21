@@ -1,7 +1,7 @@
 // Locking (ADR 0012): which changes touch a sent week and what must then be logged. The
 // Firestore rules enforce the same for reports; this lets the app ask for a reason first.
 import { dateOf, isoWeekOf } from './tid.ts';
-import type { ChangeAction, Entry, Id, IsoWeek, Report } from './types.ts';
+import type { ChangeAction, Entry, Id, IsoWeek, LegacyReport, ReportStatus } from './types.ts';
 
 export type WeekStatus = 'open' | 'sent' | 'unlocked';
 
@@ -10,7 +10,7 @@ export type WeekStatus = 'open' | 'sent' | 'unlocked';
  * `sent` wins over `unlocked`, since a sent report is the one that cannot change.
  */
 export const weekStatus = (
-	reports: readonly Report[],
+	reports: readonly LegacyReport[],
 	assignmentId: Id,
 	week: IsoWeek
 ): WeekStatus => {
@@ -45,7 +45,7 @@ export interface EntryLogNeed {
 export const entryChange = (
 	before: Entry | null,
 	after: Entry | null,
-	reports: readonly Report[]
+	reports: readonly LegacyReport[]
 ): EntryLogNeed => {
 	const action: ChangeAction = before === null ? 'create' : after === null ? 'delete' : 'update';
 	const sentWeeks = [before, after]
@@ -67,11 +67,14 @@ export type ReportChange =
 	  };
 
 /**
- * What a report change is, as the rules see it. A draft changes freely and can be sent; a sent
+ * What a report change is, as the rules see it, for a report per week and one per period alike. A draft changes freely and can be sent; a sent
  * report can only be unlocked; an unlocked report can be changed or sent again. A sent report
  * cannot be unlocked and changed in the same write.
  */
-export const reportChange = (before: Report | null, after: Report | null): ReportChange => {
+export const reportChange = <T extends { status: ReportStatus }>(
+	before: T | null,
+	after: T | null
+): ReportChange => {
 	const from = before?.status ?? null;
 	const to = after?.status ?? null;
 	if (to === null)
@@ -108,8 +111,8 @@ const canonical = (value: unknown): string =>
  * stored snapshot, whose time the server set when the report was sent, so the caller's copy of it
  * does not count.
  */
-const sameContent = (a: Report, b: Report): boolean => {
-	const content = (r: Report) =>
+const sameContent = (a: object, b: object): boolean => {
+	const content = (r: object) =>
 		canonical({ ...r, id: null, status: null, lastChangeId: null, snapshot: null });
 	return content(a) === content(b);
 };

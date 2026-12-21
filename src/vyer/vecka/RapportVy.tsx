@@ -4,13 +4,13 @@
 import { Notice, Row, SegmentedChoice, Stepper, TopBar, buttonClass } from '@kodhast/web-ui-react';
 import type { ReactNode } from 'react';
 import { genitive } from '../../domain/installningar.ts';
-import type { Minutes, ReportLine, SuggestionMode } from '../../domain/types.ts';
+import type { Minutes, LegacyReportLine, SuggestionMode } from '../../domain/types.ts';
 import { hoursLabel, lineMinutes } from '../../domain/vecka.ts';
 import { CheckIcon, WarningIcon } from '../ikoner';
 import { goBackTo, type Route } from '../rutter.ts';
 
 export interface RapportRow {
-	line: ReportLine;
+	line: LegacyReportLine;
 	name: string;
 	/** `Från Utveckling och Möten`, or empty when nothing maps to it. */
 	from: string;
@@ -26,7 +26,7 @@ export interface RapportVyProps {
 	mode: SuggestionMode;
 	onMode: (mode: SuggestionMode) => void;
 	rows: readonly RapportRow[];
-	onChange: (line: ReportLine, minutes: Minutes) => void;
+	onChange: (line: LegacyReportLine, minutes: Minutes) => void;
 	actual: Minutes;
 	norm: Minutes;
 	/** The first receiver's name and sum, when this is not the first receiver. */

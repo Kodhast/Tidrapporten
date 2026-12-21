@@ -13,13 +13,25 @@ import {
 	deviceCodec,
 	entryCodec,
 	freeDayCodec,
+	legacyReceiverCodec,
+	legacyReportCodec,
+	legacyReportId,
+	isLegacyReportData,
 	receiverCodec,
 	reportCodec,
-	reportId,
 	settingsCodec,
 	timerCodec
 } from './dokument.ts';
-import { logEntry, pausedTimer, roundTrips, sent, stored, timer } from './fixturer.ts';
+import {
+	logEntry,
+	pausedTimer,
+	periodLogEntry,
+	roundTrips,
+	sent,
+	sentPeriod,
+	stored,
+	timer
+} from './fixturer.ts';
 import { createMeta, updateMeta, without } from './kodning.ts';
 
 describe('round trip domain → document → domain', () => {
@@ -39,6 +51,62 @@ describe('round trip domain → document → domain', () => {
 	});
 });
 
+describe('receivers and reports per period (ADR 0024)', () => {
+	it('keeps the period of a log entry, and writes none for an entry without one', () => {
+		const data = changeLogCodec.toData(periodLogEntry);
+		expect(data).toMatchObject({ week: null, from: '2026-11-23', to: '2026-11-30' });
+		expect(changeLogCodec.fromData('logg-2', { ...stored(data), at: 0 })).toEqual(periodLogEntry);
+		expect(changeLogCodec.toData(logEntry)).not.toHaveProperty('from');
+		expect(
+			changeLogCodec.fromData('logg-1', stored(changeLogCodec.toData(logEntry)))
+		).not.toHaveProperty('to');
+	});
+
+	it('tells a report per week from a report per period by its fields', () => {
+		expect(isLegacyReportData(legacyReportCodec.toData(sent))).toBe(true);
+		expect(isLegacyReportData(reportCodec.toData(sentPeriod))).toBe(false);
+	});
+
+	it('stores the snapshot’s time as a Firestore timestamp and nothing for a draft', () => {
+		expect(reportCodec.toData(sentPeriod).snapshot.sentAt).toBeInstanceOf(Timestamp);
+		expect(reportCodec.toData({ ...sentPeriod, snapshot: null }).snapshot).toBeNull();
+	});
+
+	it('reads a report with odd fields without losing the rest', () => {
+		const data = {
+			...reportCodec.toData(sentPeriod),
+			status: 'archived',
+			lines: [{ rowId: 'R-arbete', minutesPerDay: [60, 'x', 30.4] }, 'skräp'],
+			overrides: [{ rowId: 'R-arbete', date: '2026-11-27' }],
+			byAssignment: { a1: 90, a2: 'många' }
+		};
+		expect(reportCodec.fromData('m1_2026-11-23', data)).toMatchObject({
+			// An unknown status is read as sent, the state that allows the least.
+			status: 'sent',
+			lines: [
+				{ rowId: 'R-arbete', minutesPerDay: [60, 0, 30] },
+				{ rowId: '', minutesPerDay: [] }
+			],
+			overrides: [{ rowId: 'R-arbete', date: '2026-11-27', minutes: 0 }],
+			byAssignment: { a1: 90 }
+		});
+	});
+
+	it('reads a receiver with an unknown scope as one assignment, the scope that gets the least', () => {
+		expect(receiverCodec.fromData('m1', { scope: { kind: 'world', id: 'g1' } }).scope).toEqual({
+			kind: 'assignment',
+			id: 'g1'
+		});
+		expect(receiverCodec.fromData('m1', {})).toMatchObject({
+			scope: { kind: 'assignment', id: '' },
+			rows: [],
+			mapping: {},
+			breakAtMonthEnd: false
+		});
+		expect(receiverCodec.toData(receiverCodec.fromData('m1', {}))).not.toHaveProperty('id');
+	});
+});
+
 describe('stored documents', () => {
 	it('keep ids and parents in the path, not in the document', () => {
 		expect(codeCodec.toData(code('c1'))).not.toHaveProperty('id');
@@ -53,7 +121,7 @@ describe('stored documents', () => {
 	it('write the settings that alter the flex without a log entry, and read past the field', () => {
 		const data = assignmentCodec.toData(assignment());
 		expect(data.lastChangeId).toBeNull();
-		expect(receiverCodec.toData(receiver()).lastChangeId).toBeNull();
+		expect(legacyReceiverCodec.toData(receiver()).lastChangeId).toBeNull();
 		expect(assignmentCodec.fromData('a1', stored({ ...data, lastChangeId: 'logg-1' }))).toEqual(
 			assignment()
 		);
@@ -62,7 +130,7 @@ describe('stored documents', () => {
 	it('store instants as Firestore timestamps', () => {
 		const data = entryCodec.toData(work('2026-11-25', '08:00', '09:00'));
 		expect(data.time.start).toBeInstanceOf(Timestamp);
-		expect(reportCodec.toData(sent).snapshot.sentAt).toBeInstanceOf(Timestamp);
+		expect(legacyReportCodec.toData(sent).snapshot.sentAt).toBeInstanceOf(Timestamp);
 	});
 
 	it('get schemaVersion and server times from the meta helpers', () => {
@@ -72,7 +140,7 @@ describe('stored documents', () => {
 	});
 
 	it('build the report id from assignment, receiver and week', () => {
-		expect(reportId('a1', 'r1', '2026-W48')).toBe('a1_r1_2026-W48');
+		expect(legacyReportId('a1', 'r1', '2026-W48')).toBe('a1_r1_2026-W48');
 	});
 
 	it('copy without the given keys and leave the original', () => {
@@ -91,12 +159,14 @@ describe('tolerant reading', () => {
 	it.each([
 		['assignment', assignmentCodec as Codec<never>],
 		['code', codeCodec as Codec<never>],
-		['receiver', receiverCodec as Codec<never>],
+		['receiver', legacyReceiverCodec as Codec<never>],
 		['absence type', absenceTypeCodec as Codec<never>],
 		['free day', freeDayCodec as Codec<never>],
 		['entry', entryCodec as Codec<never>],
 		['timer', timerCodec as Codec<never>],
-		['report', reportCodec as Codec<never>],
+		['report', legacyReportCodec as Codec<never>],
+		['report per period', reportCodec as Codec<never>],
+		['receiver on the top level', receiverCodec as Codec<never>],
 		['change log', changeLogCodec as Codec<never>],
 		['settings', settingsCodec as Codec<never>],
 		['device', deviceCodec as Codec<never>],
@@ -134,10 +204,10 @@ describe('tolerant reading', () => {
 			employerId: null,
 			customerId: null
 		});
-		const oldReceiver = without(receiverCodec.toData(receiver()), 'party');
-		expect(receiverCodec.fromData('r1', oldReceiver, 'a1').party).toBeNull();
+		const oldReceiver = without(legacyReceiverCodec.toData(receiver()), 'party');
+		expect(legacyReceiverCodec.fromData('r1', oldReceiver, 'a1').party).toBeNull();
 		expect(
-			receiverCodec.fromData(
+			legacyReceiverCodec.fromData(
 				'r1',
 				{ ...oldReceiver, party: { kind: 'mellanhand', id: 'm1' } },
 				'a1'
@@ -154,7 +224,7 @@ describe('tolerant reading', () => {
 
 	it('fills in the defaults the domain expects', () => {
 		expect(settingsCodec.fromData('settings', {})).toEqual(DEFAULT_SETTINGS);
-		expect(receiverCodec.fromData('r1', {}, 'a1')).toMatchObject({
+		expect(legacyReceiverCodec.fromData('r1', {}, 'a1')).toMatchObject({
 			assignmentId: 'a1',
 			position: 1,
 			suggestionMode: 'fillNorm',
@@ -169,7 +239,7 @@ describe('tolerant reading', () => {
 	});
 
 	it('reads an unknown report status as sent, the state that allows least', () => {
-		expect(reportCodec.fromData('x', { status: 'archived' }).status).toBe('sent');
+		expect(legacyReportCodec.fromData('x', { status: 'archived' }).status).toBe('sent');
 	});
 
 	it('replaces malformed values instead of failing', () => {
@@ -180,7 +250,7 @@ describe('tolerant reading', () => {
 			archived: 'yes'
 		});
 		expect(back).toMatchObject({ name: '', terms: [], openingFlex: 0, archived: false });
-		const line = reportCodec.fromData('x', {
+		const line = legacyReportCodec.fromData('x', {
 			lines: [{ receiverCodeId: 'R', minutesPerDay: [60, 'x'] }],
 			snapshot: 'none'
 		});
@@ -196,7 +266,7 @@ describe('tolerant reading', () => {
 	});
 
 	it('drops non-string values from maps and keeps explicit nulls in settings', () => {
-		expect(receiverCodec.fromData('r', { mapping: { c1: 'R', c2: 3 } }).mapping).toEqual({
+		expect(legacyReceiverCodec.fromData('r', { mapping: { c1: 'R', c2: 3 } }).mapping).toEqual({
 			c1: 'R'
 		});
 		expect(settingsCodec.fromData('s', { noTimerBy: null }).noTimerBy).toBeNull();

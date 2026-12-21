@@ -2,7 +2,7 @@
 // Admin SDK, since the rules let no client delete the changeLog or a sent report. The emulator test
 // (test/emulator/radering.emulator.ts) runs them as they run deployed; index.ts adds the sign-in
 // check and the log.
-import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { FieldPath, FieldValue, getFirestore } from 'firebase-admin/firestore';
 
 /** A deletion the function refuses; the message is shown to the user. */
 export class RefusedDelete extends Error {}
@@ -29,7 +29,9 @@ export async function emptyAccount(uid: string): Promise<number> {
  * Deletes an assignment with its codes, receivers, entries, reports and a timer on it. The
  * changeLog keeps it: an entry with the assignment as it was is written first, so that a deletion
  * that stops halfway is logged and can be run again. An assignment with a sent week is refused,
- * since a locked week changes only through a logged unlock (CLAUDE.md); it can be archived.
+ * since a locked week changes only through a logged unlock (CLAUDE.md); it can be archived. So is
+ * one in a sent report per period, and one that a receiver on the top level has as its scope
+ * (ADR 0024).
  */
 export async function deleteAssignment(uid: string, assignmentId: string): Promise<number> {
 	const db = getFirestore();
@@ -37,15 +39,30 @@ export async function deleteAssignment(uid: string, assignmentId: string): Promi
 	const assignment = user.collection('assignments').doc(assignmentId);
 	const snapshot = await assignment.get();
 	if (!snapshot.exists) throw new RefusedDelete('Uppdraget finns inte.');
-	const [entries, reports, timer] = await Promise.all([
+	const [entries, reports, timer, closed, scoped] = await Promise.all([
 		user.collection('entries').where('assignmentId', '==', assignmentId).get(),
 		user.collection('reports').where('assignmentId', '==', assignmentId).get(),
-		user.collection('state').doc('timer').get()
+		user.collection('state').doc('timer').get(),
+		// The reports per period (ADR 0024) name their assignments in `byAssignment` once sent.
+		user
+			.collection('reports')
+			.where(new FieldPath('byAssignment', assignmentId), '>=', 0)
+			.limit(1)
+			.get(),
+		user
+			.collection('receivers')
+			.where('scope', '==', { kind: 'assignment', id: assignmentId })
+			.limit(1)
+			.get()
 	]);
 	// Not in one transaction with the deletion: a week sent from another device in the moment
 	// between is deleted too. Accepted for one owner; a transaction would cap the size.
 	if (reports.docs.some((r) => r.get('status') !== 'draft'))
 		throw new RefusedDelete('Uppdraget har skickade veckor. Arkivera det i stället.');
+	if (!closed.empty)
+		throw new RefusedDelete('Uppdraget har skickade rapporter. Arkivera det i stället.');
+	// A receiver's scope never changes (ADR 0024), so it would point at nothing for good.
+	if (!scoped.empty) throw new RefusedDelete('Uppdraget har en mottagare. Arkivera det i stället.');
 	const before = { ...snapshot.data() };
 	for (const meta of ['schemaVersion', 'createdAt', 'updatedAt']) delete before[meta];
 	const now = FieldValue.serverTimestamp();
@@ -106,8 +123,10 @@ export const partPath = (part: Part): string => {
  * Deletes an employer, a customer, an absence type, a time code or a receiver (issue 80) when
  * nothing uses it, and refuses with the reason otherwise: what is in use is archived instead, so
  * that no time loses its code and no locked week changes. What only pointed at the part goes in the
- * same batch: the receivers' mapping of a code or absence type, the `party` of receivers made from
- * an employer or customer (their names stay, ADR 0019), and a receiver's draft reports. A log
+ * same batch: the receivers' mapping of a code or absence type (those on the top level too, ADR
+ * 0024), the `party` of receivers made from an employer or customer (their names stay, ADR 0019),
+ * and a receiver's draft reports. An employer or customer that a receiver on the top level has as
+ * its scope is refused, since the scope never changes. A log
  * entry with the part as it was goes with it, so the deletion is in the changeLog (ADR 0016); a
  * deleted first receiver moves the flex to the next, and the entry's reason says so. Everything is
  * read in one transaction, so a timer or time started meanwhile on another device stops it. Gives the number of documents deleted.
@@ -134,6 +153,8 @@ export async function deletePart(uid: string, part: Part): Promise<number> {
 				)
 			).flatMap((q) => q.docs);
 		const timer = await tx.get(user.collection('state').doc('timer'));
+		// The receivers on the top level (ADR 0024): their scope and mapping point at parts too.
+		const scoped = await tx.get(user.collection('receivers'));
 		// Writes after every read, as a transaction wants them.
 		const writes: ((tx: FirebaseFirestore.Transaction) => void)[] = [];
 		let reason = '';
@@ -144,6 +165,13 @@ export async function deletePart(uid: string, part: Part): Promise<number> {
 				const field = part.kind === 'employer' ? 'employerId' : 'customerId';
 				if (assignments.docs.some((a) => a.get(field) === part.id))
 					throw new RefusedDelete(`${name} har uppdrag. Arkivera i stället.`);
+				// The scope never changes, so the receiver would point at nothing for good.
+				if (
+					scoped.docs.some(
+						(r) => r.get('scope.kind') === part.kind && r.get('scope.id') === part.id
+					)
+				)
+					throw new RefusedDelete(`${name} har en mottagare. Arkivera i stället.`);
 				for (const r of await receiversOf(assignments.docs.map((a) => a.id))) {
 					const party = r.get('party') as { kind?: string; id?: string } | null | undefined;
 					if (party?.kind === part.kind && party.id === part.id)
@@ -167,7 +195,7 @@ export async function deletePart(uid: string, part: Part): Promise<number> {
 				if (!used.empty || onTimer || inStandardDay) throw new RefusedDelete(archive);
 				const scope =
 					part.kind === 'code' ? [part.assignmentId] : assignments.docs.map((a) => a.id);
-				for (const r of await receiversOf(scope)) {
+				for (const r of [...(await receiversOf(scope)), ...scoped.docs]) {
 					const mapping = (r.get('mapping') ?? {}) as Record<string, string>;
 					if (part.id in mapping)
 						writes.push((w) =>

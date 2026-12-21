@@ -24,7 +24,7 @@ import type {
 	Employer,
 	FreeDay,
 	Id,
-	Receiver,
+	LegacyReceiver,
 	TimeCode
 } from '../domain/types.ts';
 import {
@@ -34,7 +34,7 @@ import {
 	customerCodec,
 	employerCodec,
 	freeDayCodec,
-	receiverCodec,
+	legacyReceiverCodec,
 	type Codec
 } from './dokument.ts';
 import { createMeta, updateMeta } from './kodning.ts';
@@ -113,7 +113,7 @@ export const saveAssignment = (
 	before: Assignment | null,
 	after: Assignment,
 	codes: readonly CodeChange[] = [],
-	receivers: readonly Receiver[] = []
+	receivers: readonly LegacyReceiver[] = []
 ): Promise<void> =>
 	runTransaction(db, async (tx) => writeAssignment(db, uid, tx, before, after, codes, receivers));
 
@@ -129,7 +129,7 @@ export const saveFirstAssignment = (
 		customer: Customer | null;
 		assignment: Assignment;
 		codes: readonly TimeCode[];
-		receivers: readonly Receiver[];
+		receivers: readonly LegacyReceiver[];
 	}
 ): Promise<void> =>
 	runTransaction(db, async (tx) => {
@@ -172,7 +172,7 @@ const writeAssignment = (
 	before: Assignment | null,
 	after: Assignment,
 	codes: readonly CodeChange[],
-	receivers: readonly Receiver[]
+	receivers: readonly LegacyReceiver[]
 ) => {
 	write(
 		db,
@@ -201,7 +201,7 @@ const writeAssignment = (
 			tx,
 			userPath(receiversPath(after.id), receiver.id),
 			null,
-			receiverCodec.toData(receiver),
+			legacyReceiverCodec.toData(receiver),
 			true
 		);
 	}
@@ -252,8 +252,8 @@ export const saveCustomer = (
 export const saveReceiver = (
 	db: Firestore,
 	uid: Id,
-	before: Receiver | null,
-	after: Receiver
+	before: LegacyReceiver | null,
+	after: LegacyReceiver
 ): Promise<void> =>
 	runTransaction(db, async (tx) => {
 		write(
@@ -261,8 +261,8 @@ export const saveReceiver = (
 			uid,
 			tx,
 			userPath(receiversPath(after.assignmentId), after.id),
-			before && receiverCodec.toData(before),
-			receiverCodec.toData(after),
+			before && legacyReceiverCodec.toData(before),
+			legacyReceiverCodec.toData(after),
 			before === null || before.position !== after.position
 		);
 	});

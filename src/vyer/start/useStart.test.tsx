@@ -17,7 +17,14 @@ import {
 	work
 } from '../../domain/testdata.ts';
 import { NO_PAUSES, type DayPauses } from '../../domain/pauser.ts';
-import type { Assignment, Break, Entry, Report, TimeCode, Timer } from '../../domain/types.ts';
+import type {
+	Assignment,
+	Break,
+	Entry,
+	LegacyReport,
+	TimeCode,
+	Timer
+} from '../../domain/types.ts';
 import { pendingShortcut, type PendingShortcut, type ShortcutAction } from '../genvagar';
 import { pickTime } from '../tidshjul.test-helper.ts';
 import { STOPPED_NOTICE, useStart } from './useStart';
@@ -25,7 +32,7 @@ import { STOPPED_NOTICE, useStart } from './useStart';
 const listeners = vi.hoisted(() => ({
 	timer: (() => {}) as (timer: Timer | null) => void,
 	entries: (() => {}) as (entries: Entry[]) => void,
-	reports: (() => {}) as (reports: Report[]) => void,
+	reports: (() => {}) as (reports: LegacyReport[]) => void,
 	pause: (() => {}) as (pauses: DayPauses) => void,
 	collections: new Map<string, (values: unknown[]) => void>()
 }));
@@ -152,7 +159,7 @@ const feed = (values: {
 	assignments?: Assignment[];
 	codes?: TimeCode[];
 	entries?: Entry[];
-	reports?: Report[];
+	reports?: LegacyReport[];
 }) => {
 	act(() => {
 		listeners.timer(values.timer ?? null);

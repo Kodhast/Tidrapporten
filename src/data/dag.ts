@@ -14,7 +14,7 @@ import { ABSENCE_DAYS_HORIZON } from '../domain/dag.ts';
 import { freeDaysByDate } from '../domain/helgdagar.ts';
 import { addDays, isoWeekOf, startOfDay } from '../domain/tid.ts';
 import type { DayPauses } from '../domain/pauser.ts';
-import type { Break, Entry, FreeDay, Id, IsoDate, Report } from '../domain/types.ts';
+import type { Break, Entry, FreeDay, Id, IsoDate, LegacyReport } from '../domain/types.ts';
 import { breakCodec, entryCodec, freeDayCodec } from './dokument.ts';
 import { freeDaysPath, watchCollection } from './installningar.ts';
 import { userDoc, userPath } from './skrivning.ts';
@@ -141,7 +141,7 @@ export interface DaysAhead {
 	/** The entries from the day on, as far as absence days are looked for. */
 	entries: Entry[];
 	/** The reports from the day's week on. */
-	reports: Report[];
+	reports: LegacyReport[];
 }
 
 /**
@@ -156,7 +156,7 @@ export const watchDaysAhead = (
 	onChange: (ahead: DaysAhead) => void
 ) => {
 	let entries: Entry[] | null = null;
-	let reports: Report[] | null = null;
+	let reports: LegacyReport[] | null = null;
 	let freeDays: FreeDay[] | null = null;
 	const emit = () => {
 		if (entries && reports && freeDays) {

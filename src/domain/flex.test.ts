@@ -22,12 +22,12 @@ import {
 	workFor
 } from './testdata.ts';
 import { weeksBetween } from './tid.ts';
-import type { Entry, IsoWeek, Report, UtcMillis } from './types.ts';
+import type { Entry, IsoWeek, LegacyReport, UtcMillis } from './types.ts';
 
 const none = freeDaysByDate([]);
 const countings = absenceCountings(absenceTypes);
 
-const flexOf = (week: IsoWeek, entries: Entry[], now: UtcMillis, firstReport?: Report) => {
+const flexOf = (week: IsoWeek, entries: Entry[], now: UtcMillis, firstReport?: LegacyReport) => {
 	const a = assignment();
 	return weekFlex({
 		assignment: a,
@@ -96,7 +96,7 @@ describe('the worked examples in ADR 0012', () => {
 			openingFlex: hm('12:00')
 		});
 		// The weeks between the examples are sent with nothing reported and no time, so they add 0.
-		const firstReports = new Map<IsoWeek, Report>(
+		const firstReports = new Map<IsoWeek, LegacyReport>(
 			weeksBetween('2026-05-11', '2026-11-29').map((week) => [
 				week,
 				report(week, 'sent', [0, 0, 0, 0, 0, 0, 0])

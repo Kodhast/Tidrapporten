@@ -30,6 +30,8 @@ import {
 	employerCodec,
 	entryCodec,
 	freeDayCodec,
+	legacyReceiverCodec,
+	legacyReportCodec,
 	receiverCodec,
 	reportCodec,
 	settingsCodec,
@@ -68,9 +70,26 @@ import {
 import { timerEntry } from '../../src/domain/timer.ts';
 import { startDocuments } from '../../src/domain/komigang.ts';
 import { dateOf, startOfDay } from '../../src/domain/tid.ts';
-import { assignment, code, receiver, report, work } from '../../src/domain/testdata.ts';
+import {
+	assignment,
+	code,
+	receiver,
+	receiverReport,
+	report,
+	scopedReceiver,
+	work
+} from '../../src/domain/testdata.ts';
+import {
+	deleteDraft,
+	PeriodTakenError,
+	saveDraft,
+	savePeriodReport,
+	saveScopedReceiver,
+	sendPeriodReport,
+	unlockPeriodReport
+} from '../../src/data/periodrapporter.ts';
 import { removeDevice, saveDevice, saveSettings } from '../../src/data/paminnelser.ts';
-import type { Break, Entry, Report } from '../../src/domain/types.ts';
+import type { Break, Entry, LegacyReport, Report } from '../../src/domain/types.ts';
 import { EMULATOR_HOST, EMULATOR_PORTS, EMULATOR_PROJECT_ID } from '../../src/firebase/config.ts';
 
 // Made-up users and data only.
@@ -189,7 +208,7 @@ const valid: [string, DocumentData][] = [
 	],
 	['customers/k1', customerCodec.toData({ id: 'k1', name: 'Kund A', archived: false, order: 0 })],
 	['assignments/a1/codes/c1', codeCodec.toData(code('c1'))],
-	['assignments/a1/receivers/r1', receiverCodec.toData(receiver())],
+	['assignments/a1/receivers/r1', legacyReceiverCodec.toData(receiver())],
 	[
 		'absenceTypes/semester',
 		absenceTypeCodec.toData({
@@ -209,7 +228,7 @@ const valid: [string, DocumentData][] = [
 	['breaks/b1', breakCodec.toData(lunchBreak)],
 	[
 		'reports/a1_r1_2026-W48',
-		reportCodec.toData(report('2026-W48', 'draft', [60, 0, 0, 0, 0, 0, 0]))
+		legacyReportCodec.toData(report('2026-W48', 'draft', [60, 0, 0, 0, 0, 0, 0]))
 	],
 	['devices/d1', deviceCodec.toData({ id: 'd1', fcmToken: 'token-1', label: 'Telefon' })],
 	[
@@ -252,7 +271,7 @@ describe('only the owner', () => {
 		const old = without(assignmentCodec.toData(assignment()), 'employerId', 'customerId');
 		await allowed(createAny(owner(), 'assignments/a1', old));
 		await allowed(updateDoc(at(owner(), 'assignments/a1'), { ...old, ...updateMeta() }));
-		const oldReceiver = without(receiverCodec.toData(receiver()), 'party');
+		const oldReceiver = without(legacyReceiverCodec.toData(receiver()), 'party');
 		await allowed(createAny(owner(), 'assignments/a1/receivers/r1', oldReceiver));
 	});
 
@@ -466,27 +485,30 @@ describe('field validation', () => {
 		[
 			'position 0',
 			'assignments/a1/receivers/r1',
-			{ ...receiverCodec.toData(receiver()), position: 0 }
+			{ ...legacyReceiverCodec.toData(receiver()), position: 0 }
 		],
 		[
 			'a receiver linked to an unknown kind of party',
 			'assignments/a1/receivers/r1',
-			{ ...receiverCodec.toData(receiver()), party: { kind: 'mellanhand', id: 'm1' } }
+			{ ...legacyReceiverCodec.toData(receiver()), party: { kind: 'mellanhand', id: 'm1' } }
 		],
 		[
 			'a receiver linked without an id',
 			'assignments/a1/receivers/r1',
-			{ ...receiverCodec.toData(receiver()), party: { kind: 'customer', id: null } }
+			{ ...legacyReceiverCodec.toData(receiver()), party: { kind: 'customer', id: null } }
 		],
 		[
 			'a receiver link with an extra key',
 			'assignments/a1/receivers/r1',
-			{ ...receiverCodec.toData(receiver()), party: { kind: 'customer', id: 'k1', namn: 'x' } }
+			{
+				...legacyReceiverCodec.toData(receiver()),
+				party: { kind: 'customer', id: 'k1', namn: 'x' }
+			}
 		],
 		[
 			'an unknown suggestion mode',
 			'assignments/a1/receivers/r1',
-			{ ...receiverCodec.toData(receiver()), suggestionMode: 'all' }
+			{ ...legacyReceiverCodec.toData(receiver()), suggestionMode: 'all' }
 		],
 		[
 			'an unknown counting',
@@ -613,8 +635,10 @@ describe('the change log', () => {
 
 describe('locking reports', () => {
 	const id = 'a1_r1_2026-W48';
-	const draft = (): Report => ({ ...report('2026-W48', 'draft', [480, 480, 480, 480, 480, 0, 0]) });
-	const sent = (): Report => ({
+	const draft = (): LegacyReport => ({
+		...report('2026-W48', 'draft', [480, 480, 480, 480, 480, 0, 0])
+	});
+	const sent = (): LegacyReport => ({
 		...draft(),
 		status: 'sent',
 		snapshot: {
@@ -626,10 +650,11 @@ describe('locking reports', () => {
 		}
 	});
 	const ref = () => at(owner(), `reports/${id}`);
-	const write = (r: Report) => updateDoc(ref(), { ...reportCodec.toData(r), ...updateMeta() });
+	const write = (r: LegacyReport) =>
+		updateDoc(ref(), { ...legacyReportCodec.toData(r), ...updateMeta() });
 
 	/** A write of the report together with a log entry, as one batch. */
-	const withLog = async (r: Report, logId: string, logOverrides: DocumentData = {}) => {
+	const withLog = async (r: LegacyReport, logId: string, logOverrides: DocumentData = {}) => {
 		const db = owner();
 		const batch = writeBatch(db);
 		batch.set(
@@ -643,7 +668,7 @@ describe('locking reports', () => {
 				...logOverrides
 			})
 		);
-		const data = reportCodec.toData({ ...r, lastChangeId: logId });
+		const data = legacyReportCodec.toData({ ...r, lastChangeId: logId });
 		// Sending sets the server's time; otherwise the stored snapshot stays.
 		const snapshot =
 			r.status === 'sent'
@@ -678,7 +703,7 @@ describe('locking reports', () => {
 	it('refuses a report under an id that does not match its fields', async () => {
 		await denied(
 			setDoc(at(owner(), 'reports/a1_r2_2026-W48'), {
-				...reportCodec.toData(draft()),
+				...legacyReportCodec.toData(draft()),
 				...createMeta()
 			})
 		);
@@ -686,7 +711,10 @@ describe('locking reports', () => {
 
 	it('refuses a new report that starts unlocked', async () => {
 		await denied(
-			setDoc(ref(), { ...reportCodec.toData({ ...sent(), status: 'unlocked' }), ...createMeta() })
+			setDoc(ref(), {
+				...legacyReportCodec.toData({ ...sent(), status: 'unlocked' }),
+				...createMeta()
+			})
 		);
 	});
 
@@ -797,7 +825,12 @@ describe('changes that alter the flex (ADR 0016)', () => {
 			validAt('absenceTypes/semester'),
 			{ counting: 'flexWithdrawal' }
 		],
-		['position', 'assignments/a1/receivers/r1', receiverCodec.toData(receiver()), { position: 2 }],
+		[
+			'position',
+			'assignments/a1/receivers/r1',
+			legacyReceiverCodec.toData(receiver()),
+			{ position: 2 }
+		],
 		['employment terms', 'employers/g1', validAt('employers/g1'), { terms: [] }],
 		['employment endDate', 'employers/g1', validAt('employers/g1'), { endDate: '2026-12-31' }],
 		['employment openingFlex', 'employers/g1', validAt('employers/g1'), { openingFlex: -30 }]
@@ -831,7 +864,11 @@ describe('changes that alter the flex (ADR 0016)', () => {
 		for (const [path, data, change] of [
 			['assignments/a1', assignmentCodec.toData(assignment()), { name: 'Nytt namn', order: 2 }],
 			['absenceTypes/semester', validAt('absenceTypes/semester'), { archived: true }],
-			['assignments/a1/receivers/r1', receiverCodec.toData(receiver()), { name: 'Ny mottagare' }]
+			[
+				'assignments/a1/receivers/r1',
+				legacyReceiverCodec.toData(receiver()),
+				{ name: 'Ny mottagare' }
+			]
 		] as [string, DocumentData, DocumentData][]) {
 			await createAny(owner(), path, data);
 			await allowed(updateDoc(at(owner(), path), { ...data, ...change, ...updateMeta() }));
@@ -839,8 +876,12 @@ describe('changes that alter the flex (ADR 0016)', () => {
 	});
 
 	it('needs a log entry for a new receiver and every new or changed free day', async () => {
-		await denied(create(owner(), 'assignments/a1/receivers/r2', receiverCodec.toData(receiver())));
-		await allowed(logged(owner(), 'assignments/a1/receivers/r2', receiverCodec.toData(receiver())));
+		await denied(
+			create(owner(), 'assignments/a1/receivers/r2', legacyReceiverCodec.toData(receiver()))
+		);
+		await allowed(
+			logged(owner(), 'assignments/a1/receivers/r2', legacyReceiverCodec.toData(receiver()))
+		);
 		const day = validAt('freeDays/2026-12-24');
 		await denied(create(owner(), 'freeDays/2026-12-24', day));
 		await allowed(logged(owner(), 'freeDays/2026-12-24', day));
@@ -857,7 +898,7 @@ describe('changes that alter the flex (ADR 0016)', () => {
 
 describe('the data layer’s writes pass the rules', () => {
 	const id = 'a1_r1_2026-W48';
-	const sent = (): Report => ({
+	const sent = (): LegacyReport => ({
 		...report('2026-W48', 'sent', [480, 480, 480, 480, 480, 0, 0]),
 		snapshot: {
 			sentAt: Date.UTC(2026, 10, 27, 14),
@@ -1760,5 +1801,306 @@ describe('the reminders (issue 22)', () => {
 		);
 		await denied(getDoc(at(owner(), 'state/reminders')));
 		await denied(setDoc(at(owner(), 'state/reminders'), { handled: {}, ...createMeta() }));
+	});
+});
+
+describe('receivers on the top level (ADR 0024)', () => {
+	const ref = () => at(owner(), 'receivers/m1');
+	const raw = (overrides: DocumentData = {}) => ({
+		...receiverCodec.toData(scopedReceiver()),
+		...createMeta(),
+		...overrides
+	});
+
+	it('lets the owner create and change a receiver, and nobody else read it', async () => {
+		await allowed(saveScopedReceiver(owner(), OWNER, null, scopedReceiver()));
+		const changed = scopedReceiver({
+			name: 'Nytt namn',
+			rows: [{ id: 'R-ny', name: 'Ny rad' }],
+			mapping: { c1: 'R-ny' },
+			breakAtMonthEnd: false,
+			suggestionMode: 'actualQuarter',
+			archived: true,
+			order: 4
+		});
+		await allowed(saveScopedReceiver(owner(), OWNER, scopedReceiver(), changed));
+		expect(receiverCodec.fromData('m1', (await getDoc(ref())).data()!)).toEqual(changed);
+		await denied(getDoc(doc(other(), 'users', OWNER, 'receivers/m1')));
+	});
+
+	it('refuses a change of the scope, and deleting the receiver', async () => {
+		await saveScopedReceiver(owner(), OWNER, null, scopedReceiver());
+		await denied(
+			saveScopedReceiver(
+				owner(),
+				OWNER,
+				scopedReceiver(),
+				scopedReceiver({ scope: { kind: 'customer', id: 'k1' } })
+			)
+		);
+		await denied(deleteDoc(ref()));
+	});
+
+	it.each([
+		['an unknown kind of scope', { scope: { kind: 'world', id: 'g1' } }],
+		['a scope with an extra field', { scope: { kind: 'employer', id: 'g1', more: 1 } }],
+		['no scope', { scope: null }],
+		['an empty name', { name: '' }],
+		['rows that are not a list', { rows: {} }],
+		['a field the app does not have', { position: 1 }]
+	])('refuses a receiver with %s', async (_, overrides) => {
+		await denied(setDoc(ref(), raw(overrides)));
+	});
+
+	it('refuses a receiver without the month-end setting', async () => {
+		await denied(setDoc(ref(), without(raw(), 'breakAtMonthEnd')));
+	});
+});
+
+describe('reports per period (ADR 0024)', () => {
+	const id = 'm1_2026-12-28';
+	const ref = (reportId = id) => at(owner(), `reports/${reportId}`);
+	const draft = (overrides: Partial<Report> = {}): Report =>
+		receiverReport('2026-12-28', '2026-12-31', 'draft', {
+			overrides: [{ rowId: 'R-arbete', date: '2026-12-29', minutes: 450 }],
+			...overrides
+		});
+	/** The report as the app sends it; the server sets the snapshot's time. */
+	const sent = (base: Report = draft()): Report => ({
+		...base,
+		status: 'sent',
+		lines: [{ rowId: 'R-arbete', minutesPerDay: [480, 450, 480, 0] }],
+		byAssignment: { a1: 1410 },
+		snapshot: {
+			sentAt: 0,
+			receiverName: 'Exempelkonsult AB',
+			rowNames: { 'R-arbete': 'Arbete' },
+			assignmentNames: { a1: 'Exempeluppdraget' },
+			actualMinutes: 1500
+		}
+	});
+	const rawCreate = (r: Report, reportId = r.id) =>
+		setDoc(ref(reportId), { ...reportCodec.toData(r), ...createMeta() });
+	const rawUpdate = (r: Report) =>
+		updateDoc(ref(r.id), { ...reportCodec.toData(r), ...updateMeta() });
+	const stored = async (reportId = id) =>
+		reportCodec.fromData(reportId, (await getDoc(ref(reportId))).data()!);
+
+	it('lets a draft be saved, changed with a new end, and deleted', async () => {
+		await allowed(saveDraft(owner(), OWNER, draft(), false));
+		await allowed(
+			saveDraft(owner(), OWNER, draft({ to: '2027-01-03', mode: 'actualQuarter' }), true)
+		);
+		expect(await stored()).toMatchObject({ to: '2027-01-03', status: 'draft', lines: [] });
+		// A device that has not seen the stored draft yet still gets its change in.
+		await allowed(saveDraft(owner(), OWNER, draft({ to: '2026-12-30' }), false));
+		expect(await stored()).toMatchObject({ to: '2026-12-30' });
+		await allowed(deleteDraft(owner(), OWNER, id));
+		expect((await getDoc(ref())).exists()).toBe(false);
+	});
+
+	it.each([
+		['an id that does not match its fields', draft(), 'm2_2026-12-28'],
+		['an id from another first day', draft(), 'm1_2026-12-29'],
+		['an end before the start', draft({ to: '2026-12-27' }), id],
+		['fifteen days', draft({ to: '2027-01-11' }), id],
+		['a day that is not a date', draft({ to: '2026-12-3x' }), id]
+	])('refuses a draft with %s', async (_, r, reportId) => {
+		await denied(rawCreate(r, reportId));
+	});
+
+	it('allows a period of fourteen days over a year end', async () => {
+		await allowed(rawCreate(draft({ to: '2027-01-10' })));
+	});
+
+	it('sends a draft and a period without one, with the server’s time in the snapshot', async () => {
+		await saveDraft(owner(), OWNER, draft(), false);
+		await expect(sendPeriodReport(owner(), OWNER, sent(), draft())).resolves.toMatchObject({
+			status: 'sent'
+		});
+		expect((await getDoc(ref())).data()?.snapshot.sentAt).toBeInstanceOf(Timestamp);
+		const next = receiverReport('2027-01-01', '2027-01-03', 'draft');
+		await expect(sendPeriodReport(owner(), OWNER, sent(next), null)).resolves.toMatchObject({
+			id: 'm1_2027-01-01'
+		});
+	});
+
+	it('refuses a sent report without what was reported per assignment, or without a snapshot', async () => {
+		await denied(
+			setDoc(ref(), {
+				...reportCodec.toData({ ...sent(), byAssignment: null }),
+				snapshot: { ...reportCodec.toData(sent()).snapshot, sentAt: serverTimestamp() },
+				...createMeta()
+			})
+		);
+		await denied(rawCreate({ ...sent(), snapshot: null }));
+		// A snapshot time of the device's own is refused too.
+		await denied(rawCreate(sent()));
+	});
+
+	it('refuses a new report that starts unlocked, and a draft written over a sent report', async () => {
+		await denied(rawCreate({ ...sent(), status: 'unlocked' }));
+		await sendPeriodReport(owner(), OWNER, sent(), null);
+		await denied(saveDraft(owner(), OWNER, draft(), true));
+		await denied(deleteDraft(owner(), OWNER, id));
+	});
+
+	it('refuses to send a period that shares a day with one already sent', async () => {
+		await sendPeriodReport(owner(), OWNER, sent(), null);
+		// 23 December–5 January would hold 28–31 December.
+		const over = receiverReport('2026-12-23', '2027-01-05', 'draft');
+		await expect(sendPeriodReport(owner(), OWNER, sent(over), null)).rejects.toBeInstanceOf(
+			PeriodTakenError
+		);
+		// One that starts on its last day shares that day.
+		const last = receiverReport('2026-12-31', '2027-01-03', 'draft');
+		await expect(sendPeriodReport(owner(), OWNER, sent(last), null)).rejects.toBeInstanceOf(
+			PeriodTakenError
+		);
+		expect((await getDoc(ref('m1_2026-12-31'))).exists()).toBe(false);
+	});
+
+	it('sends the periods before and after a sent one, and the same days to another receiver', async () => {
+		await sendPeriodReport(owner(), OWNER, sent(), null);
+		const before = receiverReport('2026-12-21', '2026-12-27', 'draft');
+		const after = receiverReport('2027-01-01', '2027-01-03', 'draft');
+		const customer = receiverReport('2026-12-28', '2027-01-03', 'draft', { receiverId: 'm2' });
+		await expect(sendPeriodReport(owner(), OWNER, sent(before), null)).resolves.toBeDefined();
+		await expect(sendPeriodReport(owner(), OWNER, sent(after), null)).resolves.toBeDefined();
+		await expect(sendPeriodReport(owner(), OWNER, sent(customer), null)).resolves.toBeDefined();
+	});
+
+	it('does not let a draft or a report per week stand in the way of a send', async () => {
+		await saveDraft(owner(), OWNER, receiverReport('2026-12-21', '2026-12-29', 'draft'), false);
+		await expect(sendPeriodReport(owner(), OWNER, sent(), null)).resolves.toBeDefined();
+	});
+
+	it('unlocks with a reason and logs the period', async () => {
+		const first = await sendPeriodReport(owner(), OWNER, sent(), null);
+		const unlocked = await unlockPeriodReport(owner(), OWNER, first, 'Fel rad på tisdag');
+		expect(unlocked.status).toBe('unlocked');
+		const log = (await getDoc(at(owner(), `changeLog/${unlocked.lastChangeId}`))).data()!;
+		expect(log).toMatchObject({
+			path: `reports/${id}`,
+			action: 'unlock',
+			week: null,
+			from: '2026-12-28',
+			to: '2026-12-31',
+			reason: 'Fel rad på tisdag'
+		});
+		expect((await getDoc(ref())).data()?.snapshot.sentAt).toBeInstanceOf(Timestamp);
+	});
+
+	it('refuses an unlock without a reason or without a log entry, and any other change of a sent report', async () => {
+		const first = await sendPeriodReport(owner(), OWNER, sent(), null);
+		await expect(unlockPeriodReport(owner(), OWNER, first, '  ')).rejects.toBeInstanceOf(
+			LockedChangeError
+		);
+		await denied(updateDoc(ref(), { status: 'unlocked', updatedAt: serverTimestamp() }));
+		await denied(updateDoc(ref(), { mode: 'actualQuarter', updatedAt: serverTimestamp() }));
+		await denied(deleteDoc(ref()));
+	});
+
+	it('refuses an unlock whose log entry names another period or a week', async () => {
+		await sendPeriodReport(owner(), OWNER, sent(), null);
+		const unlockWith = (logOverrides: DocumentData) => {
+			const db = owner();
+			const batch = writeBatch(db);
+			batch.set(
+				at(db, 'changeLog/l1'),
+				logEntry({
+					path: `reports/${id}`,
+					action: 'unlock',
+					week: null,
+					from: '2026-12-28',
+					to: '2026-12-31',
+					before: { status: 'sent' },
+					after: { status: 'unlocked' },
+					reason: 'Fel rad',
+					...logOverrides
+				})
+			);
+			batch.update(at(db, `reports/${id}`), {
+				status: 'unlocked',
+				lastChangeId: 'l1',
+				updatedAt: serverTimestamp()
+			});
+			return batch.commit();
+		};
+		await denied(unlockWith({ to: '2026-12-30' }));
+		await denied(unlockWith({ from: '2026-12-27' }));
+		await denied(unlockWith({ week: '2026-W53' }));
+		await denied(unlockWith({ reason: '' }));
+		await allowed(unlockWith({}));
+	});
+
+	it('changes and sends an unlocked report again with new log entries, but keeps its period', async () => {
+		const first = await sendPeriodReport(owner(), OWNER, sent(), null);
+		const unlocked = await unlockPeriodReport(owner(), OWNER, first, 'Fel rad på tisdag');
+		await expect(
+			savePeriodReport(owner(), OWNER, { ...unlocked, to: '2027-01-03' }, 'Längre period')
+		).rejects.toBeInstanceOf(LockedChangeError);
+		await denied(rawUpdate({ ...unlocked, mode: 'actualQuarter' }));
+		const corrected = {
+			...sent(unlocked),
+			lines: [{ rowId: 'R-arbete', minutesPerDay: [480, 480, 480, 0] }],
+			overrides: []
+		};
+		const again = await sendPeriodReport(owner(), OWNER, corrected, unlocked);
+		expect(again.status).toBe('sent');
+		expect(again.lastChangeId).not.toBe(unlocked.lastChangeId);
+		const log = (await getDoc(at(owner(), `changeLog/${again.lastChangeId}`))).data()!;
+		expect(log).toMatchObject({ action: 'send', reason: 'Fel rad på tisdag' });
+		expect((await stored()).lines).toEqual(corrected.lines);
+	});
+
+	it('refuses a logged change that moves the end of an unlocked report', async () => {
+		const first = await sendPeriodReport(owner(), OWNER, sent(), null);
+		await unlockPeriodReport(owner(), OWNER, first, 'Fel rad på tisdag');
+		// Past the app: a logged change with the log entry naming the new period.
+		const loggedChange = (logId: string, change: DocumentData, logTo: string) => {
+			const db = owner();
+			const batch = writeBatch(db);
+			batch.set(
+				at(db, `changeLog/${logId}`),
+				logEntry({
+					path: `reports/${id}`,
+					action: 'update',
+					week: null,
+					from: '2026-12-28',
+					to: logTo,
+					before: {},
+					after: change,
+					reason: 'Rättad'
+				})
+			);
+			batch.update(at(db, `reports/${id}`), {
+				...change,
+				lastChangeId: logId,
+				updatedAt: serverTimestamp()
+			});
+			return batch.commit();
+		};
+		await denied(loggedChange('l8', { to: '2027-01-03' }, '2027-01-03'));
+		await denied(loggedChange('l8', { to: '2026-12-30' }, '2026-12-30'));
+		await allowed(loggedChange('l8', { mode: 'actualQuarter' }, '2026-12-31'));
+	});
+});
+
+describe('the change log’s period (ADR 0024)', () => {
+	const write = (overrides: DocumentData) =>
+		setDoc(at(owner(), 'changeLog/l1'), logEntry({ path: 'reports/m1_2026-12-28', ...overrides }));
+
+	it('takes a period without a week', async () => {
+		await allowed(write({ week: null, from: '2026-12-28', to: '2026-12-31' }));
+	});
+
+	it.each([
+		['a start without an end', { week: null, from: '2026-12-28' }],
+		['an end without a start', { week: null, to: '2026-12-31' }],
+		['a period and a week', { from: '2026-12-28', to: '2026-12-31' }],
+		['a start that is not a day', { week: null, from: 'måndag', to: '2026-12-31' }]
+	])('refuses %s', async (_, overrides) => {
+		await denied(write(overrides));
 	});
 });

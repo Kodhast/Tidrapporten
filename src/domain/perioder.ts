@@ -3,7 +3,7 @@
 import { isDayOff, type FreeDays } from './helgdagar.ts';
 import { DEFAULT_WORKDAY_MINUTES, fullDayNorm } from './norm.ts';
 import { formatHours, isIsoDate, parseHours } from './installningar.ts';
-import { addDays } from './tid.ts';
+import { addDays, dayMonth as dayMonthParts } from './tid.ts';
 import type { AssignmentTerms, IsoDate, Minutes } from './types.ts';
 
 export interface Periods {
@@ -135,10 +135,7 @@ export const removePeriod = (periods: Periods, index: number): Periods => {
 	return { terms: list.filter((_, i) => i !== index), endDate: periods.endDate };
 };
 
-const MONTHS = ['jan', 'feb', 'mar', 'apr', 'maj', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
-
-const dayMonth = (date: IsoDate) =>
-	`${Number(date.slice(8, 10))} ${MONTHS[Number(date.slice(5, 7)) - 1]}`;
+const dayMonth = (date: IsoDate) => dayMonthParts(date).join(' ');
 
 /** `1 jan – 31 mar 2026`, `1 dec 2026 – 31 jan 2027`, `1 jul 2026 – tills vidare`. */
 export const periodLabel = (row: Pick<PeriodRow, 'from' | 'to'>): string => {

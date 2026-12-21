@@ -1,9 +1,15 @@
 // Marks a receiver's report for a week as sent: from its transcript (issue 20) and from the week's
 // summary (issue 141).
 import type { Firestore } from 'firebase/firestore';
-import { reportId } from '../../data/dokument.ts';
+import { legacyReportId } from '../../data/dokument.ts';
 import { sendReport } from '../../data/reports.ts';
-import type { Id, IsoWeek, ReportLine, SuggestionMode, UtcMillis } from '../../domain/types.ts';
+import type {
+	Id,
+	IsoWeek,
+	LegacyReportLine,
+	SuggestionMode,
+	UtcMillis
+} from '../../domain/types.ts';
 import { sentReport, type AssignmentWeek, type ReceiverWeek } from '../../domain/vecka.ts';
 
 export const sendReceiverWeek = (
@@ -13,7 +19,7 @@ export const sendReceiverWeek = (
 	a: AssignmentWeek,
 	r: ReceiverWeek,
 	mode: SuggestionMode,
-	lines: readonly ReportLine[],
+	lines: readonly LegacyReportLine[],
 	now: UtcMillis
 ): Promise<void> => {
 	const { assignment } = a;
@@ -23,7 +29,7 @@ export const sendReceiverWeek = (
 		uid,
 		sentReport(
 			{
-				id: reportId(assignment.id, receiver.id, week),
+				id: legacyReportId(assignment.id, receiver.id, week),
 				assignmentId: assignment.id,
 				receiverId: receiver.id,
 				week,

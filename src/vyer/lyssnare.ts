@@ -1,9 +1,9 @@
 // Listeners the views share: the codes and the receivers of every assignment, and the time.
 import type { Firestore } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
-import { codeCodec, receiverCodec, type Codec } from '../data/dokument.ts';
+import { codeCodec, legacyReceiverCodec, type Codec } from '../data/dokument.ts';
 import { codesPath, receiversPath, watchCollection } from '../data/installningar.ts';
-import type { Id, Receiver, TimeCode, UtcMillis } from '../domain/types.ts';
+import type { Id, LegacyReceiver, TimeCode, UtcMillis } from '../domain/types.ts';
 
 /** A collection under each assignment, by assignment id; an id is missing until its values come. */
 const usePerAssignment = <T>(
@@ -42,7 +42,7 @@ export const useCodes = (db: Firestore, uid: Id, assignmentIds: readonly Id[]) =
 
 /** The receivers of every assignment, by assignment id. */
 export const useReceivers = (db: Firestore, uid: Id, assignmentIds: readonly Id[]) =>
-	usePerAssignment<Receiver>(db, uid, assignmentIds, receiversPath, receiverCodec);
+	usePerAssignment<LegacyReceiver>(db, uid, assignmentIds, receiversPath, legacyReceiverCodec);
 
 const MINUTE = 60_000;
 

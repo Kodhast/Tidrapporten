@@ -39,6 +39,14 @@ Som ett fält, och dessutom:
 - **Den dagliga backupen** (beslut 0018) tar hela databasen och behöver ingen ändring. Lägg
   samlingen i `collections` i `scripts/backup.sh`, som räknar dokumenten i återställningsprovet.
 
+## Två format i `reports` (beslut 0024)
+
+Samlingen `reports` har både rapporterna per vecka från före beslut 0024 (`legacyReportCodec`) och
+rapporterna per mottagare och period (`reportCodec`). `isLegacyReportData` skiljer dem på fältet
+`week`. Den som läser hela samlingen ska sortera med den, annars läses en rapport med fel kodare.
+Mottagarna finns på samma sätt på två ställen: `assignments/{id}/receivers` (gamla) och
+`receivers` på toppnivå.
+
 ## Exportfilen
 
 - `schemaVersion` i filen är `EXPORT_VERSION`. Ändras formatet höjs den, och läsaren ska klara

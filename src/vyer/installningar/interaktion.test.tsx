@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_ABSENCE_TYPES } from '../../domain/installningar.ts';
 import { assignment, code, customer, employer } from '../../domain/testdata.ts';
-import type { Receiver } from '../../domain/types.ts';
+import type { LegacyReceiver } from '../../domain/types.ts';
 import { useRoute } from '../rutter.ts';
 import { exportFile } from '../../data/exportformat.ts';
 import { Export } from './Export';
@@ -485,7 +485,7 @@ describe('PartVy', () => {
 	});
 });
 
-const kund: Receiver = {
+const kund: LegacyReceiver = {
 	id: 'r1',
 	assignmentId: 'a1',
 	name: 'Kund A',
@@ -997,7 +997,7 @@ describe('archiving and deleting what was added (#80)', () => {
 	});
 
 	it('shows an archived receiver, so that it can be restored', () => {
-		const archived: Receiver = { ...kund, archived: true };
+		const archived: LegacyReceiver = { ...kund, archived: true };
 		render(
 			<UppdragVy
 				{...assignmentProps}

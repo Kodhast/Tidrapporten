@@ -20,6 +20,7 @@ const COLLECTIONS = [
 	'entries',
 	'pauses',
 	'breaks',
+	'receivers',
 	'reports',
 	'changeLog',
 	'devices'
@@ -83,6 +84,35 @@ const seedEverything = async (request: APIRequestContext, user: string) => {
 		lines: [{ receiverCodeId: 'A-1', minutesPerDay: [480, 0, 0, 0, 0, 0, 0] }],
 		lastChangeId: null
 	});
+	// A receiver on the top level and its report for a period (ADR 0024).
+	await seed(request, user, 'receivers/m1', {
+		name: 'Exempelkonsult AB',
+		scope: { kind: 'employer', id: 'g1' },
+		suggestionMode: 'fillNorm',
+		rows: [{ id: 'R-1', name: '1001 Arbete' }],
+		mapping: { c1: 'R-1' },
+		breakAtMonthEnd: true,
+		archived: false,
+		order: 0
+	});
+	await seed(request, user, 'reports/m1_2026-11-23', {
+		receiverId: 'm1',
+		from: '2026-11-23',
+		to: '2026-11-30',
+		status: 'sent',
+		mode: 'fillNorm',
+		lines: [{ rowId: 'R-1', minutesPerDay: [480, 480, 480, 480, 450, 0, 0, 480] }],
+		overrides: [{ rowId: 'R-1', date: '2026-11-27', minutes: 450 }],
+		byAssignment: { a1: 2850 },
+		snapshot: {
+			sentAt: new Date('2026-11-30T16:00:00Z'),
+			receiverName: 'Exempelkonsult AB',
+			rowNames: { 'R-1': '1001 Arbete' },
+			assignmentNames: { a1: 'Exempeluppdraget' },
+			actualMinutes: 2890
+		},
+		lastChangeId: null
+	});
 	await seed(request, user, 'state/settings', { flexWarning: 600 });
 	await seed(request, user, 'devices/d1', { fcmToken: 'token-1', label: 'Telefon' });
 };
@@ -130,7 +160,9 @@ test('the export holds every document the server has', async ({ page, request })
 			'employers/g1',
 			'pauses/2026-11-16',
 			'breaks/b1',
+			'receivers/m1',
 			'reports/a1_r1_2026-W47',
+			'reports/m1_2026-11-23',
 			'state/settings'
 		])
 	);

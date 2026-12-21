@@ -4,7 +4,7 @@
 import type { Firestore } from 'firebase/firestore';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { assignment, code } from '../domain/testdata.ts';
-import type { Receiver } from '../domain/types.ts';
+import type { LegacyReceiver } from '../domain/types.ts';
 
 interface Write {
 	op: 'set' | 'update' | 'delete';
@@ -90,7 +90,7 @@ describe('saveAssignment', () => {
 	});
 });
 
-const receiver: Receiver = {
+const receiver: LegacyReceiver = {
 	id: 'r1',
 	assignmentId: 'a1',
 	name: 'Kund A',

@@ -3,6 +3,13 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 1.26.0
+
+- Grunden för rapport per mottagare och period (beslut 0024, issue 146): mottagare på toppnivå med
+  räckvidd, rapport för ett datumintervall som kan brytas vid månadsskifte, förslag över alla
+  uppdrag i räckvidden och utkast med ändrade celler. Inget i appens vyer ändras än. Exporten,
+  återställningen och reglerna tar med de nya dokumenten.
+
 ## 1.25.1
 
 - Tillbakapilen går inte längre runt i en slinga. Från ett uppdrag, Påminnelser eller Frånvaro gick

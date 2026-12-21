@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_ABSENCE_TYPES } from '../../domain/installningar.ts';
 import { assignment, code, customer, employer } from '../../domain/testdata.ts';
-import type { Receiver } from '../../domain/types.ts';
+import type { LegacyReceiver } from '../../domain/types.ts';
 import { FranvaroVy } from './FranvaroVy';
 import { InstallningarVy } from './InstallningarVy';
 import { MottagareVy } from './MottagareVy';
@@ -17,7 +17,7 @@ import { UppdragVy } from './UppdragVy';
 const noDelete = () => Promise.resolve(null);
 const noSave = () => Promise.resolve();
 
-const receiver = (overrides: Partial<Receiver> = {}): Receiver => ({
+const receiver = (overrides: Partial<LegacyReceiver> = {}): LegacyReceiver => ({
 	id: 'r1',
 	assignmentId: 'a1',
 	name: 'Kund A',

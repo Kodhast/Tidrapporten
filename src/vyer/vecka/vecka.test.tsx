@@ -15,17 +15,17 @@ import {
 	receiver,
 	work
 } from '../../domain/testdata.ts';
-import type { ChangeLogEntry, Entry, Report } from '../../domain/types.ts';
+import type { ChangeLogEntry, Entry, LegacyReport } from '../../domain/types.ts';
 import { SammanfattningRutt } from './SammanfattningRutt';
 import { UnderlagRutt } from './UnderlagRutt';
 import { RapportRutt, VeckaRutt } from './VeckaRutt';
 
 const feeds = vi.hoisted(() => ({
 	entries: (() => {}) as (entries: Entry[]) => void,
-	reports: (() => {}) as (reports: Report[]) => void,
-	reportsFrom: null as { week: string; on: (reports: Report[]) => void } | null,
+	reports: (() => {}) as (reports: LegacyReport[]) => void,
+	reportsFrom: null as { week: string; on: (reports: LegacyReport[]) => void } | null,
 	allEntries: (() => {}) as (entries: Entry[]) => void,
-	allReports: (() => {}) as (reports: Report[]) => void,
+	allReports: (() => {}) as (reports: LegacyReport[]) => void,
 	log: (() => {}) as (log: ChangeLogEntry[]) => void,
 	collections: new Map<string, (values: unknown[]) => void>()
 }));
@@ -47,7 +47,7 @@ const writes = vi.hoisted(() => ({
 		return () => {};
 	},
 	watchWeekReports: (...args: unknown[]) => {
-		feeds.reports = args[3] as (reports: Report[]) => void;
+		feeds.reports = args[3] as (reports: LegacyReport[]) => void;
 		return () => {};
 	}
 }));
@@ -58,11 +58,16 @@ vi.mock('../../data/timer.ts', () => ({
 		feeds.allEntries = on;
 		return () => {};
 	},
-	watchReports: (_db: unknown, _uid: unknown, on: (r: Report[]) => void) => {
+	watchReports: (_db: unknown, _uid: unknown, on: (r: LegacyReport[]) => void) => {
 		feeds.allReports = on;
 		return () => {};
 	},
-	watchReportsFrom: (_db: unknown, _uid: unknown, week: string, on: (r: Report[]) => void) => {
+	watchReportsFrom: (
+		_db: unknown,
+		_uid: unknown,
+		week: string,
+		on: (r: LegacyReport[]) => void
+	) => {
 		feeds.reportsFrom = { week, on };
 		return () => {};
 	}
@@ -140,7 +145,7 @@ const entries = [
 	{ ...work('2026-11-17', '14:00', '16:00', 'c2'), note: 'Avstämning' }
 ];
 
-const sentToCustomer: Report = {
+const sentToCustomer: LegacyReport = {
 	id: `a1_r2_${WEEK}`,
 	assignmentId: 'a1',
 	receiverId: 'r2',
@@ -158,7 +163,7 @@ const sentToCustomer: Report = {
 	lastChangeId: null
 };
 
-const feed = (reports: Report[] = []) => {
+const feed = (reports: LegacyReport[] = []) => {
 	act(() => {
 		feeds.collections.get('assignments')?.([
 			assignment({ id: 'a1', name: 'Uppdrag A', startDate: '2026-11-02' })
@@ -220,7 +225,7 @@ describe('VeckaRutt', () => {
 	it('opens the current week on Monday when the week before is sent', () => {
 		vi.spyOn(Date, 'now').mockReturnValue(at('2026-11-23', '08:00'));
 		render(<VeckaRutt db={{} as Firestore} uid="testperson-1" week={null} />);
-		const toEmployer: Report = { ...sentToCustomer, id: `a1_r1_${WEEK}`, receiverId: 'r1' };
+		const toEmployer: LegacyReport = { ...sentToCustomer, id: `a1_r1_${WEEK}`, receiverId: 'r1' };
 		feed([sentToCustomer, toEmployer]);
 		expect(screen.getByText('Vecka 48 · 23–29 nov')).toBeTruthy();
 	});
@@ -235,7 +240,7 @@ describe('SammanfattningRutt', () => {
 	const summary = (online = true) => (
 		<SammanfattningRutt db={{} as Firestore} uid="testperson-1" week={WEEK} online={online} />
 	);
-	const feedAll = (reports: Report[]) => {
+	const feedAll = (reports: LegacyReport[]) => {
 		feed(reports);
 		act(() => {
 			feeds.collections.get('employers')?.([]);
@@ -494,7 +499,7 @@ describe('UnderlagRutt', () => {
 		expect(print).toHaveBeenCalledOnce();
 	});
 
-	const underlag = (reports: Report[], online = true) => {
+	const underlag = (reports: LegacyReport[], online = true) => {
 		render(<UnderlagRutt db={{} as Firestore} uid="testperson-1" week={WEEK} online={online} />);
 		feed(reports);
 		act(() => feeds.reportsFrom?.on(reports));
@@ -544,7 +549,11 @@ describe('UnderlagRutt', () => {
 
 	it('asks for a reason for a Sunday evening row that runs into a sent week', async () => {
 		const late = work('2026-11-22', '22:00', '01:00', 'c1', '2026-11-23');
-		const nextWeekSent: Report = { ...sentToCustomer, id: 'a1_r2_2026-W48', week: '2026-W48' };
+		const nextWeekSent: LegacyReport = {
+			...sentToCustomer,
+			id: 'a1_r2_2026-W48',
+			week: '2026-W48'
+		};
 		underlag([nextWeekSent]);
 		act(() => feeds.entries([late]));
 		await userEvent.click(screen.getByText(/^22:00–/).closest('.kh-row') as HTMLElement);

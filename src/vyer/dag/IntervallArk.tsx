@@ -32,7 +32,7 @@ import type { Span } from '../../domain/intervall.ts';
 import { entryChange } from '../../domain/lasning.ts';
 import { clockOf, dateOf } from '../../domain/tid.ts';
 import type { CodeGroup } from '../../domain/timer.ts';
-import type { AbsenceType, Entry, Id, IsoDate, Report } from '../../domain/types.ts';
+import type { AbsenceType, Entry, Id, IsoDate, LegacyReport } from '../../domain/types.ts';
 import { OfflineIcon, WarningIcon } from '../ikoner';
 
 export interface IntervallArkProps {
@@ -51,7 +51,7 @@ export interface IntervallArkProps {
 	absenceTypes: readonly AbsenceType[];
 	/** The day's entries, for the overlap warning. */
 	entries: readonly Entry[];
-	reports: readonly Report[];
+	reports: readonly LegacyReport[];
 	online: boolean;
 	/** The id the second part of a split interval gets (issue 117). */
 	splitId?: Id;

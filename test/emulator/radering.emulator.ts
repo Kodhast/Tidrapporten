@@ -107,6 +107,37 @@ describe('deleteAssignment', () => {
 		await expect(deleteAssignment(ME, 'saknas')).rejects.toThrow(RefusedDelete);
 		expect(await paths(ME)).toContain('assignments/a1/codes/c1');
 	});
+
+	it('refuses an assignment in a sent report per period or with a receiver of its own (ADR 0024)', async () => {
+		await seed(ME);
+		await put(ME, 'reports/m1_2026-11-23', {
+			receiverId: 'm1',
+			status: 'draft',
+			byAssignment: null
+		});
+		await put(ME, 'reports/m1_2026-11-16', {
+			receiverId: 'm1',
+			status: 'sent',
+			byAssignment: { a2: 2400 }
+		});
+		await put(ME, 'reports/m1_2026-11-09', {
+			receiverId: 'm1',
+			status: 'unlocked',
+			byAssignment: { a1: 2400 }
+		});
+		await expect(deleteAssignment(ME, 'a1')).rejects.toThrow(
+			'Uppdraget har skickade rapporter. Arkivera det i stället.'
+		);
+		await db().doc(`users/${ME}/reports/m1_2026-11-09`).delete();
+		await put(ME, 'receivers/m2', { name: 'Mottagare', scope: { kind: 'assignment', id: 'a1' } });
+		await expect(deleteAssignment(ME, 'a1')).rejects.toThrow(
+			'Uppdraget har en mottagare. Arkivera det i stället.'
+		);
+		// An employer with the same id as the assignment is another thing.
+		await put(ME, 'receivers/m2', { name: 'Mottagare', scope: { kind: 'employer', id: 'a1' } });
+		expect(await deleteAssignment(ME, 'a1')).toBe(6);
+		expect(await paths(ME)).toContain('reports/m1_2026-11-16');
+	});
 });
 
 describe('deletePart (issue 80)', () => {
@@ -262,6 +293,30 @@ describe('deletePart (issue 80)', () => {
 				['assignments/a1/receivers/r1', 'Första mottagaren raderad: flexen räknas nu mot Kund A.']
 			])
 		);
+	});
+
+	it('knows the receivers on the top level: their mapping and their scope (ADR 0024)', async () => {
+		await parts();
+		await put(ME, 'receivers/m1', {
+			name: 'Arbetsgivare B',
+			scope: { kind: 'employer', id: 'g2' },
+			mapping: { c1: 'R-arbete', c2: 'R-arbete', egen: 'R-ledigt' }
+		});
+		await put(ME, 'receivers/m2', {
+			name: 'Kund A',
+			scope: { kind: 'customer', id: 'k1' },
+			mapping: {}
+		});
+		await deletePart(ME, { kind: 'code', id: 'c2', assignmentId: 'a1' });
+		await deletePart(ME, { kind: 'absenceType', id: 'egen' });
+		expect((await doc('receivers/m1'))!.mapping).toEqual({ c1: 'R-arbete' });
+		await expect(deletePart(ME, { kind: 'employer', id: 'g2' })).rejects.toThrow(
+			'Arbetsgivaren har en mottagare. Arkivera i stället.'
+		);
+		await expect(deletePart(ME, { kind: 'customer', id: 'k1' })).rejects.toThrow(
+			'Kunden har en mottagare. Arkivera i stället.'
+		);
+		expect(await doc('employers/g2')).toBeDefined();
 	});
 
 	it('refuses what does not exist, and touches no one else', async () => {

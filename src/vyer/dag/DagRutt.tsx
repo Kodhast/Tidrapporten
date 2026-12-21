@@ -46,7 +46,7 @@ import type {
 	Id,
 	IsoDate,
 	IsoWeek,
-	Report,
+	LegacyReport,
 	Timer
 } from '../../domain/types.ts';
 import { useCodes, useNow } from '../lyssnare.ts';
@@ -69,7 +69,7 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 	const [assignments, setAssignments] = useState<Assignment[] | null>(null);
 	const [absenceTypes, setAbsenceTypes] = useState<AbsenceType[]>([]);
 	const [freeDays, setFreeDays] = useState<FreeDay[] | null>(null);
-	const [reports, setReports] = useState<{ week: IsoWeek; values: Report[] } | null>(null);
+	const [reports, setReports] = useState<{ week: IsoWeek; values: LegacyReport[] } | null>(null);
 	const [today] = useState(() => dateOf(Date.now()));
 	const now = useNow();
 	// Today's rest of the standard day waits for the timer to stop (issue 117).

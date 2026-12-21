@@ -6,7 +6,7 @@ import { firstReceiver, timeByDay, weekFlex, type AbsenceCountings, type DayTime
 import type { FreeDays } from './helgdagar.ts';
 import { formatHours } from './installningar.ts';
 import { normMinutes } from './norm.ts';
-import { addDays, clockOf, dateOf, daysOfWeek, isoWeekOf, weekday } from './tid.ts';
+import { addDays, clockOf, dateOf, dayMonth, daysOfWeek, isoWeekOf, weekday } from './tid.ts';
 import type {
 	AbsenceType,
 	Assignment,
@@ -15,47 +15,51 @@ import type {
 	IsoDate,
 	IsoWeek,
 	Minutes,
-	Receiver,
-	Report,
-	ReportLine,
-	ReportSnapshot,
+	LegacyReceiver,
+	LegacyReport,
+	LegacyReportLine,
+	LegacyReportSnapshot,
 	TimeCode,
 	UtcMillis
 } from './types.ts';
 import { suggestWeek } from './veckoforslag.ts';
 
-export type DayMinutes = ReportLine['minutesPerDay'];
+export type DayMinutes = LegacyReportLine['minutesPerDay'];
 
 export const noMinutes = (): DayMinutes => [0, 0, 0, 0, 0, 0, 0];
 
-export const lineMinutes = (line: ReportLine): Minutes =>
-	line.minutesPerDay.reduce((a, b) => a + b, 0);
+/** A report line of either format: per week or per period (ADR 0024). */
+interface Line {
+	minutesPerDay: readonly Minutes[];
+}
 
-export const linesMinutes = (lines: readonly ReportLine[]): Minutes =>
+export const lineMinutes = (line: Line): Minutes => line.minutesPerDay.reduce((a, b) => a + b, 0);
+
+export const linesMinutes = (lines: readonly Line[]): Minutes =>
 	lines.reduce((sum, line) => sum + lineMinutes(line), 0);
 
 export interface WeekInput {
 	week: IsoWeek;
 	assignments: readonly Assignment[];
 	/** Each assignment's receivers, by assignment id. */
-	receivers: Readonly<Record<Id, readonly Receiver[]>>;
+	receivers: Readonly<Record<Id, readonly LegacyReceiver[]>>;
 	/** The entries in and around the week; those outside it do not count. */
 	entries: readonly Entry[];
 	/** The week's reports. */
-	reports: readonly Report[];
+	reports: readonly LegacyReport[];
 	freeDays: FreeDays;
 	countings: AbsenceCountings;
 	now: UtcMillis;
 }
 
 export interface ReceiverWeek {
-	receiver: Receiver;
+	receiver: LegacyReceiver;
 	/** The stored report, null when none is saved. */
-	report: Report | null;
+	report: LegacyReport | null;
 	/** The reported minutes of a sent or unlocked report, else the suggestion's. */
 	minutes: Minutes;
 	/** The report as it would be sent now: the stored one when sent or unlocked, else suggested. */
-	lines: ReportLine[];
+	lines: LegacyReportLine[];
 	/** Internal codes and absence types with time that the receiver has no code for. */
 	unmapped: Id[];
 }
@@ -81,7 +85,7 @@ export interface WeekView {
 }
 
 /** Whether a stored report is the one to show rather than a suggestion. */
-const isFixed = (report: Report | null): report is Report =>
+const isFixed = (report: LegacyReport | null): report is LegacyReport =>
 	report?.status === 'sent' || report?.status === 'unlocked';
 
 /**
@@ -151,7 +155,10 @@ export const weekView = (input: WeekInput): WeekView => {
  * Every code of the receiver in its order, with the minutes of `lines`; a code without time has
  * zeros, so that it can be raised. A line for a code the receiver no longer has comes last.
  */
-export const editableLines = (receiver: Receiver, lines: readonly ReportLine[]): ReportLine[] => {
+export const editableLines = (
+	receiver: LegacyReceiver,
+	lines: readonly LegacyReportLine[]
+): LegacyReportLine[] => {
 	const known = new Set(receiver.codes.map((c) => c.id));
 	return [
 		...receiver.codes.map(
@@ -166,7 +173,7 @@ export const editableLines = (receiver: Receiver, lines: readonly ReportLine[]):
 };
 
 /** The lines worth storing: those with time. */
-export const storedLines = (lines: readonly ReportLine[]): ReportLine[] =>
+export const storedLines = (lines: readonly LegacyReportLine[]): LegacyReportLine[] =>
 	lines.filter((l) => lineMinutes(l) > 0);
 
 /** The index of the day with the most minutes, the first of equals. */
@@ -183,10 +190,10 @@ const DAY_MINUTES = 24 * 60;
  * the weekday indexes (0 = Monday) with a norm.
  */
 export const changeWeek = (
-	line: ReportLine,
+	line: LegacyReportLine,
 	minutes: Minutes,
 	workdays: readonly number[]
-): ReportLine => {
+): LegacyReportLine => {
 	const days = [...line.minutesPerDay] as DayMinutes;
 	const target = Math.min(Math.max(0, minutes), 7 * DAY_MINUTES);
 	let diff = target - lineMinutes(line);
@@ -224,7 +231,7 @@ export const listNames = (names: readonly string[]): string =>
 
 /** The names of the internal codes and absence types mapped to a receiver code, in that order. */
 export const mappedFrom = (
-	receiver: Receiver,
+	receiver: LegacyReceiver,
 	receiverCodeId: Id,
 	codes: readonly TimeCode[],
 	absenceTypes: readonly AbsenceType[]
@@ -252,15 +259,15 @@ export const subjectName = (
  * receiver since the week was first sent keeps the name of `earlier`, the unlocked week's snapshot.
  */
 export const sentReport = (
-	report: Omit<Report, 'status' | 'snapshot'>,
+	report: Omit<LegacyReport, 'status' | 'snapshot'>,
 	assignment: Assignment,
-	receiver: Receiver,
+	receiver: LegacyReceiver,
 	actualMinutes: Minutes,
 	now: UtcMillis,
-	earlier: ReportSnapshot | null = null
-): Report => {
+	earlier: LegacyReportSnapshot | null = null
+): LegacyReport => {
 	const lines = storedLines(report.lines);
-	const snapshot: ReportSnapshot = {
+	const snapshot: LegacyReportSnapshot = {
 		sentAt: now,
 		assignmentName: assignment.name,
 		receiverName: receiver.name,
@@ -281,7 +288,11 @@ export const sentReport = (
  * A receiver code's name: the snapshot's when the report is sent, else the receiver's, and for an
  * unlocked week the snapshot's when the code has been taken off the receiver.
  */
-export const codeName = (receiver: Receiver, report: Report | null, receiverCodeId: Id): string => {
+export const codeName = (
+	receiver: LegacyReceiver,
+	report: LegacyReport | null,
+	receiverCodeId: Id
+): string => {
 	const snapshot = report?.snapshot?.codeNames[receiverCodeId];
 	const current = receiver.codes.find((c) => c.id === receiverCodeId)?.name;
 	return (
@@ -293,11 +304,6 @@ export const codeName = (receiver: Receiver, report: Report | null, receiverCode
 export const hoursLabel = (minutes: Minutes): string => `${formatHours(minutes)} h`;
 
 const WEEKDAYS = ['mån', 'tis', 'ons', 'tor', 'fre', 'lör', 'sön'];
-
-const MONTHS = ['jan', 'feb', 'mar', 'apr', 'maj', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
-
-const dayMonth = (date: IsoDate) =>
-	[Number(date.slice(8, 10)), MONTHS[Number(date.slice(5, 7)) - 1]!] as const;
 
 /**
  * `Vecka 47 · 16–22 nov`, `Vecka 49 · 30 nov–6 dec`; the year is added when it is not the year of

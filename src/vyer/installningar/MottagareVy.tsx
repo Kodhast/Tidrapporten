@@ -23,7 +23,7 @@ import {
 import type {
 	AbsenceType,
 	Id,
-	Receiver,
+	LegacyReceiver,
 	ReceiverCode,
 	SuggestionMode,
 	TimeCode
@@ -35,13 +35,13 @@ import { SUGGESTION_LABELS } from './UppdragVy';
 
 export interface MottagareVyProps {
 	assignmentId: Id;
-	receiver: Receiver | null;
+	receiver: LegacyReceiver | null;
 	/** The assignment's receivers, for the position a new one gets. */
-	receivers: readonly Receiver[];
+	receivers: readonly LegacyReceiver[];
 	codes: readonly TimeCode[];
 	absenceTypes: readonly AbsenceType[];
 	online: boolean;
-	onSave: (before: Receiver | null, after: Receiver) => Promise<void>;
+	onSave: (before: LegacyReceiver | null, after: LegacyReceiver) => Promise<void>;
 	/** Deletes the receiver; gives the reason when it may not (it has sent weeks). */
 	onDelete: (id: Id) => Promise<string | null>;
 }
@@ -78,7 +78,7 @@ export function MottagareVy({
 	const activeAbsence = [...absenceTypes]
 		.filter((t) => !t.archived)
 		.sort((a, b) => a.order - b.order);
-	const after: Receiver = {
+	const after: LegacyReceiver = {
 		id: receiver?.id ?? '',
 		assignmentId,
 		name: name.trim(),

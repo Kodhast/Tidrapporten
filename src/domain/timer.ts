@@ -9,7 +9,7 @@ import type {
 	Id,
 	IsoDate,
 	PauseKind,
-	Report,
+	LegacyReport,
 	TimeCode,
 	Timer,
 	UtcMillis
@@ -118,7 +118,7 @@ export const timerEnd = (timer: Timer, end: UtcMillis): UtcMillis =>
 export const stopBlockedOffline = (
 	timer: Timer,
 	end: UtcMillis,
-	reports: readonly Report[],
+	reports: readonly LegacyReport[],
 	online: boolean
 ): boolean =>
 	!online &&

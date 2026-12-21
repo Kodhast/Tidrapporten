@@ -8,7 +8,7 @@ import { watchWeekChangeLog } from '../../data/reports.ts';
 import { watchReportsFrom } from '../../data/timer.ts';
 import { entryName } from '../../domain/dag.ts';
 import { addDays, dateOf, daysOfWeek, isoWeekOf } from '../../domain/tid.ts';
-import type { ChangeLogEntry, Entry, Id, IsoWeek, Report } from '../../domain/types.ts';
+import type { ChangeLogEntry, Entry, Id, IsoWeek, LegacyReport } from '../../domain/types.ts';
 import { changeSubject } from '../../domain/underlag.ts';
 import { otherWeek, weekLabel } from '../../domain/vecka.ts';
 import { useNow } from '../lyssnare.ts';
@@ -47,7 +47,7 @@ export function UnderlagRutt({ db, uid, week, online }: UnderlagRuttProps) {
 	// From the week before: an interval over Sunday midnight touches the next week, and one from
 	// Sunday evening the week before, and a change in either must be logged if that week is sent.
 	const from = isoWeekOf(addDays(daysOfWeek(week)[0]!, -1));
-	const [reports, setReports] = useState<{ week: IsoWeek; value: Report[] } | null>(null);
+	const [reports, setReports] = useState<{ week: IsoWeek; value: LegacyReport[] } | null>(null);
 	useEffect(
 		() =>
 			watchReportsFrom(

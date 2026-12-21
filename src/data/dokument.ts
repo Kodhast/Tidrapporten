@@ -16,11 +16,17 @@ import type {
 	Id,
 	Break,
 	PauseMark,
+	LegacyReceiver,
 	Receiver,
 	ReceiverCode,
 	ReceiverParty,
+	ReceiverScope,
+	LegacyReport,
+	LegacyReportLine,
+	LegacyReportSnapshot,
 	Report,
 	ReportLine,
+	ReportOverride,
 	ReportSnapshot,
 	Settings,
 	StandardDaySlot,
@@ -31,6 +37,7 @@ import {
 	asRecord,
 	bool,
 	int,
+	intMap,
 	list,
 	millis,
 	oneOf,
@@ -137,7 +144,7 @@ const receiverCode = (value: unknown): ReceiverCode => {
 	return { id: str(c.id), name: str(c.name) };
 };
 
-export const receiverCodec: Codec<Receiver> = {
+export const legacyReceiverCodec: Codec<LegacyReceiver> = {
 	toData: (value) => ({ ...without(value, 'id', 'assignmentId'), ...NO_LOG }),
 	fromData: (id, d, parentId = '') => ({
 		id,
@@ -246,18 +253,24 @@ export const pauseCodec: Codec<PauseMark> = {
 	fromData: (id) => ({ date: id })
 };
 
-const line = (value: unknown): ReportLine => {
+const line = (value: unknown): LegacyReportLine => {
 	const l = asRecord(value);
 	const days = list(l.minutesPerDay).map((m) => int(m));
 	return {
 		receiverCodeId: str(l.receiverCodeId),
-		minutesPerDay: Array.from({ length: 7 }, (_, i) => days[i] ?? 0) as ReportLine['minutesPerDay']
+		minutesPerDay: Array.from(
+			{ length: 7 },
+			(_, i) => days[i] ?? 0
+		) as LegacyReportLine['minutesPerDay']
 	};
 };
 
-const snapshotToData = (s: ReportSnapshot): DocumentData => ({ ...s, sentAt: timestamp(s.sentAt) });
+const snapshotToData = (s: { sentAt: number }): DocumentData => ({
+	...s,
+	sentAt: timestamp(s.sentAt)
+});
 
-const snapshotFromData = (value: unknown): ReportSnapshot | null => {
+const snapshotFromData = (value: unknown): LegacyReportSnapshot | null => {
 	if (value === null || typeof value !== 'object') return null;
 	const s = asRecord(value);
 	return {
@@ -269,10 +282,10 @@ const snapshotFromData = (value: unknown): ReportSnapshot | null => {
 	};
 };
 
-export const reportId = (assignmentId: Id, receiverId: Id, week: string): Id =>
+export const legacyReportId = (assignmentId: Id, receiverId: Id, week: string): Id =>
 	`${assignmentId}_${receiverId}_${week}`;
 
-export const reportCodec: Codec<Report> = {
+export const legacyReportCodec: Codec<LegacyReport> = {
 	toData: (value) => ({
 		...without(value, 'id'),
 		snapshot: value.snapshot ? snapshotToData(value.snapshot) : null
@@ -291,6 +304,82 @@ export const reportCodec: Codec<Report> = {
 	})
 };
 
+// An unknown kind, from a newer app, reads as one assignment: the scope that gets the least.
+const scope = (value: unknown): ReceiverScope => {
+	const s = asRecord(value);
+	return {
+		kind: oneOf(s.kind, ['employer', 'customer', 'assignment'], 'assignment'),
+		id: str(s.id)
+	};
+};
+
+/** A receiver on the top level (ADR 0024). */
+export const receiverCodec: Codec<Receiver> = {
+	toData: (value) => without(value, 'id'),
+	fromData: (id, d) => ({
+		id,
+		name: str(d.name),
+		scope: scope(d.scope),
+		suggestionMode: oneOf(d.suggestionMode, ['fillNorm', 'actualQuarter'], 'fillNorm'),
+		rows: list(d.rows).map(receiverCode),
+		mapping: stringMap(d.mapping),
+		breakAtMonthEnd: bool(d.breakAtMonthEnd),
+		archived: bool(d.archived),
+		order: int(d.order)
+	})
+};
+
+const periodLine = (value: unknown): ReportLine => {
+	const l = asRecord(value);
+	return { rowId: str(l.rowId), minutesPerDay: list(l.minutesPerDay).map((m) => int(m)) };
+};
+
+const override = (value: unknown): ReportOverride => {
+	const o = asRecord(value);
+	return { rowId: str(o.rowId), date: str(o.date), minutes: int(o.minutes) };
+};
+
+const periodSnapshot = (value: unknown): ReportSnapshot | null => {
+	if (value === null || typeof value !== 'object') return null;
+	const s = asRecord(value);
+	return {
+		sentAt: millis(s.sentAt),
+		receiverName: str(s.receiverName),
+		rowNames: stringMap(s.rowNames),
+		assignmentNames: stringMap(s.assignmentNames),
+		actualMinutes: int(s.actualMinutes)
+	};
+};
+
+/**
+ * Whether a document in `reports` is one from before ADR 0024: those are per ISO week, the new
+ * ones per period. Both live in the same collection.
+ */
+export const isLegacyReportData = (d: DocumentData): boolean => typeof d.week === 'string';
+
+/** A report to a receiver for a period (ADR 0024). */
+export const reportCodec: Codec<Report> = {
+	toData: (value) => ({
+		...without(value, 'id'),
+		snapshot: value.snapshot ? snapshotToData(value.snapshot) : null
+	}),
+	fromData: (id, d) => ({
+		id,
+		receiverId: str(d.receiverId),
+		from: str(d.from),
+		to: str(d.to),
+		// An unknown status is read as sent, the state that allows the least.
+		status: oneOf(d.status, ['draft', 'sent', 'unlocked'], 'sent'),
+		mode: oneOf(d.mode, ['fillNorm', 'actualQuarter'], 'fillNorm'),
+		lines: list(d.lines).map(periodLine),
+		overrides: list(d.overrides).map(override),
+		byAssignment:
+			d.byAssignment === null || typeof d.byAssignment !== 'object' ? null : intMap(d.byAssignment),
+		snapshot: periodSnapshot(d.snapshot),
+		lastChangeId: strOrNull(d.lastChangeId)
+	})
+};
+
 const plainMap = (value: unknown): Record<string, unknown> | null =>
 	value === null || typeof value !== 'object' || Array.isArray(value) ? null : asRecord(value);
 
@@ -303,6 +392,8 @@ export const changeLogCodec: Codec<ChangeLogEntry> = {
 		path: str(d.path),
 		action: oneOf(d.action, ['create', 'update', 'delete', 'send', 'unlock', 'restore'], 'update'),
 		week: strOrNull(d.week),
+		// Only a report to a receiver has a period (ADR 0024).
+		...(typeof d.from === 'string' && typeof d.to === 'string' ? { from: d.from, to: d.to } : {}),
 		before: plainMap(d.before),
 		after: plainMap(d.after),
 		reason: str(d.reason),

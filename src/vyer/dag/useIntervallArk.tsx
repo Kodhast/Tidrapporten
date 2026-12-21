@@ -14,7 +14,7 @@ import type {
 	Entry,
 	Id,
 	IsoDate,
-	Report,
+	LegacyReport,
 	TimeCode
 } from '../../domain/types.ts';
 import { IntervallArk } from './IntervallArk';
@@ -28,7 +28,7 @@ export interface IntervallArkInput {
 	/** The entries around the day, for the overlap warning. */
 	entries: readonly Entry[];
 	/** The reports of the weeks an entry can touch, for the reason and the log. */
-	reports: readonly Report[];
+	reports: readonly LegacyReport[];
 	online: boolean;
 	/** The running timer's entry among `entries`, which an overlap's button cannot change. */
 	runningId?: Id | null;

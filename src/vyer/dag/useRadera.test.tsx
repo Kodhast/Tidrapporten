@@ -7,7 +7,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { dayRows } from '../../domain/dag.ts';
 import { at, report, work } from '../../domain/testdata.ts';
 import type { DayPauses } from '../../domain/pauser.ts';
-import type { Entry, Report, Timer } from '../../domain/types.ts';
+import type { Entry, LegacyReport, Timer } from '../../domain/types.ts';
 import { useRadera, type DeleteTarget } from './useRadera';
 
 const writes = vi.hoisted(() => ({
@@ -47,7 +47,7 @@ function Harness({
 	pauses = { breaks: [], marked: false }
 }: {
 	target: DeleteTarget;
-	reports?: Report[];
+	reports?: LegacyReport[];
 	online?: boolean;
 	timer?: Timer | null;
 	entries?: Entry[];

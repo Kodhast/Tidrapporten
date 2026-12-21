@@ -9,8 +9,8 @@ import type {
 	IsoDate,
 	IsoWeek,
 	Minutes,
-	Receiver,
-	ReportLine,
+	LegacyReceiver,
+	LegacyReportLine,
 	SuggestionMode
 } from './types.ts';
 
@@ -47,7 +47,7 @@ export const suggestDay = (
 
 export interface WeekSuggestionInput {
 	assignment: Assignment;
-	receiver: Receiver;
+	receiver: LegacyReceiver;
 	week: IsoWeek;
 	days: ReadonlyMap<IsoDate, DayTime>;
 	freeDays: FreeDays;
@@ -55,7 +55,7 @@ export interface WeekSuggestionInput {
 }
 
 export interface WeekSuggestion {
-	lines: ReportLine[];
+	lines: LegacyReportLine[];
 	/** Internal codes and absence types with time but no mapping to the receiver; not reported. */
 	unmapped: Id[];
 }
@@ -74,7 +74,10 @@ export const suggestWeek = ({
 	mode = receiver.suggestionMode
 }: WeekSuggestionInput): WeekSuggestion => {
 	const lines = new Map(
-		receiver.codes.map((code) => [code.id, [0, 0, 0, 0, 0, 0, 0] as ReportLine['minutesPerDay']])
+		receiver.codes.map((code) => [
+			code.id,
+			[0, 0, 0, 0, 0, 0, 0] as LegacyReportLine['minutesPerDay']
+		])
 	);
 	const unmapped = new Set<Id>();
 	daysOfWeek(week).forEach((date, weekdayIndex) => {

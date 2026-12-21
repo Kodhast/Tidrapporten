@@ -68,7 +68,8 @@ export interface TimeCode {
 
 export type SuggestionMode = 'fillNorm' | 'actualQuarter';
 
-export interface Receiver {
+/** A receiver below an assignment (ADR 0012, 0019), from before ADR 0024. */
+export interface LegacyReceiver {
 	id: Id;
 	assignmentId: Id;
 	name: string;
@@ -154,12 +155,69 @@ export interface Break {
 
 export type ReportStatus = 'draft' | 'sent' | 'unlocked';
 
+/** Whose time a receiver gets (ADR 0024). */
+export interface ReceiverScope {
+	kind: 'employer' | 'customer' | 'assignment';
+	id: Id;
+}
+
+/**
+ * Someone the owner reports to (ADR 0024): the employer, a customer or another receiver of one
+ * assignment's time. Replaces the receivers below each assignment (LegacyReceiver).
+ */
+export interface Receiver {
+	id: Id;
+	name: string;
+	scope: ReceiverScope; // never changes: sent reports are counted by it
+	suggestionMode: SuggestionMode;
+	rows: ReceiverCode[]; // the rows of the receiver's time report, in the receiver's order
+	mapping: Record<Id, Id>; // time code or absence type id -> row id
+	breakAtMonthEnd: boolean; // a period ends on the month's last day when that comes before Sunday
+	archived: boolean;
+	order: number;
+}
+
 export interface ReportLine {
+	rowId: Id;
+	minutesPerDay: Minutes[]; // one value per day of the period, from `from`
+}
+
+/** A cell the owner changed by hand; the other cells follow the suggestion until the report is sent. */
+export interface ReportOverride {
+	rowId: Id;
+	date: IsoDate;
+	minutes: Minutes;
+}
+
+export interface ReportSnapshot {
+	sentAt: UtcMillis;
+	receiverName: string;
+	rowNames: Record<Id, string>;
+	assignmentNames: Record<Id, string>; // the assignments in `byAssignment`
+	actualMinutes: Minutes; // actual time in the receiver's scope for the period when it was sent
+}
+
+/** A report to one receiver for a period of days (ADR 0024). */
+export interface Report {
+	id: Id; // `${receiverId}_${from}`
+	receiverId: Id;
+	from: IsoDate;
+	to: IsoDate; // at most 13 days after `from`
+	status: ReportStatus;
+	mode: SuggestionMode;
+	lines: ReportLine[]; // empty in a draft: a draft follows the suggestion
+	overrides: ReportOverride[];
+	byAssignment: Record<Id, Minutes> | null; // reported minutes per assignment, set when sent
+	snapshot: ReportSnapshot | null; // set when sent
+	lastChangeId: Id | null;
+}
+
+export interface LegacyReportLine {
 	receiverCodeId: Id;
 	minutesPerDay: [Minutes, Minutes, Minutes, Minutes, Minutes, Minutes, Minutes]; // Mon–Sun
 }
 
-export interface ReportSnapshot {
+export interface LegacyReportSnapshot {
 	sentAt: UtcMillis;
 	assignmentName: string;
 	receiverName: string;
@@ -167,15 +225,16 @@ export interface ReportSnapshot {
 	actualMinutes: Minutes; // actual time for the week when it was sent
 }
 
-export interface Report {
+/** A report per assignment, receiver and ISO week (ADR 0012), from before ADR 0024. */
+export interface LegacyReport {
 	id: Id; // `${assignmentId}_${receiverId}_${week}`
 	assignmentId: Id;
 	receiverId: Id;
 	week: IsoWeek;
 	status: ReportStatus;
 	mode: SuggestionMode;
-	lines: ReportLine[];
-	snapshot: ReportSnapshot | null; // set when sent
+	lines: LegacyReportLine[];
+	snapshot: LegacyReportSnapshot | null; // set when sent
 	lastChangeId: Id | null; // the changeLog entry written with the latest locked change
 }
 
@@ -187,6 +246,9 @@ export interface ChangeLogEntry {
 	path: string; // e.g. 'reports/a1_r1_2026-W48'
 	action: ChangeAction;
 	week: IsoWeek | null;
+	/** The period of a report to a receiver (ADR 0024); missing for everything else. */
+	from?: IsoDate;
+	to?: IsoDate;
 	before: Record<string, unknown> | null;
 	after: Record<string, unknown> | null;
 	reason: string;
