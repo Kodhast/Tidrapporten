@@ -39,6 +39,7 @@ import {
 	type Codec
 } from './dokument.ts';
 import { createMeta, updateMeta } from './kodning.ts';
+import { writeScopedReceiver, type ReceiverChange } from './periodrapporter.ts';
 import { logData, userDoc, userPath } from './skrivning.ts';
 
 /** Follows a collection below the user; `parentId` is the assignment for codes and receivers. */
@@ -104,7 +105,8 @@ export interface CodeChange {
 }
 
 /**
- * Saves an assignment and its codes together, and the receivers a new assignment starts with
+ * Saves an assignment and its codes together, the rows the codes land on at the receivers on the
+ * top level (ADR 0024), and the receivers a new assignment starts with
  * (ADR 0019). A change of the start, end, opening balance or terms is logged (ADR 0016), and so
  * is each new receiver, which may take position 1; a new assignment and the codes are not.
  */
@@ -114,9 +116,14 @@ export const saveAssignment = (
 	before: Assignment | null,
 	after: Assignment,
 	codes: readonly CodeChange[] = [],
-	receivers: readonly LegacyReceiver[] = []
+	receivers: readonly LegacyReceiver[] = [],
+	scoped: readonly ReceiverChange[] = []
 ): Promise<void> =>
-	runTransaction(db, async (tx) => writeAssignment(db, uid, tx, before, after, codes, receivers));
+	runTransaction(db, async (tx) => {
+		writeAssignment(db, uid, tx, before, after, codes, receivers);
+		// The rows the codes land on at the receivers on the top level (ADR 0024).
+		for (const change of scoped) writeScopedReceiver(db, uid, tx, change);
+	});
 
 /**
  * Saves one of an employer's internal codes (ADR 0024). The internal assignment is created with
@@ -127,7 +134,8 @@ export const saveInternalCode = (
 	db: Firestore,
 	uid: Id,
 	internal: Assignment,
-	change: CodeChange
+	change: CodeChange,
+	scoped: readonly ReceiverChange[] = []
 ): Promise<void> =>
 	runTransaction(db, async (tx) => {
 		const path = userPath(assignmentsPath, internal.id);
@@ -145,6 +153,7 @@ export const saveInternalCode = (
 			codeCodec.toData(after),
 			false
 		);
+		for (const receiver of scoped) writeScopedReceiver(db, uid, tx, receiver);
 	});
 
 /**

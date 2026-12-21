@@ -1,16 +1,17 @@
 // An employer or a customer (ADR 0019, mockup "Inställningar – arbetsgivare och kunder"): the
 // name, and for the employer the suggestion its report starts with in a new assignment. A new
 // name is not copied to receivers that already exist.
-import { Button, SegmentedChoice, TextField, TopBar } from '@kodhast/web-ui-react';
+import { Button, SegmentedChoice, SwitchRow, TextField, TopBar } from '@kodhast/web-ui-react';
 import { useState } from 'react';
 import { formatHours, nameError, newId, parseHours } from '../../domain/installningar.ts';
 import type { Periods } from '../../domain/perioder.ts';
 import { dateOf } from '../../domain/tid.ts';
-import type { Customer, Employer, IsoDate, SuggestionMode } from '../../domain/types.ts';
+import type { Customer, Employer, IsoDate, Receiver, SuggestionMode } from '../../domain/types.ts';
 import { goBackTo } from '../rutter.ts';
 import { ArchiveDelete, OfflineNotice, SaveFailed, useSave } from './delar';
 import { InternaKoder, type InternaKoderProps } from './InternaKoder';
 import { Perioder } from './Perioder';
+import { RapportRader, type RapportRaderProps } from './RapportRader';
 import { SUGGESTION_LABELS } from './UppdragVy';
 
 type PartyProps<T> = {
@@ -28,9 +29,19 @@ type PartyProps<T> = {
 /** The employer's internal codes (ADR 0024) and how they are saved. */
 export type InternalCodes = Pick<InternaKoderProps, 'codes' | 'onSave' | 'onDelete'>;
 
+/** The party's report when the account has receivers on the top level (ADR 0024). */
+export type EmployerReport = Pick<RapportRaderProps, 'receiver' | 'sources' | 'onSave'>;
+
+/** The customer's report: it gets one only when the owner turns it on. */
+export interface CustomerReport extends Pick<RapportRaderProps, 'sources' | 'onSave'> {
+	/** The customer's receiver, archived when the report is turned off; null when it never had one. */
+	receiver: Receiver | null;
+	onToggle: (on: boolean) => Promise<void>;
+}
+
 export type PartVyProps =
-	| ({ kind: 'employer'; internal?: InternalCodes } & PartyProps<Employer>)
-	| ({ kind: 'customer' } & PartyProps<Customer>);
+	| ({ kind: 'employer'; internal?: InternalCodes; report?: EmployerReport } & PartyProps<Employer>)
+	| ({ kind: 'customer'; report?: CustomerReport } & PartyProps<Customer>);
 
 const TITLES = {
 	employer: {
@@ -136,7 +147,7 @@ export function PartVy(props: PartVyProps) {
 						onChange={setName}
 						errorMessage={error ?? undefined}
 					/>
-					{kind === 'employer' && (
+					{props.kind === 'employer' && (
 						<>
 							<TextField
 								label="Ingående flexsaldo"
@@ -146,22 +157,31 @@ export function PartVy(props: PartVyProps) {
 								description="Flexen hos arbetsgivaren i början av veckan då första perioden börjar"
 								errorMessage={openingFlex === null ? 'Till exempel 4, -2,5 eller 1:30' : undefined}
 							/>
-							<h2 className="kh-text-section-title">Veckorapporten till arbetsgivaren</h2>
-							<SegmentedChoice
-								aria-label="Förslag i veckorapporten"
-								options={(['fillNorm', 'actualQuarter'] as const).map((v) => ({
-									value: v,
-									label: SUGGESTION_LABELS[v]
-								}))}
-								value={mode}
-								onChange={(v) => setMode(v as SuggestionMode)}
-							/>
+							{/* With receivers on the top level the suggestion is chosen with the report's rows. */}
+							{!props.report && (
+								<>
+									<h2 className="kh-text-section-title">Veckorapporten till arbetsgivaren</h2>
+									<SegmentedChoice
+										aria-label="Förslag i veckorapporten"
+										options={(['fillNorm', 'actualQuarter'] as const).map((v) => ({
+											value: v,
+											label: SUGGESTION_LABELS[v]
+										}))}
+										value={mode}
+										onChange={(v) => setMode(v as SuggestionMode)}
+									/>
+								</>
+							)}
 						</>
 					)}
 					<p className="kh-text-item-subtitle dampad">
-						{kind === 'employer'
-							? 'Arbetsgivaren blir första mottagare i varje nytt uppdrag, och flexen räknas mot den.'
-							: 'En kund kan ha uppdrag via flera arbetsgivare.'}{' '}
+						{props.report
+							? kind === 'employer'
+								? 'Arbetsgivaren får all tid i anställningen, och flexen räknas mot dess rapport.'
+								: 'En kund kan ha uppdrag via flera arbetsgivare.'
+							: kind === 'employer'
+								? 'Arbetsgivaren blir första mottagare i varje nytt uppdrag, och flexen räknas mot den.'
+								: 'En kund kan ha uppdrag via flera arbetsgivare.'}{' '}
 						Ett nytt namn ändrar inte mottagare som redan finns.
 					</p>
 				</section>
@@ -185,7 +205,14 @@ export function PartVy(props: PartVyProps) {
 						{...props.internal}
 						hasEmployment={props.value.terms.length > 0}
 						online={online}
+						receiver={props.report?.receiver}
 					/>
+				)}
+				{props.kind === 'employer' && props.value && props.report && (
+					<RapportRader {...props.report} online={online} />
+				)}
+				{props.kind === 'customer' && props.value && props.report && (
+					<CustomerReportSection report={props.report} online={online} />
 				)}
 				{value && (
 					<section className="sektion">
@@ -205,6 +232,38 @@ export function PartVy(props: PartVyProps) {
 					</section>
 				)}
 			</div>
+		</>
+	);
+}
+
+/** Whether the customer gets a report of its own, and then its rows (ADR 0024). */
+function CustomerReportSection({ report, online }: { report: CustomerReport; online: boolean }) {
+	const save = useSave();
+	const { receiver } = report;
+	const on = receiver !== null && !receiver.archived;
+	return (
+		<>
+			<section className="sektion">
+				<h2 className="kh-text-section-title">Kundens tidrapport</h2>
+				<SaveFailed failed={save.failed} />
+				<div className="kh-card radlista">
+					<SwitchRow
+						title="Kunden får en egen rapport"
+						subtitle="Tiden i kundens uppdrag rapporteras också till kunden, med kundens rader"
+						isSelected={on}
+						isDisabled={!online || save.pending}
+						onChange={(next) => void save.run(() => report.onToggle(next))}
+					/>
+				</div>
+			</section>
+			{on && (
+				<RapportRader
+					receiver={receiver}
+					sources={report.sources}
+					online={online}
+					onSave={report.onSave}
+				/>
+			)}
 		</>
 	);
 }

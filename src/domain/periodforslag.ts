@@ -22,7 +22,10 @@ import type {
 import { suggestDay } from './veckoforslag.ts';
 
 /** Whether the receiver gets the assignment's time. */
-export const inScope = (scope: ReceiverScope, assignment: Assignment): boolean =>
+export const inScope = (
+	scope: ReceiverScope,
+	assignment: Pick<Assignment, 'id' | 'employerId' | 'customerId'>
+): boolean =>
 	scope.kind === 'employer'
 		? assignment.employerId === scope.id
 		: scope.kind === 'customer'

@@ -11,7 +11,8 @@ import {
 	setDoc,
 	updateDoc,
 	where,
-	type Firestore
+	type Firestore,
+	type Transaction
 } from 'firebase/firestore';
 import { periodReportId } from '../domain/periodforslag.ts';
 import { isClosed, overlapCandidates, overlappingClosed } from '../domain/rapportperiod.ts';
@@ -39,12 +40,26 @@ export const saveScopedReceiver = (
 	before: Receiver | null,
 	after: Receiver
 ): Promise<void> =>
-	runTransaction(db, async (tx) => {
-		const ref = userDoc(db, uid, userPath(scopedReceiversPath, after.id));
-		const data = receiverCodec.toData(after);
-		if (before) tx.update(ref, { ...data, ...updateMeta() });
-		else tx.set(ref, { ...data, ...createMeta() });
-	});
+	runTransaction(db, async (tx) => writeScopedReceiver(db, uid, tx, { before, after }));
+
+/** A receiver as it was (null for a new one) and as it is to be saved. */
+export interface ReceiverChange {
+	before: Receiver | null;
+	after: Receiver;
+}
+
+/** Writes a receiver in a transaction, so that it can be saved with what its rows are for. */
+export const writeScopedReceiver = (
+	db: Firestore,
+	uid: Id,
+	tx: Transaction,
+	{ before, after }: ReceiverChange
+) => {
+	const ref = userDoc(db, uid, userPath(scopedReceiversPath, after.id));
+	const data = receiverCodec.toData(after);
+	if (before) tx.update(ref, { ...data, ...updateMeta() });
+	else tx.set(ref, { ...data, ...createMeta() });
+};
 
 /**
  * Follows the reports per period that end on `from` or later. The reports per week from before

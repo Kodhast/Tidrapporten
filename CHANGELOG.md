@@ -3,6 +3,15 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 1.29.0
+
+- Rapportens rader per mottagare i inställningarna (beslut 0024, issue 154), för konton vars
+  mottagare flyttats till det nya flödet: arbetsgivaren visar raderna i sin tidrapport med vilken
+  tid som hamnar på varje rad, varnar för tidkoder och frånvaro utan rad, och har valet för
+  förslaget och för att bryta perioden vid månadsskifte. Uppdragets och de interna tidkoderna
+  visar sin rad hos varje mottagare och väljer den i kodens ark; en ny tidkod får en egen rad hos
+  arbetsgivaren. Kundens egen rapport slås på under kunden. Övriga konton ser ingen skillnad.
+
 ## 1.28.0
 
 - Interna tidkoder hos arbetsgivaren (beslut 0024, issue 152): under arbetsgivaren i

@@ -164,7 +164,7 @@ describe('UppdragVy', () => {
 
 		await user.click(screen.getByRole('button', { name: 'Arkivera uppdraget' }));
 		await waitFor(() => expect(screen.queryByText('Det gick inte att spara')).toBeNull());
-		expect(onSave.mock.calls[1]).toEqual([a, { ...a, archived: true }, [], []]);
+		expect(onSave.mock.calls[1]).toEqual([a, { ...a, archived: true }, [], [], []]);
 	});
 
 	it('adds a period from a chosen day and ends the last one (ADR 0021)', async () => {
