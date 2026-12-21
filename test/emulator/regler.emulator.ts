@@ -1732,11 +1732,12 @@ describe('the settings’ writes pass the rules (issue 17)', () => {
 		});
 	});
 
-	it('saves the start at first use in one go, with a log entry per receiver (issue 64)', async () => {
+	it('saves the start at first use in one go, with the receivers on the top level (issue 64)', async () => {
 		const db = owner();
 		const docs = startDocuments(
 			{
 				employerName: 'Exempelkonsult AB',
+				employmentScope: '100',
 				suggestionMode: 'fillNorm',
 				customerName: 'Kund A',
 				customerReceives: true,
@@ -1752,13 +1753,16 @@ describe('the settings’ writes pass the rules (issue 17)', () => {
 			'2026-11-26'
 		)!;
 		await allowed(saveFirstAssignment(db, OWNER, docs));
-		expect(await logCount(db)).toBe(2);
+		expect(await logCount(db)).toBe(0);
 		for (const path of [
 			`employers/${docs.employer.id}`,
 			`customers/${docs.customer!.id}`,
 			`assignments/${docs.assignment.id}`,
 			`assignments/${docs.assignment.id}/codes/${docs.codes[0]!.id}`,
-			`assignments/${docs.assignment.id}/receivers/${docs.receivers[1]!.id}`
+			`assignments/${docs.internal.assignment.id}`,
+			`assignments/${docs.internal.assignment.id}/codes/${docs.internal.codes[2]!.id}`,
+			`receivers/${docs.receivers[0]!.id}`,
+			`receivers/${docs.receivers[1]!.id}`
 		]) {
 			expect((await getDoc(at(db, path))).exists()).toBe(true);
 		}

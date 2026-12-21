@@ -41,6 +41,13 @@ describe('KomIgangVy', () => {
 		expect(screen.getByText('Steg 1 av 4')).toBeTruthy();
 		expect(next().disabled).toBe(true);
 		await user.type(screen.getByLabelText('Arbetsgivare'), 'Exempelkonsult AB');
+		// The employment is at 100 % unless another scope is typed; one that cannot be stops the step.
+		const scope = screen.getByLabelText('Anställningens omfattning') as HTMLInputElement;
+		expect(scope.value).toBe('100');
+		await user.clear(scope);
+		expect(screen.getByText('Mellan 1 och 100 %')).toBeTruthy();
+		expect(next().disabled).toBe(true);
+		await user.type(scope, '80');
 		await user.click(screen.getByRole('radio', { name: 'Faktisk tid' }));
 		await user.click(next());
 
@@ -71,7 +78,8 @@ describe('KomIgangVy', () => {
 		const docs = onSave.mock.calls[0]![0];
 		expect(docs.employer).toMatchObject({
 			name: 'Exempelkonsult AB',
-			suggestionMode: 'actualQuarter'
+			suggestionMode: 'actualQuarter',
+			terms: [{ from: '2026-11-23', scopePercent: 80, workdayMinutes: 480 }]
 		});
 		expect(docs.customer).toMatchObject({ name: 'Kund A' });
 		expect(docs.assignment).toMatchObject({ name: 'Uppdrag A', startDate: '2026-11-23' });

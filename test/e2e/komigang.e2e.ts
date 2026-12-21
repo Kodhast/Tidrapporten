@@ -4,7 +4,7 @@ import { signIn, stored, uid } from './hjalp.ts';
 // The start at first use against the emulators (issue 64): a new user goes through the four
 // steps, and the start page has the code and starts the timer. Made-up names only.
 
-test('a new user gets an employer, a customer, an assignment and both receivers in four steps', async ({
+test('a new user gets an employer, a customer, an assignment and a report per receiver in four steps', async ({
 	page,
 	request
 }) => {
@@ -36,7 +36,21 @@ test('a new user gets an employer, a customer, an assignment and both receivers 
 	await page.goto('/#/kom-igang');
 	await expect(page.getByText('Du har redan uppdrag.')).toBeVisible();
 
+	// The account reports per receiver from the start (ADR 0024): no receivers below the
+	// assignment, and the week has the reports of the employer and the customer.
+	const receivers = await stored(request, user, 'receivers');
+	expect(receivers.map((r) => r.fields.name!.stringValue).sort()).toEqual([
+		'Exempelkonsult AB',
+		'Kund A'
+	]);
 	await page.goto('/#/vecka');
-	await expect(page.getByRole('link', { name: /1 · Exempelkonsult AB/ })).toBeVisible();
-	await expect(page.getByRole('link', { name: /2 · Kund A/ })).toBeVisible();
+	const reports = page.getByRole('heading', { name: 'Rapporter' }).locator('..');
+	await expect(reports).toContainText('Exempelkonsult AB');
+	await expect(reports).toContainText('Kund A');
+	// The internal codes are the employer's, and the settings do not offer the move.
+	await page.goto('/#/installningar');
+	await expect(page.getByRole('heading', { name: 'Kunder' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Byt till rapport per mottagare' })).toBeHidden();
+	await page.getByRole('link', { name: /^Arbetsgivaren/ }).click();
+	await expect(page.getByText('Internmöte').first()).toBeVisible();
 });

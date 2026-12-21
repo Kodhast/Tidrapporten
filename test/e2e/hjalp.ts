@@ -73,7 +73,7 @@ export const stored = async (
 };
 
 /** The common fields, so that the app can update a seeded document under the rules. */
-const meta = () => ({ schemaVersion: 1, createdAt: new Date(), updatedAt: new Date() });
+export const meta = () => ({ schemaVersion: 1, createdAt: new Date(), updatedAt: new Date() });
 
 /** A made-up assignment with codes, from 2026 on, at 100 % and an eight-hour day. */
 export const seedAssignment = async (
@@ -82,7 +82,8 @@ export const seedAssignment = async (
 	codes: string[],
 	id = 'a1',
 	name = 'Exempeluppdraget',
-	standardDay: Record<string, string>[] = []
+	standardDay: Record<string, string>[] = [],
+	parties: { employerId?: string; customerId?: string } = {}
 ) => {
 	await seed(request, user, `assignments/${id}`, {
 		name,
@@ -94,6 +95,7 @@ export const seedAssignment = async (
 		archived: false,
 		order: 0,
 		lastChangeId: null,
+		...parties,
 		...meta()
 	});
 	for (const [order, codeName] of codes.entries()) {

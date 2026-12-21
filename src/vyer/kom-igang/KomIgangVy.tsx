@@ -17,6 +17,7 @@ import {
 } from '../../domain/installningar.ts';
 import {
 	assignmentStepErrors,
+	employmentScope,
 	mondayOfDate,
 	startDocuments,
 	type StartAnswers,
@@ -41,6 +42,7 @@ const firstAnswers = (today: IsoDate): StartAnswers => {
 	const { name, scope, workday, openingFlex } = assignmentForm(null, today);
 	return {
 		employerName: '',
+		employmentScope: '100',
 		suggestionMode: 'fillNorm',
 		customerName: '',
 		customerReceives: true,
@@ -70,7 +72,7 @@ export function KomIgangVy({ today: givenToday, online, onSave }: KomIgangVyProp
 	const hasCustomer = answers.customerName !== null;
 
 	const done = [
-		nameError(answers.employerName) === null,
+		nameError(answers.employerName) === null && employmentScope(answers.employmentScope) !== null,
 		!hasCustomer || nameError(answers.customerName ?? '') === null,
 		Object.keys(assignmentErrors).length === 0,
 		answers.codes.length > 0
@@ -94,15 +96,25 @@ export function KomIgangVy({ today: givenToday, online, onSave }: KomIgangVyProp
 				<>
 					<section className="sektion">
 						<p className="kh-text-body">
-							Vem är du anställd hos? Arbetsgivaren kan ha flera uppdrag. Den blir första mottagare
-							i vart och ett, och flexen räknas mot den.
+							Vem är du anställd hos? Arbetsgivaren kan ha flera uppdrag och får en tidrapport för
+							dem alla. Flexen räknas mot anställningen.
 						</p>
 						<TextField
 							label="Arbetsgivare"
 							value={answers.employerName}
 							onChange={(employerName) => set({ employerName })}
 						/>
-						<h2 className="kh-text-section-title">Veckorapporten till arbetsgivaren</h2>
+						<TextField
+							label="Anställningens omfattning"
+							suffix="%"
+							inputMode="numeric"
+							value={answers.employmentScope}
+							onChange={(employmentScope) => set({ employmentScope })}
+							errorMessage={
+								employmentScope(answers.employmentScope) === null ? 'Mellan 1 och 100 %' : undefined
+							}
+						/>
+						<h2 className="kh-text-section-title">Tidrapporten till arbetsgivaren</h2>
 						<SegmentedChoice
 							aria-label="Förslag"
 							options={(['fillNorm', 'actualQuarter'] as const).map((v) => ({
@@ -140,15 +152,17 @@ export function KomIgangVy({ today: givenToday, online, onSave }: KomIgangVyProp
 								/>
 								<div className="kh-card radlista">
 									<SwitchRow
-										title="Kunden får också veckorapporten"
-										subtitle="Blir mottagare 2, efter arbetsgivaren"
+										title="Kunden får en egen tidrapport"
+										subtitle="Med tiden i kundens uppdrag"
 										isSelected={answers.customerReceives}
 										onChange={(customerReceives) => set({ customerReceives })}
 									/>
 								</div>
 							</>
 						)}
-						<p className="kh-text-item-subtitle dampad">Ingen kund passar för interna uppdrag.</p>
+						<p className="kh-text-item-subtitle dampad">
+							Internt arbete hos arbetsgivaren har egna tidkoder och behöver inget uppdrag.
+						</p>
 					</section>
 					{next}
 				</>
