@@ -11,7 +11,7 @@ import {
 	type DayPauses
 } from './pauser.ts';
 import { longDate } from './installningar.ts';
-import { isWithinAssignment, QUARTER } from './norm.ts';
+import { isWithinAssignment, normMinutes, QUARTER } from './norm.ts';
 import { isPause, sortedSlots } from './standarddag.ts';
 import { addDays, atLocalTime, clockOf, clockToMinutes, dateOf, minutesToClock } from './tid.ts';
 import type {
@@ -371,45 +371,69 @@ export interface AbsenceDays {
 	dates: IsoDate[];
 	/** Workdays passed over because they already have time or absence. */
 	taken: IsoDate[];
-	/** Workdays passed over because they are before the assignment starts. */
+	/** Workdays passed over because they are before the assignment starts (each of them). */
 	outside: IsoDate[];
-	/** The assignment's last day, when it ends before all the days were found. */
+	/** The last day of the assignments, when they all end before all the days were found. */
 	ended: IsoDate | null;
 }
 
 /**
  * The workdays whole-day absence is added on, from `start` and `count` of them (issue 118):
  * weekends, holidays, free eves and the owner's days off are passed over (`isDayOff`), and so are
- * days outside the assignment and days that already have an entry, so that nothing is written
- * over. Those do not count. Stops at the assignment's end and after the horizon.
+ * days outside the assignments and days that already have an entry, so that nothing is written
+ * over. Those do not count. Stops at the assignments' end and after the horizon. Several
+ * assignments are those of one employer (ADR 0024): a day counts when it is within any of them.
  */
 export const absenceDays = (
 	start: IsoDate,
 	count: number,
-	assignment: Assignment,
+	assignments: readonly Assignment[],
 	freeDays: FreeDays,
 	entries: readonly Entry[]
 ): AbsenceDays => {
+	const end = assignments.reduce<IsoDate | null>(
+		(last, a) => (last === null || a.endDate === null ? null : a.endDate > last ? a.endDate : last),
+		assignments[0]?.endDate ?? null
+	);
 	const result: AbsenceDays = { dates: [], taken: [], outside: [], ended: null };
 	const wanted = Math.min(Math.max(count, 1), ABSENCE_DAYS_MAX);
 	for (let i = 0; i < ABSENCE_DAYS_HORIZON && result.dates.length < wanted; i++) {
 		const date = addDays(start, i);
 		if (isDayOff(date, freeDays)) continue;
-		if (assignment.endDate !== null && date > assignment.endDate) {
-			result.ended = assignment.endDate;
+		if (end !== null && date > end) {
+			result.ended = end;
 			break;
 		}
-		if (!isWithinAssignment(assignment, date)) result.outside.push(date);
+		if (!assignments.some((a) => isWithinAssignment(a, date))) result.outside.push(date);
 		else if (entries.some((e) => isOnDay(e, date))) result.taken.push(date);
 		else result.dates.push(date);
 	}
 	return result;
 };
 
+/**
+ * The assignments whole-day absence goes on that day (ADR 0024): each of the employer's
+ * assignments with a norm the day, so that the absence is shared as their scopes say. The
+ * internal one, at 0 %, gets none. The chosen assignment alone when it has no employer or when
+ * none has a norm.
+ */
+export const absenceAssignments = (
+	assignments: readonly Assignment[],
+	chosen: Assignment,
+	date: IsoDate,
+	freeDays: FreeDays
+): Assignment[] => {
+	if (chosen.employerId === null) return [chosen];
+	const shared = assignments.filter(
+		(a) => !a.archived && a.employerId === chosen.employerId && normMinutes(a, date, freeDays) > 0
+	);
+	return shared.length > 0 ? shared : [chosen];
+};
+
 const monthName = new Intl.DateTimeFormat('sv-SE', { month: 'long', timeZone: 'UTC' });
 
 /** `a, b och c`. */
-const listed = (items: readonly string[]): string =>
+export const listed = (items: readonly string[]): string =>
 	items.length < 2 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} och ${items.at(-1)}`;
 
 /** Days in words, month by month: `21, 22 och 23 december`, `30 och 31 december, 2 januari`. */

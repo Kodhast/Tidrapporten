@@ -3,6 +3,13 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 1.31.0
+
+- Heldagsfrånvaro läggs på anställningen (beslut 0024, issue 158), för konton vars mottagare
+  flyttats till det nya flödet: ny frånvaro för hela dagen hamnar på vart och ett av
+  arbetsgivarens uppdrag som har arbetstid den dagen, så att den delas efter omfattningen. Arket
+  säger vilka uppdrag det blir. Övriga konton ser ingen skillnad.
+
 ## 1.30.0
 
 - Låsning och flex per period i vyerna (beslut 0024, issue 156), för konton vars mottagare

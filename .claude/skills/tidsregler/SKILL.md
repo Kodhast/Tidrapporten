@@ -59,6 +59,11 @@ minutgränser så att delarna summerar exakt.
 En frånvarotyp som inte finns i listan räknas som `fillsNorm`. Hel dags frånvaro på en ledig
 dag ger 0.
 
+Hel dags frånvaro på anställningen (beslut 0024, `absenceAssignments` i `dag.ts`): en post per
+uppdrag hos arbetsgivaren som har norm den dagen; det interna uppdraget (0 %) får ingen. Exempel:
+två uppdrag på 50 % av 8 h får 4 h var, tillsammans anställningens 8 h. Saknar alla norm, eller
+uppdraget arbetsgivare, läggs frånvaron på det valda uppdraget.
+
 ## Flex (`flex.ts`)
 
 - **Öppen vecka** (första mottagarens rapport saknas eller är `draft`): faktisk tid minus normen

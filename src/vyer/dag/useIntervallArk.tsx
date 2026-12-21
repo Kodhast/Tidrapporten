@@ -9,8 +9,19 @@ import { saveEntries, saveEntry } from '../../data/skrivning.ts';
 import type { Span } from '../../domain/intervall.ts';
 import { timerCodeGroups, type CodeChoice } from '../../domain/timer.ts';
 import type { AbsenceType, Assignment, Entry, Id, IsoDate, TimeCode } from '../../domain/types.ts';
+import { usesReceivers } from '../../domain/mottagare.ts';
 import { IntervallArk } from './IntervallArk';
 import { withWeeks, type LockSource } from '../../domain/lasning.ts';
+
+/**
+ * Every assignment when whole-day absence is on the employment: the account has receivers on the
+ * top level (ADR 0024), which the locks carry. Otherwise undefined, and absence is as before.
+ */
+export const employmentOf = (
+	locks: LockSource,
+	assignments: readonly Assignment[]
+): readonly Assignment[] | undefined =>
+	'weeks' in locks && usesReceivers(locks.periods.receivers) ? assignments : undefined;
 
 export interface IntervallArkInput {
 	db: Firestore;
@@ -101,18 +112,15 @@ export function useIntervallArk(input: IntervallArkInput) {
 				)
 			}
 			ahead={ahead}
-			onSaveDays={(entry, dates, reason) =>
+			employment={employmentOf(input.reports, assignments)}
+			onSaveDays={(entries, reason) =>
 				input.write(() =>
 					saveEntries(
 						db,
 						uid,
-						dates.map((date, i) => [
+						entries.map((entry, i) => [
 							null,
-							{
-								...entry,
-								id: i === 0 ? entry.id : newEntryId(db, uid),
-								time: { kind: 'allDay', date }
-							}
+							{ ...entry, id: i === 0 ? entry.id : newEntryId(db, uid) }
 						]),
 						ahead?.reports ?? [],
 						reason

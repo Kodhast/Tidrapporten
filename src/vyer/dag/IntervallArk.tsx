@@ -17,11 +17,14 @@ import {
 import { useState } from 'react';
 import {
 	ABSENCE_DAYS_MAX,
+	absenceAssignments,
 	absenceDays,
 	ACTUAL_TIME_STEP,
 	datesLabel,
 	dayName,
 	endWheelStart,
+	isOnDay,
+	listed,
 	overlapFix,
 	overlapping,
 	parseSpan,
@@ -32,7 +35,7 @@ import type { Span } from '../../domain/intervall.ts';
 import { entryChange, type LockSource } from '../../domain/lasning.ts';
 import { clockOf, dateOf } from '../../domain/tid.ts';
 import type { CodeGroup } from '../../domain/timer.ts';
-import type { AbsenceType, Entry, Id, IsoDate } from '../../domain/types.ts';
+import type { AbsenceType, Assignment, Entry, Id, IsoDate } from '../../domain/types.ts';
 import { OfflineIcon, WarningIcon } from '../ikoner';
 
 export interface IntervallArkProps {
@@ -69,8 +72,17 @@ export interface IntervallArkProps {
 	 * Without it, or while it loads, the sheet adds one day.
 	 */
 	ahead?: (Omit<DaysAhead, 'reports'> & { reports: LockSource }) | null;
-	/** Adds the entry's absence on each of the days, with the reason when a week is sent. */
-	onSaveDays?: (entry: Entry, dates: IsoDate[], reason: string) => void;
+	/**
+	 * Adds whole-day absence as several entries, one per day and assignment, with the reason when
+	 * a week or a period is sent. The entries carry the new entry's id; the caller gives each its
+	 * own.
+	 */
+	onSaveDays?: (entries: Entry[], reason: string) => void;
+	/**
+	 * Every assignment, for an account whose absence is on the employment (ADR 0024): a new
+	 * whole-day absence then goes on each of the employer's assignments with a norm that day.
+	 */
+	employment?: readonly Assignment[];
 }
 
 /** The longest note the rules take (ADR 0012). */
@@ -165,24 +177,50 @@ export function IntervallArk(props: IntervallArkProps) {
 
 	// Several days: only for a new whole-day absence, once the days ahead are known.
 	const ahead = !entry && allDay ? (props.ahead ?? null) : null;
+	// On the employment (ADR 0024) the absence belongs to the employer's assignments together.
+	const employerId = group?.assignment.employerId ?? null;
+	const sharing = ahead !== null && props.employment !== undefined && employerId !== null;
+	const employed = !group
+		? []
+		: sharing
+			? props.employment!.filter((a) => !a.archived && a.employerId === employerId)
+			: [group.assignment];
 	const several =
 		ahead && group && form.days > 1
-			? absenceDays(date, form.days, group.assignment, ahead.freeDays, ahead.entries)
+			? absenceDays(date, form.days, employed, ahead.freeDays, ahead.entries)
 			: null;
-	const onDays = (target: Entry, dates: IsoDate[]) =>
-		dates.map((d): Entry => ({ ...target, time: { kind: 'allDay', date: d } }));
+	// A day's absence goes on each of them with a norm that day. Another assignment than the
+	// chosen one is passed over when it already has an entry the day, so nothing is doubled.
+	const sharedOn = (d: IsoDate): Assignment[] =>
+		!group || !sharing
+			? employed
+			: absenceAssignments(employed, group.assignment, d, ahead.freeDays).filter(
+					(a) =>
+						a.id === group.assignment.id ||
+						!ahead.entries.some((e) => e.assignmentId === a.id && isOnDay(e, d))
+				);
+	// With one employer there is nothing to choose once the absence is shared.
+	const noChoice = sharing && groups.every((g) => g.assignment.employerId === employerId);
+	// One entry per day and assignment.
+	const many =
+		after && (several || sharing)
+			? (several ? several.dates : [date]).flatMap((d) =>
+					sharedOn(d).map((a): Entry => ({
+						...after,
+						assignmentId: a.id,
+						time: { kind: 'allDay', date: d }
+					}))
+				)
+			: null;
 
 	const logged = (target: Entry | null) => entryChange(entry, target, props.reports).logged;
 	// A change in a sent week is logged with a reason, and needs the network so that the log goes
 	// with it (the batch would otherwise be queued without anyone knowing).
 	// What locks the days: the sent weeks they fall in, so that the sheet can say which need the
 	// reason, and whether a sent period does (ADR 0024).
-	const dayChanges =
-		several && after
-			? onDays(after, several.dates).map((e) => entryChange(null, e, ahead!.reports))
-			: [];
+	const dayChanges = many ? many.map((e) => entryChange(null, e, ahead!.reports)) : [];
 	const sentWeeks = [...new Set(dayChanges.flatMap((c) => (c.week ? [c.week] : [])))];
-	const locked = several
+	const locked = many
 		? dayChanges.some((c) => c.logged)
 		: logged(after) ||
 			(entry !== null && logged(null)) ||
@@ -190,8 +228,15 @@ export function IntervallArk(props: IntervallArkProps) {
 	const blocked = locked && !props.online;
 	const reasonMissing = locked && form.reason.trim() === '';
 
+	// The assignments the absence is added on, over all the days.
+	const sharedNames = sharing
+		? employed.filter((a) => many?.some((e) => e.assignmentId === a.id)).map((a) => a.name)
+		: [];
+	// On the employment, which assignments get the absence is known once the days ahead are.
+	const waiting = !entry && allDay && props.employment !== undefined && !props.ahead;
+
 	const save = (target: Entry | null) => {
-		if (several && target) props.onSaveDays?.(target, several.dates, form.reason.trim());
+		if (many && target) props.onSaveDays?.(many, form.reason.trim());
 		else props.onSave(entry, target, form.reason.trim(), target ? fixes : []);
 		onOpenChange(false);
 	};
@@ -218,7 +263,7 @@ export function IntervallArk(props: IntervallArkProps) {
 					)}
 					<Button
 						variant="primary"
-						isDisabled={!after || count === 0 || blocked || reasonMissing}
+						isDisabled={!after || count === 0 || blocked || reasonMissing || waiting}
 						onPress={() => save(after)}
 					>
 						{several ? `Lägg in ${count} ${count === 1 ? 'dag' : 'dagar'}` : 'Spara'}
@@ -261,6 +306,11 @@ export function IntervallArk(props: IntervallArkProps) {
 							.map((w) => Number(w.slice(6)))
 							.join(', ')}, som är skickad${sentWeeks.length === 1 ? '' : 'e'}.`}
 					{locked && sentWeeks.length === 0 && ' Skäl krävs: en dag ligger i en skickad period.'}
+				</p>
+			)}
+			{sharedNames.length > 1 && (
+				<p className="kh-text-item-subtitle dampad">
+					Läggs på {listed(sharedNames)}, efter omfattningen.
 				</p>
 			)}
 			{!allDay && (
@@ -308,7 +358,7 @@ export function IntervallArk(props: IntervallArkProps) {
 					}
 				/>
 			)}
-			{groups.length > 1 && (
+			{groups.length > 1 && !noChoice && (
 				<section className="sektion">
 					<span className="kh-text-caption dampad" id="uppdrag-rubrik">
 						UPPDRAG
