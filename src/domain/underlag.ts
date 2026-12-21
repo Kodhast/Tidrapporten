@@ -1,6 +1,7 @@
 // The basis for a week (issue 25, interview #3 point 7): actual against reported time per
 // receiver, the intervals day by day and the week's change log, for the screen and for printing.
 import { dayRows, daySum, spanLabel, type DayRow } from './dag.ts';
+import { isClosed, spansOverlap } from './rapportperiod.ts';
 import { daysOfWeek } from './tid.ts';
 import type {
 	ChangeAction,
@@ -8,6 +9,8 @@ import type {
 	Entry,
 	IsoDate,
 	IsoWeek,
+	Receiver,
+	Report,
 	Minutes,
 	UtcMillis
 } from './types.ts';
@@ -26,6 +29,42 @@ export interface ReceiverBasis {
 	/** Reported minus actual; null while the report is not sent. */
 	difference: Minutes | null;
 }
+
+/**
+ * The receivers' sent and unlocked reports per period (ADR 0024) that share a day with the week,
+ * in the receivers' order and then by day: the actual time is the one the report was sent with.
+ * `label` names a period.
+ */
+export const periodBasis = (
+	receivers: readonly Receiver[],
+	reports: readonly Report[],
+	week: IsoWeek,
+	label: (from: IsoDate, to: IsoDate) => string
+): ReceiverBasis[] => {
+	const dates = daysOfWeek(week);
+	const span = { from: dates[0]!, to: dates[6]! };
+	return [...receivers]
+		.sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
+		.flatMap((receiver) =>
+			reports
+				.filter((r) => r.receiverId === receiver.id && isClosed(r) && spansOverlap(r, span))
+				.sort((a, b) => a.from.localeCompare(b.from))
+				.map((r): ReceiverBasis => {
+					const reported = linesMinutes(r.lines);
+					const actual = r.snapshot?.actualMinutes ?? 0;
+					return {
+						key: r.id,
+						assignmentName: receiver.name,
+						receiverName: label(r.from, r.to),
+						actual,
+						reported,
+						sentAt: r.snapshot?.sentAt ?? null,
+						unlocked: r.status === 'unlocked',
+						difference: reported - actual
+					};
+				})
+		);
+};
 
 /**
  * Every receiver of an assignment with time in the week, or with a stored report, in the week's
@@ -50,6 +89,15 @@ export const receiverBasis = (view: WeekView): ReceiverBasis[] =>
 				};
 			})
 	);
+
+/**
+ * The basis of an account with receivers per period (ADR 0024): its period reports, and the
+ * weekly reports sent before the move, which stay as they were sent.
+ */
+export const movedBasis = (periods: readonly ReceiverBasis[], view: WeekView): ReceiverBasis[] => [
+	...periods,
+	...receiverBasis(view).filter((r) => r.reported !== null)
+];
 
 export interface DayBasis {
 	date: IsoDate;

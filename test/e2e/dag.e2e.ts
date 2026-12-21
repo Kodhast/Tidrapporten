@@ -239,7 +239,7 @@ test('a correction in a sent week needs a reason and is logged', async ({ page, 
 
 	await page.getByRole('button', { name: /08:00–16:00/ }).click();
 	const sheet = page.getByRole('dialog', { name: 'Ändra intervall' });
-	await expect(sheet.getByText('Veckan är skickad')).toBeVisible();
+	await expect(sheet.getByText('Tiden är skickad')).toBeVisible();
 	await pickTime(page, sheet, 'Slut', '16:30');
 	const save = sheet.getByRole('button', { name: 'Spara' });
 	await expect(save).toBeDisabled();

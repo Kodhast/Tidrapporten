@@ -65,7 +65,12 @@ vi.mock('../../data/reports.ts', () => ({
 
 const writes = vi.hoisted(() => {
 	class PeriodTakenError extends Error {}
-	return { saveDraft: vi.fn(), sendPeriodReport: vi.fn(), PeriodTakenError };
+	return {
+		saveDraft: vi.fn(),
+		sendPeriodReport: vi.fn(),
+		unlockPeriodReport: vi.fn(),
+		PeriodTakenError
+	};
 });
 vi.mock('../../data/periodrapporter.ts', () => ({
 	...writes,
@@ -115,6 +120,7 @@ beforeEach(() => {
 	vi.spyOn(Date, 'now').mockReturnValue(NOW);
 	writes.saveDraft.mockReset().mockResolvedValue(undefined);
 	writes.sendPeriodReport.mockReset().mockResolvedValue(undefined);
+	writes.unlockPeriodReport.mockReset().mockResolvedValue(undefined);
 	feeds.collections.clear();
 	feeds.entries = [];
 	feeds.breaks = [];
@@ -367,6 +373,111 @@ describe('RapporteraRutt', () => {
 		expect(screen.getByRole('link', { name: 'Underlag för veckan' }).getAttribute('href')).toBe(
 			'#/underlag/2026-W51'
 		);
+	});
+
+	const sentWeek = (status: 'sent' | 'unlocked' = 'sent') =>
+		receiverReport('2026-12-14', '2026-12-20', status, {
+			mode: 'actualQuarter',
+			lines: [{ rowId: 'R-arbete', minutesPerDay: [480, 480, 480, 480, 0, 0, 0] }],
+			overrides: [{ rowId: 'R-arbete', date: '2026-12-14', minutes: 480 }],
+			byAssignment: { a1: 1920 },
+			snapshot: {
+				sentAt: at('2026-12-20', '21:40'),
+				receiverName: 'Exempelkonsult AB',
+				rowNames: { 'R-arbete': 'Arbete' },
+				assignmentNames: { a1: 'Uppdrag A' },
+				actualMinutes: 2040
+			}
+		});
+
+	it('unlocks a sent period with a reason', async () => {
+		const user = userEvent.setup();
+		const sent = sentWeek();
+		render(guide());
+		feed([before, sent]);
+		await user.click(screen.getByRole('button', { name: 'Lås upp' }));
+		const dialog = screen.getByRole('alertdialog', { name: 'Lås upp rapporten?' });
+		expect(within(dialog).getByRole('button', { name: 'Lås upp' }).hasAttribute('disabled')).toBe(
+			true
+		);
+		await user.type(within(dialog).getByLabelText(/Skäl/), 'Fel dag');
+		await user.click(within(dialog).getByRole('button', { name: 'Lås upp' }));
+		expect(writes.unlockPeriodReport).toHaveBeenCalledWith(db, 'testperson-1', sent, 'Fel dag');
+	});
+
+	it('opens an unlocked period on the report, keeps changes here and sends it again', async () => {
+		const user = userEvent.setup();
+		const unlocked = sentWeek('unlocked');
+		render(guide());
+		feed([before, unlocked]);
+		expect(
+			screen.getByText('Ändringarna loggas när rapporten markeras som skickad igen.')
+		).toBeTruthy();
+		expect(screen.getByRole('heading', { name: 'Exempelkonsult AB:s tidrapport' })).toBeTruthy();
+		// The cell changed before the first send is still changed; another one is changed now.
+		expect(screen.getByRole('button', { name: /^Arbete mån 14 dec/ }).textContent).toBe('8');
+		await user.click(screen.getByRole('button', { name: /^Arbete tis 15 dec/ }));
+		const sheet = screen.getByRole('dialog', { name: 'Arbete' });
+		await user.click(within(sheet).getByRole('button', { name: 'Minska Timmar' }));
+		await user.click(within(sheet).getByRole('button', { name: 'Klar' }));
+		expect(writes.saveDraft).not.toHaveBeenCalled();
+		expect(screen.getByRole('button', { name: /^Arbete tis 15 dec/ }).textContent).toBe('8,25');
+
+		await user.click(screen.getByRole('button', { name: 'Markera som skickad' }));
+		const [, , again, stored] = writes.sendPeriodReport.mock.calls[0]!;
+		expect(again).toMatchObject({
+			id: 'm1_2026-12-14',
+			status: 'sent',
+			lines: [{ rowId: 'R-arbete', minutesPerDay: [480, 495, 510, 510, 0, 0, 0] }]
+		});
+		expect(stored).toBe(unlocked);
+	});
+
+	it('asks before the guide is left with unsent changes to an unlocked period', async () => {
+		const user = userEvent.setup();
+		render(guide());
+		feed([before, sentWeek('unlocked')]);
+		await user.click(screen.getByRole('button', { name: /^Arbete tis 15 dec/ }));
+		const sheet = screen.getByRole('dialog', { name: 'Arbete' });
+		await user.click(within(sheet).getByRole('button', { name: 'Minska Timmar' }));
+		await user.click(within(sheet).getByRole('button', { name: 'Klar' }));
+		await user.click(screen.getByRole('button', { name: 'Tillbaka' }));
+		await user.click(screen.getByRole('button', { name: 'Tillbaka' }));
+		expect(screen.getByRole('alertdialog', { name: 'Lämna utan att skicka?' })).toBeTruthy();
+	});
+
+	it('drops the changes to an unlocked period when it is unlocked again elsewhere', async () => {
+		const user = userEvent.setup();
+		render(guide());
+		feed([before, sentWeek('unlocked')]);
+		await user.click(screen.getByRole('button', { name: /^Arbete tis 15 dec/ }));
+		const sheet = screen.getByRole('dialog', { name: 'Arbete' });
+		await user.click(within(sheet).getByRole('button', { name: 'Minska Timmar' }));
+		await user.click(within(sheet).getByRole('button', { name: 'Klar' }));
+		expect(screen.getByRole('button', { name: /^Arbete tis 15 dec/ }).textContent).toBe('8,25');
+		feed([before, { ...sentWeek('unlocked'), lastChangeId: 'another-change' }]);
+		expect(screen.getByRole('button', { name: /^Arbete tis 15 dec/ }).textContent).toBe('8,5');
+	});
+
+	it('goes on to the customer’s period once the employer’s is sent', () => {
+		const m2 = scopedReceiver({
+			id: 'm2',
+			name: 'Kund A',
+			scope: { kind: 'customer', id: 'k1' },
+			rows: [{ id: 'K1', name: 'Konsulttid' }],
+			mapping: { c1: 'K1' },
+			breakAtMonthEnd: false,
+			order: 1
+		});
+		const beforeCustomer = receiverReport('2026-12-07', '2026-12-13', 'sent', {
+			receiverId: 'm2',
+			id: 'm2_2026-12-07'
+		});
+		render(guide());
+		feed([before, beforeCustomer, sentWeek()], [m1, m2]);
+		const next = screen.getByRole('link', { name: 'Fortsätt till Kund A' });
+		expect(next.getAttribute('href')).toBe('#/rapportera/m2/2026-12-14');
+		expect(screen.getByRole('button', { name: 'Klar för nu' })).toBeTruthy();
 	});
 
 	it('does not send offline, and says why a send failed', async () => {

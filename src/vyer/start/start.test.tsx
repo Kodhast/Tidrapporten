@@ -242,7 +242,7 @@ describe('StartVy', () => {
 		expect(screen.getByText('Ingen anslutning')).toBeTruthy();
 		rerender(<StartVy {...props({ problem: 'blocked' })} />);
 		expect(screen.queryByText('Ingen anslutning')).toBeNull();
-		expect(screen.getByText('Veckan är skickad')).toBeTruthy();
+		expect(screen.getByText('Tiden är skickad')).toBeTruthy();
 		rerender(<StartVy {...props({ problem: 'failed' })} />);
 		expect(screen.getByText('Det gick inte att spara timern')).toBeTruthy();
 	});

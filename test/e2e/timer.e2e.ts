@@ -277,7 +277,7 @@ test('offline the timer cannot be stopped into a sent week', async ({ page, cont
 	await context.setOffline(true);
 	await expect(page.getByText('Ingen anslutning')).toBeVisible();
 	await stopButton(page).click();
-	await expect(page.getByText('Veckan är skickad')).toBeVisible();
+	await expect(page.getByText('Tiden är skickad')).toBeVisible();
 	await expect(stopButton(page)).toBeVisible();
 
 	// Online the stop goes through, with a log entry since the week is sent.

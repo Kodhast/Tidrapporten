@@ -429,7 +429,7 @@ describe('useStart', () => {
 			act(() => listeners.reports([report('2026-W48', 'sent', [0, 0, 0, 0, 0, 0, 0])]));
 			await user().click(screen.getByRole('button', { name: 'Ärende' }));
 			expect(writes.startOpenPause).not.toHaveBeenCalled();
-			expect(screen.getByText('Veckan är skickad')).toBeTruthy();
+			expect(screen.getByText('Tiden är skickad')).toBeTruthy();
 		});
 
 		it('counts the pause, comes back now, changes, deletes and stops it', async () => {
@@ -710,7 +710,7 @@ describe('useStart', () => {
 		act(() => listeners.reports([report('2026-W48', 'sent', [0, 0, 0, 0, 0, 0, 0])]));
 		await user().click(screen.getByRole('button', { name: 'Stoppa timern' }));
 		expect(writes.stopTimer).not.toHaveBeenCalled();
-		expect(screen.getByText('Veckan är skickad')).toBeTruthy();
+		expect(screen.getByText('Tiden är skickad')).toBeTruthy();
 	});
 
 	it('blocks a change of code into a sent week offline', async () => {
@@ -721,7 +721,7 @@ describe('useStart', () => {
 		await u.click(screen.getByRole('button', { name: /^Byt tidkod/ }));
 		await u.click(screen.getByRole('button', { name: /^Möten/ }));
 		expect(writes.switchTimer).not.toHaveBeenCalled();
-		expect(screen.getByText('Veckan är skickad')).toBeTruthy();
+		expect(screen.getByText('Tiden är skickad')).toBeTruthy();
 	});
 
 	it('says so when a write is refused', async () => {
@@ -846,9 +846,9 @@ describe('useStart', () => {
 		feed({ timer: running(at('2026-11-25', '08:05')) });
 		act(() => listeners.reports([report('2026-W48', 'sent', [0, 0, 0, 0, 0, 0, 0])]));
 		await user().click(screen.getByRole('button', { name: 'Stoppa timern' }));
-		expect(screen.getByText('Veckan är skickad')).toBeTruthy();
+		expect(screen.getByText('Tiden är skickad')).toBeTruthy();
 		rerender(<Harness online />);
-		expect(screen.queryByText('Veckan är skickad')).toBeNull();
+		expect(screen.queryByText('Tiden är skickad')).toBeNull();
 	});
 
 	it('moves the time on at each whole minute', () => {

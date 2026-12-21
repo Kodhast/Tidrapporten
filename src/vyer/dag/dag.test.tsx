@@ -357,9 +357,9 @@ describe('IntervallArk', () => {
 				{...sheet({ date: '2026-11-30', span, entries: [other], splitId: 'ny-2', reports, onSave })}
 			/>
 		);
-		expect(screen.queryByText('Veckan är skickad')).toBeNull();
+		expect(screen.queryByText('Tiden är skickad')).toBeNull();
 		await userEvent.click(screen.getByRole('button', { name: 'Dela det' }));
-		expect(screen.getByText('Veckan är skickad')).toBeTruthy();
+		expect(screen.getByText('Tiden är skickad')).toBeTruthy();
 		const save = screen.getByRole('button', { name: 'Spara' }) as HTMLButtonElement;
 		expect(save.disabled).toBe(true);
 		await userEvent.type(screen.getByLabelText('Skäl'), 'Natten');
@@ -672,9 +672,9 @@ describe('IntervallArk', () => {
 			const more = screen.getByRole('button', { name: 'Öka arbetsdagar' });
 			for (let i = 0; i < 3; i++) await userEvent.click(more);
 			// 24–27 November are in week 48; the fifth day, 30 November, would be in week 49.
-			expect(screen.queryByText('Veckan är skickad')).toBeNull();
+			expect(screen.queryByText('Tiden är skickad')).toBeNull();
 			await userEvent.click(more);
-			expect(screen.getByText('Veckan är skickad')).toBeTruthy();
+			expect(screen.getByText('Tiden är skickad')).toBeTruthy();
 			expect(screen.getByText(/Skäl krävs för vecka 49, som är skickad\.$/)).toBeTruthy();
 			const add = screen.getByRole('button', { name: 'Lägg in 5 dagar' }) as HTMLButtonElement;
 			expect(add.disabled).toBe(true);
@@ -697,7 +697,7 @@ describe('IntervallArk', () => {
 		const entry = work(DAY, '08:00', '09:00');
 		const reports = [report('2026-W48', 'sent', [0, 0, 0, 0, 0, 0, 0])];
 		render(<IntervallArk {...sheet({ entry, reports, onSave })} />);
-		expect(screen.getByText('Veckan är skickad')).toBeTruthy();
+		expect(screen.getByText('Tiden är skickad')).toBeTruthy();
 		const remove = screen.getByRole('button', { name: 'Radera' }) as HTMLButtonElement;
 		expect(remove.disabled).toBe(true);
 		await userEvent.type(screen.getByLabelText('Skäl'), 'Glömde mötet');
@@ -710,7 +710,7 @@ describe('IntervallArk', () => {
 		const reports = [report('2026-W48', 'sent', [0, 0, 0, 0, 0, 0, 0])];
 		render(<IntervallArk {...sheet({ entry, reports, online: false })} />);
 		expect(
-			screen.getByText('En ändring i en skickad vecka sparas bara med nät, så att den loggas.')
+			screen.getByText('En ändring i skickad tid sparas bara med nät, så att den loggas.')
 		).toBeTruthy();
 		expect((screen.getByRole('button', { name: 'Spara' }) as HTMLButtonElement).disabled).toBe(
 			true

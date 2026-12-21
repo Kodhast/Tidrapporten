@@ -137,7 +137,7 @@ export function useRadera(input: RaderaInput) {
 				<Stodtext>
 					{blocked
 						? 'Det här sparas bara med nät. Försök igen när nätet är tillbaka.'
-						: 'Veckan är skickad: raderingen skrivs i ändringsloggen med skälet.'}
+						: 'Tiden är skickad: raderingen skrivs i ändringsloggen med skälet.'}
 				</Stodtext>
 			)}
 		</ConfirmDialog>
