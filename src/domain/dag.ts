@@ -11,7 +11,7 @@ import {
 	type DayPauses
 } from './pauser.ts';
 import { longDate } from './installningar.ts';
-import { isWithinAssignment, QUARTER } from './norm.ts';
+import { isWithinAssignment, normMinutes, QUARTER } from './norm.ts';
 import { isPause, sortedSlots } from './standarddag.ts';
 import { addDays, atLocalTime, clockOf, clockToMinutes, dateOf, minutesToClock } from './tid.ts';
 import type {
@@ -406,10 +406,29 @@ export const absenceDays = (
 	return result;
 };
 
+/**
+ * The assignments whole-day absence goes on that day (ADR 0024): each of the employer's
+ * assignments with a norm the day, so that the absence is shared as their scopes say. The
+ * internal one, at 0 %, gets none. The chosen assignment alone when it has no employer or when
+ * none has a norm.
+ */
+export const absenceAssignments = (
+	assignments: readonly Assignment[],
+	chosen: Assignment,
+	date: IsoDate,
+	freeDays: FreeDays
+): Assignment[] => {
+	if (chosen.employerId === null) return [chosen];
+	const shared = assignments.filter(
+		(a) => !a.archived && a.employerId === chosen.employerId && normMinutes(a, date, freeDays) > 0
+	);
+	return shared.length > 0 ? shared : [chosen];
+};
+
 const monthName = new Intl.DateTimeFormat('sv-SE', { month: 'long', timeZone: 'UTC' });
 
 /** `a, b och c`. */
-const listed = (items: readonly string[]): string =>
+export const listed = (items: readonly string[]): string =>
 	items.length < 2 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} och ${items.at(-1)}`;
 
 /** Days in words, month by month: `21, 22 och 23 december`, `30 och 31 december, 2 januari`. */

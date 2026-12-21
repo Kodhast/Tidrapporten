@@ -486,8 +486,13 @@ describe('IntervallArk', () => {
 			).toBeTruthy();
 			await userEvent.click(screen.getByRole('button', { name: 'Lägg in 3 dagar' }));
 			expect(onSaveDays).toHaveBeenCalledWith(
-				expect.objectContaining({ subject: { kind: 'absence', absenceTypeId: 'semester' } }),
-				['2026-11-24', '2026-11-26', '2026-11-27'],
+				['2026-11-24', '2026-11-26', '2026-11-27'].map((date) =>
+					expect.objectContaining({
+						assignmentId: 'a1',
+						subject: { kind: 'absence', absenceTypeId: 'semester' },
+						time: { kind: 'allDay', date }
+					})
+				),
 				''
 			);
 		});
@@ -512,7 +517,80 @@ describe('IntervallArk', () => {
 			expect(add.disabled).toBe(true);
 			await userEvent.type(screen.getByLabelText('Skäl'), 'Glömde semestern');
 			await userEvent.click(add);
-			expect(onSaveDays.mock.calls[0]![2]).toBe('Glömde semestern');
+			expect(onSaveDays.mock.calls[0]![1]).toBe('Glömde semestern');
+		});
+
+		describe('on the employment (ADR 0024)', () => {
+			const employment = [
+				assignment({ id: 'a1', name: 'Uppdrag A', employerId: 'e1' }),
+				assignment({ id: 'a2', name: 'Uppdrag B', employerId: 'e1', startDate: '2026-11-25' }),
+				assignment({ id: 'a3', name: 'Uppdrag C', employerId: 'e1' })
+			];
+			const employed = timerCodeGroups(
+				employment,
+				{ a1: [code('c1', { name: 'Utveckling' })], a3: [code('c7', { assignmentId: 'a3' })] },
+				DAY
+			);
+
+			it('adds one day on each assignment with a norm, and says which', async () => {
+				const onSave = vi.fn();
+				const onSaveDays = vi.fn();
+				render(
+					<IntervallArk
+						{...sheet({ groups: employed, ahead: ahead(), employment, onSave, onSaveDays })}
+					/>
+				);
+				expect(screen.getByRole('radiogroup', { name: 'UPPDRAG' })).toBeTruthy();
+				await wholeDay();
+				// Uppdrag B starts the day after.
+				expect(
+					screen.getByText('Läggs på Uppdrag A och Uppdrag C, efter omfattningen.')
+				).toBeTruthy();
+				expect(screen.queryByRole('radiogroup', { name: 'UPPDRAG' })).toBeNull();
+				await userEvent.click(screen.getByRole('button', { name: 'Spara' }));
+				expect(onSave).not.toHaveBeenCalled();
+				expect(onSaveDays.mock.calls[0]![0].map((e: Entry) => [e.assignmentId, e.time])).toEqual([
+					['a1', { kind: 'allDay', date: DAY }],
+					['a3', { kind: 'allDay', date: DAY }]
+				]);
+			});
+
+			it('shares each of several days by the norm that day', async () => {
+				const onSaveDays = vi.fn();
+				render(
+					<IntervallArk {...sheet({ groups: employed, ahead: ahead(), employment, onSaveDays })} />
+				);
+				await wholeDay();
+				await userEvent.click(screen.getByRole('button', { name: 'Öka arbetsdagar' }));
+				await userEvent.click(screen.getByRole('button', { name: 'Lägg in 2 dagar' }));
+				expect(
+					onSaveDays.mock.calls[0]![0].map(
+						(e: Entry) => `${e.assignmentId} ${e.time.kind === 'allDay' ? e.time.date : ''}`
+					)
+				).toEqual([
+					'a1 2026-11-24',
+					'a3 2026-11-24',
+					'a1 2026-11-25',
+					'a2 2026-11-25',
+					'a3 2026-11-25'
+				]);
+			});
+
+			it('saves as before with one assignment, and without the employment', async () => {
+				const onSave = vi.fn();
+				const { unmount } = render(
+					<IntervallArk {...sheet({ ahead: ahead(), employment: [employment[0]!], onSave })} />
+				);
+				await wholeDay();
+				expect(screen.queryByText(/^Läggs på/)).toBeNull();
+				await userEvent.click(screen.getByRole('button', { name: 'Spara' }));
+				expect(onSave.mock.calls[0]![1]).toMatchObject({ assignmentId: 'a1' });
+				unmount();
+				render(<IntervallArk {...sheet({ ahead: ahead(), onSave })} />);
+				await wholeDay();
+				expect(screen.queryByText(/^Läggs på/)).toBeNull();
+				expect(screen.getByRole('radiogroup', { name: 'UPPDRAG' })).toBeTruthy();
+			});
 		});
 
 		it('needs a reason when a day is in a sent week', async () => {
@@ -531,8 +609,8 @@ describe('IntervallArk', () => {
 			expect(add.disabled).toBe(true);
 			await userEvent.type(screen.getByLabelText('Skäl'), 'Glömde semestern');
 			await userEvent.click(add);
-			expect(onSaveDays.mock.calls[0]![1]).toHaveLength(5);
-			expect(onSaveDays.mock.calls[0]![2]).toBe('Glömde semestern');
+			expect(onSaveDays.mock.calls[0]![0]).toHaveLength(5);
+			expect(onSaveDays.mock.calls[0]![1]).toBe('Glömde semestern');
 		});
 	});
 

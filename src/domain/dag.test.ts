@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	ABSENCE_DAYS_MAX,
+	absenceAssignments,
 	absenceDays,
 	datesLabel,
 	dayName,
@@ -316,6 +317,55 @@ describe('a pause that has been (issue 115)', () => {
 			after: second
 		});
 		expect(gapNeighbours(rows, { start: at(DAY, '12:10'), end: at(DAY, '12:40') })).toBeNull();
+	});
+});
+
+describe('absenceAssignments (ADR 0024)', () => {
+	const none = freeDaysByDate([]);
+	const half = (id: string, overrides = {}) =>
+		assignment({
+			id,
+			employerId: 'e1',
+			terms: [{ from: '2026-01-01', scopePercent: 50, workdayMinutes: 480 }],
+			...overrides
+		});
+	const internal = assignment({
+		id: 'internt-e1',
+		employerId: 'e1',
+		internal: true,
+		terms: [{ from: '2026-01-01', scopePercent: 0, workdayMinutes: 480 }]
+	});
+	const ids = (list: { id: string }[]) => list.map((a) => a.id);
+
+	it("shares the day on the employer's assignments with a norm, not the internal one", () => {
+		// Two assignments at 50 %: 4 h each, the employment's 8 h together.
+		const all = [half('a1'), half('a2'), internal, half('a3', { employerId: 'e2' })];
+		expect(ids(absenceAssignments(all, all[0]!, '2026-11-24', none))).toEqual(['a1', 'a2']);
+		// Chosen through the internal assignment, the same two get it.
+		expect(ids(absenceAssignments(all, internal, '2026-11-24', none))).toEqual(['a1', 'a2']);
+	});
+
+	it('leaves out an assignment outside its dates, an archived one and one on a break', () => {
+		const ended = half('a2', { endDate: '2026-11-20' });
+		const archived = half('a3', { archived: true });
+		const onBreak = half('a4', {
+			terms: [
+				{ from: '2026-01-01', scopePercent: 50, workdayMinutes: 480 },
+				{ from: '2026-11-01', scopePercent: 0, workdayMinutes: 480 }
+			]
+		});
+		const all = [half('a1'), ended, archived, onBreak];
+		expect(ids(absenceAssignments(all, all[0]!, '2026-11-24', none))).toEqual(['a1']);
+		expect(ids(absenceAssignments(all, all[0]!, '2026-11-20', none))).toEqual(['a1', 'a2']);
+	});
+
+	it('keeps the chosen assignment without an employer, and when none has a norm', () => {
+		const old = assignment({ id: 'a9' });
+		expect(ids(absenceAssignments([old, half('a1')], old, '2026-11-24', none))).toEqual(['a9']);
+		// A Saturday: no norm anywhere.
+		expect(ids(absenceAssignments([half('a1'), half('a2')], internal, '2026-11-28', none))).toEqual(
+			['internt-e1']
+		);
 	});
 });
 

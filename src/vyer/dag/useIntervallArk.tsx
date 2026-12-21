@@ -9,6 +9,7 @@ import { saveEntries, saveEntry } from '../../data/skrivning.ts';
 import type { Span } from '../../domain/intervall.ts';
 import { timerCodeGroups, type CodeChoice } from '../../domain/timer.ts';
 import type { AbsenceType, Assignment, Entry, Id, IsoDate, TimeCode } from '../../domain/types.ts';
+import { usesReceivers } from '../../domain/mottagare.ts';
 import { IntervallArk } from './IntervallArk';
 import { withWeeks, type LockSource } from '../../domain/lasning.ts';
 
@@ -76,6 +77,9 @@ export function useIntervallArk(input: IntervallArkInput) {
 		reports: withWeeks(input.reports, weeksAhead.reports)
 	};
 
+	// The account has receivers on the top level (ADR 0024): the locks carry them.
+	const moved = 'weeks' in input.reports && usesReceivers(input.reports.periods.receivers);
+
 	const element = sheet && (
 		<IntervallArk
 			key={sheet.key}
@@ -101,18 +105,15 @@ export function useIntervallArk(input: IntervallArkInput) {
 				)
 			}
 			ahead={ahead}
-			onSaveDays={(entry, dates, reason) =>
+			employment={moved ? assignments : undefined}
+			onSaveDays={(entries, reason) =>
 				input.write(() =>
 					saveEntries(
 						db,
 						uid,
-						dates.map((date, i) => [
+						entries.map((entry, i) => [
 							null,
-							{
-								...entry,
-								id: i === 0 ? entry.id : newEntryId(db, uid),
-								time: { kind: 'allDay', date }
-							}
+							{ ...entry, id: i === 0 ? entry.id : newEntryId(db, uid) }
 						]),
 						ahead?.reports ?? [],
 						reason
