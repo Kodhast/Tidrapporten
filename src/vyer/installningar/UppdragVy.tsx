@@ -1,6 +1,14 @@
 // An assignment (mockup "Uppdrag"): name, the periods of scope (ADR 0021), opening balance, the internal
 // codes with billable, the employer and customer (ADR 0019), and the receivers in the chain.
-import { Button, buttonClass, Row, SwitchRow, TextField, TopBar } from '@kodhast/web-ui-react';
+import {
+	Button,
+	buttonClass,
+	Pill,
+	Row,
+	SwitchRow,
+	TextField,
+	TopBar
+} from '@kodhast/web-ui-react';
 import { useState } from 'react';
 import {
 	assignmentAfter,
@@ -12,6 +20,7 @@ import {
 	unmappedCodes,
 	type AssignmentForm
 } from '../../domain/installningar.ts';
+import { receiversOfAssignment, withCodePlaced } from '../../domain/mottagare.ts';
 import { DEFAULT_WORKDAY_MINUTES } from '../../domain/norm.ts';
 import { termsIn, type Periods } from '../../domain/perioder.ts';
 import { slotProblems } from '../../domain/standarddag.ts';
@@ -22,13 +31,22 @@ import type {
 	Employer,
 	IsoDate,
 	LegacyReceiver,
+	Receiver,
 	StandardDaySlot,
 	TimeCode
 } from '../../domain/types.ts';
 import type { CodeChange } from '../../data/installningar.ts';
+import type { ReceiverChange } from '../../data/periodrapporter.ts';
 import { goBackTo, href } from '../rutter.ts';
 import { ArchiveDelete, ChoiceRow, OfflineNotice, SaveFailed, useSave } from './delar';
-import { codeFromSheet, codeSubtitle, KodArk, type CodeSheet } from './KodArk';
+import {
+	codeFromSheet,
+	codeSubtitle,
+	KodArk,
+	placementLines,
+	rowsOfCode,
+	type CodeSheet
+} from './KodArk';
 import { Perioder } from './Perioder';
 import { Standarddag } from './Standarddag';
 
@@ -47,12 +65,21 @@ export interface UppdragVyProps {
 	nextOrder: number;
 	today: IsoDate;
 	online: boolean;
-	/** `receivers`: a new assignment's first receivers, from its employer and customer. */
+	/**
+	 * The receivers on the top level when the account has them (ADR 0024): the codes then show
+	 * and choose their rows at the receivers, and the chain of receivers is not shown.
+	 */
+	scoped?: readonly Receiver[];
+	/**
+	 * `receivers`: a new assignment's first receivers, from its employer and customer. `scoped`:
+	 * the receivers on the top level whose rows for the codes changed.
+	 */
 	onSave: (
 		before: Assignment | null,
 		after: Assignment,
 		codes: CodeChange[],
-		receivers: LegacyReceiver[]
+		receivers: LegacyReceiver[],
+		scoped: ReceiverChange[]
 	) => Promise<void>;
 	/** Deletes the assignment and all of it; gives the reason when it may not be deleted. */
 	onDelete: (id: Id) => Promise<string | null>;
@@ -69,6 +96,7 @@ export function UppdragVy({
 	receivers,
 	employers,
 	customers,
+	scoped,
 	nextOrder,
 	today,
 	online,
@@ -140,6 +168,19 @@ export function UppdragVy({
 	// The code sheet: a new code (id null) or one in the list being changed.
 	const [codeSheet, setCodeSheet] = useState<CodeSheet | null>(null);
 	const [customerReceives, setCustomerReceives] = useState(true);
+	// The rows chosen in the code sheet, by code and receiver; saved with the assignment.
+	const [rowChoice, setRowChoice] = useState<Record<Id, Readonly<Record<Id, Id | ''>>>>({});
+	const reportedTo = scoped
+		? receiversOfAssignment(scoped, {
+				id: assignment?.id ?? '',
+				employerId: form.employerId || null,
+				customerId: form.customerId || null
+			})
+		: [];
+	const rowsOf = (codeId: Id) => ({ ...rowsOfCode(codeId, reportedTo), ...rowChoice[codeId] });
+	const rowsChanged = codeList.some((c) =>
+		reportedTo.some((r) => rowsOf(c.id)[r.id] !== rowsOfCode(c.id, [r])[r.id])
+	);
 	const save = useSave();
 
 	// A new assignment needs an employer; one from before ADR 0019 may stay without.
@@ -156,7 +197,11 @@ export function UppdragVy({
 	const slotsChanged = JSON.stringify(slots) !== JSON.stringify(initialSlots);
 	const periodsChanged = JSON.stringify(periods) !== JSON.stringify(initialPeriods);
 	const dirty =
-		!sameForm(form, initialForm) || changedCodes.length > 0 || slotsChanged || periodsChanged;
+		!sameForm(form, initialForm) ||
+		changedCodes.length > 0 ||
+		slotsChanged ||
+		periodsChanged ||
+		rowsChanged;
 	// A pause left outside its pass when the pass changed is put right before saving (issue 104).
 	const slotsValid = slotProblems(slots).every((p) => p === null);
 	const canSave = online && read.values !== null && dirty && slotsValid && !save.pending;
@@ -179,8 +224,25 @@ export function UppdragVy({
 		}));
 		const employer = employers.find((e) => e.id === after.employerId);
 		const customer = customers.find((c) => c.id === after.customerId);
+		const scopedChanges = reportedTo.flatMap((receiver): ReceiverChange[] => {
+			const placed = codeList.reduce(
+				(r, code) =>
+					withCodePlaced(
+						r,
+						code,
+						after,
+						rowChoice[code.id]?.[receiver.id],
+						!code.archived && !codes.some((c) => c.id === code.id),
+						newId()
+					),
+				receiver
+			);
+			return JSON.stringify(placed) === JSON.stringify(receiver)
+				? []
+				: [{ before: receiver, after: placed }];
+		});
 		const firstReceivers =
-			!assignment && employer
+			!scoped && !assignment && employer
 				? receiversForNewAssignment(
 						after.id,
 						withParent.map((c) => c.after),
@@ -188,7 +250,9 @@ export function UppdragVy({
 						customerReceives ? (customer ?? null) : null
 					)
 				: [];
-		void save.run(() => onSave(assignment, after, withParent, firstReceivers));
+		void save
+			.run(() => onSave(assignment, after, withParent, firstReceivers, scopedChanges))
+			.then((saved) => saved && setRowChoice({}));
 	};
 
 	const applyCode = () => {
@@ -197,6 +261,7 @@ export function UppdragVy({
 		setCodeList((list) =>
 			codeSheet.id === null ? [...list, code] : list.map((c) => (c.id === code.id ? code : c))
 		);
+		if (codeSheet.rows) setRowChoice((choice) => ({ ...choice, [code.id]: codeSheet.rows! }));
 		setCodeSheet(null);
 	};
 	const sheetCode = codeList.find((c) => c.id === codeSheet?.id);
@@ -295,22 +360,48 @@ export function UppdragVy({
 					<h2 className="kh-text-section-title">Tidkoder</h2>
 					{codeList.length > 0 && (
 						<div className="kh-card radlista">
-							{codeList.map((c) => (
-								<Row
-									key={c.id}
-									title={c.name}
-									subtitle={codeSubtitle(c)}
-									inactive={c.archived}
-									navigates
-									onPress={() => setCodeSheet({ id: c.id, name: c.name, billable: c.billable })}
-								/>
-							))}
+							{codeList.map((c) => {
+								const isNew = !codes.some((saved) => saved.id === c.id);
+								const lines = placementLines(rowsOf(c.id), reportedTo, isNew);
+								// A saved code without a row at the employer is left out of its report.
+								const employer = reportedTo.find((r) => r.scope.kind === 'employer');
+								const noRow =
+									!c.archived && !isNew && employer !== undefined && !rowsOf(c.id)[employer.id];
+								return (
+									<Row
+										key={c.id}
+										title={c.name}
+										subtitle={
+											<>
+												{codeSubtitle(c)}
+												{lines.map((line) => (
+													<span key={line}>
+														<br />
+														{line}
+													</span>
+												))}
+											</>
+										}
+										inactive={c.archived}
+										trailing={noRow ? <Pill tone="ton-varning">Välj rad</Pill> : undefined}
+										navigates={!noRow}
+										onPress={() =>
+											setCodeSheet({
+												id: c.id,
+												name: c.name,
+												billable: c.billable,
+												rows: rowsOf(c.id)
+											})
+										}
+									/>
+								);
+							})}
 						</div>
 					)}
 					<div>
 						<Button
 							variant="text"
-							onPress={() => setCodeSheet({ id: null, name: '', billable: true })}
+							onPress={() => setCodeSheet({ id: null, name: '', billable: true, rows: {} })}
 						>
 							Lägg till tidkod
 						</Button>
@@ -319,64 +410,95 @@ export function UppdragVy({
 
 				<Standarddag slots={slots} codes={codeList} onChange={setSlots} />
 
-				<section className="sektion">
-					<h2 className="kh-text-section-title">Mottagare i ordning</h2>
-					{!assignment ? (
-						<>
-							{form.customerId !== '' && (
-								<div className="kh-card radlista">
-									<SwitchRow
-										title="Kunden får också veckorapporten"
-										subtitle="Blir mottagare 2, efter arbetsgivaren"
-										isSelected={customerReceives}
-										onChange={setCustomerReceives}
-									/>
-								</div>
-							)}
-							<p className="kh-text-item-subtitle dampad">
-								Arbetsgivaren blir mottagare 1, och flexen räknas mot den. Fler mottagare lägger du
-								till när uppdraget är sparat.
-							</p>
-						</>
-					) : (
-						<>
-							{sortedReceivers.length > 0 && (
-								<div className="kh-card radlista">
-									{sortedReceivers.map((r, i) => {
-										const missing = unmappedCodes(codes, r).length;
-										const parts: string[] = [SUGGESTION_LABELS[r.suggestionMode]];
-										if (r.archived) parts.unshift('Arkiverad');
-										if (i === 0) parts.push('flexen räknas härifrån');
-										if (missing > 0) parts.push(plural(missing, 'omappad', 'omappade'));
-										else parts.push(plural(r.codes.length, 'kod', 'koder'));
-										return (
-											<Row
-												key={r.id}
-												href={href({
-													view: 'mottagare',
-													assignmentId: assignment.id,
-													id: r.id
-												})}
-												title={`${i + 1} · ${r.name}`}
-												subtitle={parts.join(' · ')}
-												inactive={r.archived}
-												navigates
-											/>
-										);
-									})}
-								</div>
-							)}
-							<div>
-								<a
-									className={buttonClass({ variant: 'text' })}
-									href={href({ view: 'mottagare', assignmentId: assignment.id, id: null })}
-								>
-									Lägg till mottagare
-								</a>
+				{scoped ? (
+					<section className="sektion">
+						<h2 className="kh-text-section-title">Vem får rapporten</h2>
+						{reportedTo.length > 0 && (
+							<div className="kh-card radlista">
+								{reportedTo.map((r) =>
+									r.scope.kind === 'employer' ? (
+										<Row
+											key={r.id}
+											title={r.name}
+											subtitle="Arbetsgivaren får alltid all tid"
+											trailing={<span className="kh-text-item-subtitle dampad">Alltid</span>}
+										/>
+									) : (
+										<Row
+											key={r.id}
+											href={href({ view: 'kund', id: r.scope.id })}
+											title={r.name}
+											subtitle="Egen rapport med kundens rader"
+											navigates
+										/>
+									)
+								)}
 							</div>
-						</>
-					)}
-				</section>
+						)}
+						<p className="kh-text-item-subtitle dampad">
+							Om kunden får en egen rapport väljs under kunden, och gäller kundens alla uppdrag.
+						</p>
+					</section>
+				) : (
+					<section className="sektion">
+						<h2 className="kh-text-section-title">Mottagare i ordning</h2>
+						{!assignment ? (
+							<>
+								{form.customerId !== '' && (
+									<div className="kh-card radlista">
+										<SwitchRow
+											title="Kunden får också veckorapporten"
+											subtitle="Blir mottagare 2, efter arbetsgivaren"
+											isSelected={customerReceives}
+											onChange={setCustomerReceives}
+										/>
+									</div>
+								)}
+								<p className="kh-text-item-subtitle dampad">
+									Arbetsgivaren blir mottagare 1, och flexen räknas mot den. Fler mottagare lägger
+									du till när uppdraget är sparat.
+								</p>
+							</>
+						) : (
+							<>
+								{sortedReceivers.length > 0 && (
+									<div className="kh-card radlista">
+										{sortedReceivers.map((r, i) => {
+											const missing = unmappedCodes(codes, r).length;
+											const parts: string[] = [SUGGESTION_LABELS[r.suggestionMode]];
+											if (r.archived) parts.unshift('Arkiverad');
+											if (i === 0) parts.push('flexen räknas härifrån');
+											if (missing > 0) parts.push(plural(missing, 'omappad', 'omappade'));
+											else parts.push(plural(r.codes.length, 'kod', 'koder'));
+											return (
+												<Row
+													key={r.id}
+													href={href({
+														view: 'mottagare',
+														assignmentId: assignment.id,
+														id: r.id
+													})}
+													title={`${i + 1} · ${r.name}`}
+													subtitle={parts.join(' · ')}
+													inactive={r.archived}
+													navigates
+												/>
+											);
+										})}
+									</div>
+								)}
+								<div>
+									<a
+										className={buttonClass({ variant: 'text' })}
+										href={href({ view: 'mottagare', assignmentId: assignment.id, id: null })}
+									>
+										Lägg till mottagare
+									</a>
+								</div>
+							</>
+						)}
+					</section>
+				)}
 
 				{assignment && (
 					<section className="sektion">
@@ -392,7 +514,7 @@ export function UppdragVy({
 							enabled={online && !save.pending}
 							onArchive={() =>
 								void save.run(() =>
-									onSave(assignment, { ...assignment, archived: !assignment.archived }, [], [])
+									onSave(assignment, { ...assignment, archived: !assignment.archived }, [], [], [])
 								)
 							}
 							onDelete={() => onDelete(assignment.id)}
@@ -406,7 +528,11 @@ export function UppdragVy({
 				onChange={setCodeSheet}
 				listed={sheetCode}
 				saved={savedCode}
-				changeHint="Sparas med uppdraget. Mottagarnas koder ändras inte."
+				receivers={reportedTo}
+				listedRows={sheetCode ? rowsOf(sheetCode.id) : {}}
+				changeHint={
+					scoped ? 'Sparas med uppdraget.' : 'Sparas med uppdraget. Mottagarnas koder ändras inte.'
+				}
 				enabled={online && !save.pending}
 				onApply={applyCode}
 				onArchive={archiveCode}

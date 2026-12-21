@@ -11,8 +11,10 @@ import {
 	setDoc,
 	updateDoc,
 	where,
-	type Firestore
+	type Firestore,
+	type Transaction
 } from 'firebase/firestore';
+import { canonical } from '../domain/lasning.ts';
 import { periodReportId } from '../domain/periodforslag.ts';
 import { isClosed, overlapCandidates, overlappingClosed } from '../domain/rapportperiod.ts';
 import type { Id, IsoDate, Receiver, Report } from '../domain/types.ts';
@@ -32,6 +34,7 @@ export const scopedReceiversPath = 'receivers';
 /**
  * Saves a receiver: creates it, or updates it so that createdAt stays. A transaction, as every
  * setting, so it fails offline. The scope of a stored receiver never changes (the rules refuse it).
+ * Fails with ReceiverChangedError when the receiver is no longer as `before`.
  */
 export const saveScopedReceiver = (
 	db: Firestore,
@@ -39,12 +42,44 @@ export const saveScopedReceiver = (
 	before: Receiver | null,
 	after: Receiver
 ): Promise<void> =>
-	runTransaction(db, async (tx) => {
-		const ref = userDoc(db, uid, userPath(scopedReceiversPath, after.id));
-		const data = receiverCodec.toData(after);
-		if (before) tx.update(ref, { ...data, ...updateMeta() });
-		else tx.set(ref, { ...data, ...createMeta() });
-	});
+	runTransaction(db, async (tx) => (await readScopedReceiver(db, uid, tx, { before, after }))());
+
+/** A receiver as it was (null for a new one) and as it is to be saved. */
+export interface ReceiverChange {
+	before: Receiver | null;
+	after: Receiver;
+}
+
+/** Thrown when a receiver was changed elsewhere after the view that saves it read it. */
+export class ReceiverChangedError extends Error {}
+
+/**
+ * Reads a receiver in a transaction and gives the write of the change, so that it can be saved
+ * with what its rows are for: a transaction reads everything before it writes. The whole receiver
+ * is written, so a stored receiver that is no longer as the view saw it (`before`; another device
+ * changed its rows meanwhile) is not written over: ReceiverChangedError is thrown, and the view
+ * shows the new rows when the save has failed. A receiver that is not stored is created, also
+ * when the view made it up with a `before` (an employer older than the account's receivers), and
+ * a change that changes nothing is not written.
+ */
+export const readScopedReceiver = async (
+	db: Firestore,
+	uid: Id,
+	tx: Transaction,
+	{ before, after }: ReceiverChange
+): Promise<() => void> => {
+	const ref = userDoc(db, uid, userPath(scopedReceiversPath, after.id));
+	const snapshot = await tx.get(ref);
+	const stored = snapshot.exists() ? receiverCodec.fromData(after.id, snapshot.data()) : null;
+	if (stored && canonical(stored) !== canonical(before)) {
+		throw new ReceiverChangedError(`Receiver ${after.id} was changed elsewhere`);
+	}
+	const data = receiverCodec.toData(after);
+	return () => {
+		if (!stored) tx.set(ref, { ...data, ...createMeta() });
+		else if (canonical(stored) !== canonical(after)) tx.update(ref, { ...data, ...updateMeta() });
+	};
+};
 
 /**
  * Follows the reports per period that end on `from` or later. The reports per week from before

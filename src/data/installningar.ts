@@ -39,6 +39,7 @@ import {
 	type Codec
 } from './dokument.ts';
 import { createMeta, updateMeta } from './kodning.ts';
+import { readScopedReceiver, type ReceiverChange } from './periodrapporter.ts';
 import { logData, userDoc, userPath } from './skrivning.ts';
 
 /** Follows a collection below the user; `parentId` is the assignment for codes and receivers. */
@@ -103,8 +104,20 @@ export interface CodeChange {
 	after: TimeCode;
 }
 
+/** Reads the receivers of the changes in a transaction; gives the write of them all. */
+const readScopedReceivers = async (
+	db: Firestore,
+	uid: Id,
+	tx: Transaction,
+	changes: readonly ReceiverChange[]
+): Promise<() => void> => {
+	const writes = await Promise.all(changes.map((c) => readScopedReceiver(db, uid, tx, c)));
+	return () => writes.forEach((write) => write());
+};
+
 /**
- * Saves an assignment and its codes together, and the receivers a new assignment starts with
+ * Saves an assignment and its codes together, the rows the codes land on at the receivers on the
+ * top level (ADR 0024), and the receivers a new assignment starts with
  * (ADR 0019). A change of the start, end, opening balance or terms is logged (ADR 0016), and so
  * is each new receiver, which may take position 1; a new assignment and the codes are not.
  */
@@ -114,9 +127,15 @@ export const saveAssignment = (
 	before: Assignment | null,
 	after: Assignment,
 	codes: readonly CodeChange[] = [],
-	receivers: readonly LegacyReceiver[] = []
+	receivers: readonly LegacyReceiver[] = [],
+	scoped: readonly ReceiverChange[] = []
 ): Promise<void> =>
-	runTransaction(db, async (tx) => writeAssignment(db, uid, tx, before, after, codes, receivers));
+	runTransaction(db, async (tx) => {
+		// The rows the codes land on at the receivers on the top level (ADR 0024).
+		const writeRows = await readScopedReceivers(db, uid, tx, scoped);
+		writeAssignment(db, uid, tx, before, after, codes, receivers);
+		writeRows();
+	});
 
 /**
  * Saves one of an employer's internal codes (ADR 0024). The internal assignment is created with
@@ -127,11 +146,15 @@ export const saveInternalCode = (
 	db: Firestore,
 	uid: Id,
 	internal: Assignment,
-	change: CodeChange
+	change: CodeChange,
+	scoped: readonly ReceiverChange[] = []
 ): Promise<void> =>
 	runTransaction(db, async (tx) => {
 		const path = userPath(assignmentsPath, internal.id);
-		const existing = await tx.get(userDoc(db, uid, path));
+		const [writeRows, existing] = await Promise.all([
+			readScopedReceivers(db, uid, tx, scoped),
+			tx.get(userDoc(db, uid, path))
+		]);
 		if (!existing.exists()) {
 			write(db, uid, tx, path, null, assignmentCodec.toData(internal), false);
 		}
@@ -145,6 +168,7 @@ export const saveInternalCode = (
 			codeCodec.toData(after),
 			false
 		);
+		writeRows();
 	});
 
 /**
@@ -241,16 +265,20 @@ const writeAssignment = (
  * Saves an employer (ADR 0019). Its name is copied to receivers, so a new name is not logged; a
  * change of the employment's periods, end or opening balance alters its flex and is (ADR 0021).
  * Its internal assignment (ADR 0024) follows the employment's start, end and archiving in the
- * same transaction.
+ * same transaction, and `scoped` is the receiver a new employer gets in an account that has
+ * receivers on the top level.
  */
 export const saveEmployer = (
 	db: Firestore,
 	uid: Id,
 	before: Employer | null,
 	after: Employer,
-	internal: Assignment | null = null
+	internal: Assignment | null = null,
+	scoped: readonly ReceiverChange[] = []
 ): Promise<void> =>
 	runTransaction(db, async (tx) => {
+		const writeReceivers = await readScopedReceivers(db, uid, tx, scoped);
+		writeReceivers();
 		if (internal) {
 			const following = internalFollowing(internal, after);
 			if (JSON.stringify(following) !== JSON.stringify(internal)) {

@@ -30,15 +30,32 @@ import {
 	employerCodec,
 	freeDayCodec,
 	legacyReceiverCodec,
+	receiverCodec,
 	type Codec
 } from '../../data/dokument.ts';
 import { readAll } from '../../data/export.ts';
+import { saveScopedReceiver, scopedReceiversPath } from '../../data/periodrapporter.ts';
 import { deleteAssignment, deletePart, emptyAccount } from '../../data/radering.ts';
 import { exportFile, exportFileName } from '../../data/exportformat.ts';
-import { internalAssignment, internalOf, nextNumber } from '../../domain/installningar.ts';
+import {
+	INTERNAL_NAME,
+	internalAssignment,
+	internalOf,
+	newId,
+	nextNumber
+} from '../../domain/installningar.ts';
+import {
+	newReceiver,
+	receiverOf,
+	rowSources,
+	usesReceivers,
+	withCodePlaced
+} from '../../domain/mottagare.ts';
 import { termsOn } from '../../domain/norm.ts';
 import { dateOf } from '../../domain/tid.ts';
-import type { Id } from '../../domain/types.ts';
+import { scopeAssignments } from '../../domain/periodforslag.ts';
+import type { Employer, Id, Receiver, ReceiverScope } from '../../domain/types.ts';
+import { useCodes } from '../lyssnare.ts';
 import { replaceRoute, type Route } from '../rutter.ts';
 import { FranvaroVy } from './FranvaroVy';
 import { InstallningarVy } from './InstallningarVy';
@@ -125,13 +142,56 @@ export function InstallningarRutt({ db, functions, uid, route, online }: Install
 	);
 	const employers = useCollection(db, uid, employersPath, employerCodec);
 	const customers = useCollection(db, uid, customersPath, customerCodec);
+	// The receivers on the top level (ADR 0024). An account that has them gets its report settings
+	// per receiver; one that has none keeps the receivers per assignment.
+	const scopedAll = useCollection(db, uid, scopedReceiversPath, receiverCodec);
+	const moved = scopedAll !== null && usesReceivers(scopedAll);
+	// The ids of receivers a page may create: the same for an employer through the renders.
+	const [freshIds] = useState(() => new Map<Id, Id>());
+	// A receiver's rows take the codes of the assignments in its scope, on the employer's and the
+	// customer's page.
+	const pageScope: ReceiverScope | null =
+		!moved || (route.view !== 'arbetsgivare' && route.view !== 'kund') || !route.id
+			? null
+			: { kind: route.view === 'kund' ? 'customer' : 'employer', id: route.id };
+	const allCodes = useCodes(
+		db,
+		uid,
+		pageScope && assignments
+			? scopeAssignments(pageScope, assignments)
+					.filter((a) => !a.archived)
+					.map((a) => a.id)
+			: []
+	);
 
 	const saveCopy = async () => {
 		const now = Date.now();
 		download(exportFileName(now), exportFile(await readAll(db, uid), now));
 	};
 
-	if (!assignments || !absenceTypes || !freeDays || !employers || !customers) return <Loading />;
+	if (!assignments || !absenceTypes || !freeDays || !employers || !customers || !scopedAll) {
+		return <Loading />;
+	}
+	const nextReceiverOrder = () => nextNumber(scopedAll.map((r) => r.order));
+	// An employer always has a receiver in an account that has them. One that was never stored
+	// (the employer is older than the account's receivers) is created with its first change.
+	const employerReceiver = (employer: Employer): Receiver => {
+		const scope: ReceiverScope = { kind: 'employer', id: employer.id };
+		const stored = receiverOf(scopedAll, scope);
+		if (stored) return stored;
+		if (!freshIds.has(employer.id)) freshIds.set(employer.id, newId());
+		return newReceiver(
+			freshIds.get(employer.id)!,
+			scope,
+			employer.name,
+			employer.suggestionMode,
+			nextReceiverOrder()
+		);
+	};
+	const sourcesOf = (scope: ReceiverScope) =>
+		rowSources(scope, assignments, allCodes, absenceTypes);
+	const saveReport = (shown: Receiver | undefined) => (after: Receiver) =>
+		saveScopedReceiver(db, uid, shown ?? null, after);
 
 	switch (route.view) {
 		case 'installningar':
@@ -183,11 +243,21 @@ export function InstallningarRutt({ db, functions, uid, route, online }: Install
 					receivers={receivers ?? []}
 					employers={employers}
 					customers={customers}
+					scoped={
+						moved
+							? [
+									...scopedAll,
+									...employers
+										.filter((e) => !receiverOf(scopedAll, { kind: 'employer', id: e.id }))
+										.map(employerReceiver)
+								].filter((r) => !r.archived)
+							: undefined
+					}
 					nextOrder={nextNumber(assignments.map((a) => a.order))}
 					today={today}
 					online={online}
-					onSave={async (before, after, codeChanges, firstReceivers) => {
-						await saveAssignment(db, uid, before, after, codeChanges, firstReceivers);
+					onSave={async (before, after, codeChanges, firstReceivers, rowChanges) => {
+						await saveAssignment(db, uid, before, after, codeChanges, firstReceivers, rowChanges);
 						if (!before) replaceRoute({ view: 'uppdrag', id: after.id });
 					}}
 					onDelete={async (id) => {
@@ -205,6 +275,7 @@ export function InstallningarRutt({ db, functions, uid, route, online }: Install
 			const employer = route.id ? employers.find((e) => e.id === route.id) : null;
 			if (employer === undefined)
 				return <p className="kh-text-body innehall">Arbetsgivaren finns inte.</p>;
+			const receiver = moved && employer ? employerReceiver(employer) : undefined;
 			return (
 				<PartVy
 					key={route.id ?? 'ny'}
@@ -218,20 +289,52 @@ export function InstallningarRutt({ db, functions, uid, route, online }: Install
 							? {
 									// Until the internal assignment's codes have come there are none to show.
 									codes: (internal && codes) || [],
-									onSave: async (change) => {
+									onSave: async (change, row) => {
 										const assignment =
 											internal ??
 											internalAssignment(employer, nextNumber(assignments.map((a) => a.order)));
 										if (!assignment) throw new Error('The employer has no employment');
-										await saveInternalCode(db, uid, assignment, change);
+										// The row the code lands on at the employer is saved with the code.
+										const placed =
+											receiver &&
+											withCodePlaced(
+												receiver,
+												change.after,
+												{ name: INTERNAL_NAME, internal: true },
+												row,
+												change.before === null,
+												newId()
+											);
+										await saveInternalCode(
+											db,
+											uid,
+											assignment,
+											change,
+											receiver && placed ? [{ before: receiver, after: placed }] : []
+										);
 									},
 									onDelete: (id) =>
 										deletePart(functions, { kind: 'code', id, assignmentId: internal?.id ?? '' })
 								}
 							: undefined
 					}
+					report={
+						receiver && {
+							receiver,
+							sources: sourcesOf(receiver.scope),
+							onSave: saveReport(receiver)
+						}
+					}
 					onSave={async (before, after) => {
-						await saveEmployer(db, uid, before, after, internal ?? null);
+						// A new employer gets its receiver with it, so that its assignments' codes get rows.
+						await saveEmployer(
+							db,
+							uid,
+							before,
+							after,
+							internal ?? null,
+							!before && moved ? [{ before: null, after: employerReceiver(after) }] : []
+						);
 						if (!before) replaceRoute({ view: 'arbetsgivare', id: after.id });
 					}}
 					onDelete={async (id) => {
@@ -246,6 +349,9 @@ export function InstallningarRutt({ db, functions, uid, route, online }: Install
 			const customer = route.id ? customers.find((c) => c.id === route.id) : null;
 			if (customer === undefined)
 				return <p className="kh-text-body innehall">Kunden finns inte.</p>;
+			const scope: ReceiverScope = { kind: 'customer', id: customer?.id ?? '' };
+			// The customer's receiver, also an archived one: turning the report on again restores it.
+			const stored = receiverOf(scopedAll, scope);
 			return (
 				<PartVy
 					key={route.id ?? 'ny'}
@@ -254,6 +360,30 @@ export function InstallningarRutt({ db, functions, uid, route, online }: Install
 					nextOrder={nextNumber(customers.map((c) => c.order))}
 					online={online}
 					today={today}
+					report={
+						moved && customer
+							? {
+									receiver: stored ?? null,
+									sources: sourcesOf(scope),
+									onSave: saveReport(stored),
+									onToggle: (on) =>
+										saveScopedReceiver(
+											db,
+											uid,
+											stored ?? null,
+											stored
+												? { ...stored, archived: !on }
+												: newReceiver(
+														newId(),
+														scope,
+														customer.name,
+														'fillNorm',
+														nextReceiverOrder()
+													)
+										)
+								}
+							: undefined
+					}
 					onSave={async (before, after) => {
 						await saveCustomer(db, uid, before, after);
 						if (!before) replaceRoute({ view: 'kund', id: after.id });

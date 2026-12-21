@@ -271,3 +271,130 @@ test('an internal code at the employer, chosen for the timer (ADR 0024, issue 15
 		)
 		.toEqual({ stringValue: 'internt-g1' });
 });
+
+test("a receiver's rows at the employer, the row of a code and a report to the customer (ADR 0024, issue 154)", async ({
+	page,
+	request
+}) => {
+	const user = uid('rapportrader');
+	const common = { schemaVersion: 1, createdAt: new Date(), updatedAt: new Date() };
+	await seed(request, user, 'employers/g1', {
+		name: 'Exempelkonsult AB',
+		suggestionMode: 'fillNorm',
+		archived: false,
+		order: 0,
+		terms: [{ from: '2026-01-01', scopePercent: 100, workdayMinutes: 480 }],
+		endDate: null,
+		openingFlex: 0,
+		lastChangeId: null,
+		...common
+	});
+	await seed(request, user, 'customers/k1', {
+		name: 'Kund A',
+		archived: false,
+		order: 0,
+		...common
+	});
+	await seed(request, user, 'assignments/a1', {
+		name: 'Exempeluppdraget',
+		startDate: '2026-01-01',
+		endDate: null,
+		terms: [{ from: '2026-01-01', scopePercent: 100, workdayMinutes: 480 }],
+		openingFlex: 0,
+		standardDay: [],
+		archived: false,
+		order: 0,
+		lastChangeId: null,
+		employerId: 'g1',
+		customerId: 'k1',
+		...common
+	});
+	await seed(request, user, 'assignments/a1/codes/c1', {
+		name: 'Utveckling',
+		billable: true,
+		archived: false,
+		order: 0,
+		...common
+	});
+	// The account has a receiver on the top level: its report settings are per receiver.
+	await seed(request, user, 'receivers/m1', {
+		name: 'Exempelkonsult AB',
+		scope: { kind: 'employer', id: 'g1' },
+		suggestionMode: 'fillNorm',
+		rows: [{ id: 'R1', name: 'Arbete' }],
+		mapping: {},
+		breakAtMonthEnd: true,
+		archived: false,
+		order: 0,
+		...common
+	});
+	const receiver = async (id: string) =>
+		(await stored(request, user, 'receivers')).find((r) => r.id === id)?.fields;
+	await signIn(page, user);
+
+	// The employer: the code has no row, and gets one.
+	await page.goto('/#/installningar/arbetsgivare/g1');
+	await expect(
+		page.getByRole('heading', { level: 2, name: 'Rader i Exempelkonsult AB:s tidrapport' })
+	).toBeVisible();
+	await expect(page.getByText(/har ingen rad/)).toContainText('Exempeluppdraget · Utveckling');
+	await page.getByRole('button', { name: 'Lägg till rad' }).click();
+	const rowSheet = page.getByRole('dialog', { name: 'Ny rad' });
+	await rowSheet.getByLabel('Kod och namn').fill('100 Utveckling');
+	await rowSheet.getByRole('switch', { name: /Exempeluppdraget · Utveckling/ }).click();
+	await rowSheet.getByRole('button', { name: 'Lägg till', exact: true }).click();
+	await expect(rowSheet).toBeHidden();
+	await expect(page.getByText('← Exempeluppdraget · Utveckling')).toBeVisible();
+	await expect(page.getByText(/har ingen rad/)).not.toContainText('Exempeluppdraget · Utveckling');
+	await expect
+		.poll(async () => JSON.stringify((await receiver('m1'))?.rows))
+		.toContain('100 Utveckling');
+
+	// The assignment: the code says where it lands, and is moved to another row.
+	await page.goto('/#/installningar/uppdrag/a1');
+	const codeRow = page.getByRole('button', { name: /^Utveckling/ });
+	await expect(codeRow).toContainText('Exempelkonsult AB: 100 Utveckling');
+	await expect(page.getByRole('heading', { level: 2, name: 'Vem får rapporten' })).toBeVisible();
+	await codeRow.click();
+	const codeSheet = page.getByRole('dialog', { name: 'Ändra tidkod' });
+	await codeSheet.getByRole('button', { name: /Rad hos Exempelkonsult AB/ }).click();
+	await page
+		.getByRole('dialog', { name: 'Rad hos Exempelkonsult AB' })
+		.getByRole('button', { name: 'Arbete', exact: true })
+		.click();
+	await codeSheet.getByRole('button', { name: 'Klar', exact: true }).click();
+	await expect(codeRow).toContainText('Exempelkonsult AB: Arbete');
+	await save(page).click();
+	await expect(save(page)).toBeDisabled();
+	await expect
+		.poll(async () => (await receiver('m1'))?.mapping)
+		.toEqual({ mapValue: { fields: { c1: { stringValue: 'R1' } } } });
+
+	// The customer gets a report of its own when it is turned on.
+	await page.goto('/#/installningar/kund/k1');
+	await page.getByRole('switch', { name: /Kunden får en egen rapport/ }).click();
+	await expect(
+		page.getByRole('heading', { level: 2, name: 'Rader i Kund A:s tidrapport' })
+	).toBeVisible();
+	const scopes = async () =>
+		(await stored(request, user, 'receivers')).map((r) => JSON.stringify(r.fields.scope));
+	await expect.poll(scopes).toContainEqual(expect.stringMatching(/customer.*k1|k1.*customer/));
+	await page.goto('/#/installningar/uppdrag/a1');
+	await expect(page.getByRole('link', { name: /^Kund A/ })).toContainText(
+		'Egen rapport med kundens rader'
+	);
+
+	// A new employer gets its receiver with it.
+	await page.goto('/#/installningar');
+	await page.getByRole('link', { name: 'Lägg till arbetsgivare' }).click();
+	await page.getByLabel('Arbetsgivare').fill('Annan konsult AB');
+	await save(page).click();
+	await expect(
+		page.getByRole('heading', { level: 2, name: 'Rader i Annan konsult AB:s tidrapport' })
+	).toBeVisible();
+	const receivers = await stored(request, user, 'receivers');
+	expect(receivers).toHaveLength(3);
+	expect(
+		receivers.filter((r) => JSON.stringify(r.fields.name).includes('Annan konsult AB'))
+	).toHaveLength(1);
+});
