@@ -29,7 +29,8 @@ const settings: Settings = {
 	timerRunningAt: '19:00',
 	remindEmptyDay: true,
 	reportReminderFridayAt: '15:00',
-	flexWarning: 1200
+	flexWarning: 1200,
+	timerNotice: 'pauses'
 };
 
 const keys = (checks: Check[]) => checks.map((c) => c.key);
@@ -79,7 +80,8 @@ describe('dueChecks', () => {
 			timerRunningAt: null,
 			remindEmptyDay: false,
 			reportReminderFridayAt: null,
-			flexWarning: 0
+			flexWarning: 0,
+			timerNotice: 'pauses'
 		};
 		expect(dueChecks(at('2026-11-27', '09:30'), off, new Set())).toEqual([]);
 		expect(dueChecks(at('2026-11-27', '15:00'), off, new Set())).toEqual([]);

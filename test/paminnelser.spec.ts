@@ -18,7 +18,8 @@ const settings: Settings = {
 	timerRunningAt: '19:00',
 	remindEmptyDay: false,
 	reportReminderFridayAt: '15:00',
-	flexWarning: 0
+	flexWarning: 0,
+	timerNotice: 'pauses'
 };
 
 const world = (devices: Record<string, Device[]>) => {

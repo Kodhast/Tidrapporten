@@ -41,12 +41,14 @@ android {
         create("drift") {
             dimension = "environment"
             manifestPlaceholders["host"] = "tid.kodhast.com"
+            resValue("string", "web_host", "tid.kodhast.com")
             resValue("string", "app_name", "Tidrapporten")
         }
         create("prov") {
             dimension = "environment"
             applicationIdSuffix = ".test"
             manifestPlaceholders["host"] = "test.tid.kodhast.com"
+            resValue("string", "web_host", "test.tid.kodhast.com")
             resValue("string", "app_name", "Tid test")
         }
     }

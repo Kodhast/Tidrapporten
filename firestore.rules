@@ -67,7 +67,7 @@ rules_version = '2';
 // system/budget (outside users/): percent, cost, budget, currency, month 'YYYY-MM',
 //   schemaVersion, updatedAt; written only by the budget function, read by the signed-in user.
 // state/settings: noTimerBy, timerRunningAt, reportReminderFridayAt: clock|null,
-//   remindEmptyDay bool, flexWarning int ≥ 0
+//   remindEmptyDay bool, flexWarning int ≥ 0, timerNotice 'pauses'|'allDay' (missing before issue 169)
 // state/reminders: written and read only by the reminder function (issue 22); no rule, so the
 //   app can neither read nor write it.
 //
@@ -342,8 +342,9 @@ service cloud.firestore {
     }
 
     function isValidSettings() {
-      return hasExactly(['noTimerBy', 'timerRunningAt', 'remindEmptyDay',
-          'reportReminderFridayAt', 'flexWarning'])
+      return hasExactlyOrOlder(['noTimerBy', 'timerRunningAt', 'remindEmptyDay',
+          'reportReminderFridayAt', 'flexWarning'], ['timerNotice'])
+        && (!('timerNotice' in data()) || data().timerNotice in ['pauses', 'allDay'])
         && isClockOrNull(data().noTimerBy)
         && isClockOrNull(data().timerRunningAt)
         && data().remindEmptyDay is bool

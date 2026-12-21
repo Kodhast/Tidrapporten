@@ -10,10 +10,12 @@ import {
 	doc,
 	getDoc,
 	getDocs,
+	query,
 	serverTimestamp,
 	setDoc,
 	Timestamp,
 	updateDoc,
+	where,
 	writeBatch,
 	type DocumentData,
 	type Firestore
@@ -584,7 +586,12 @@ describe('field validation', () => {
 			{ ...settingsCodec.toData(DEFAULT_SETTINGS), flexWarning: -1 }
 		],
 		['an empty device token', 'devices/d1', { fcmToken: '', label: 'Telefon' }],
-		['an unknown device kind', 'devices/d1', { fcmToken: 't', label: 'Telefon', kind: 'ios' }]
+		['an unknown device kind', 'devices/d1', { fcmToken: 't', label: 'Telefon', kind: 'ios' }],
+		[
+			'an unknown timer notice',
+			'state/settings',
+			{ ...settingsCodec.toData(DEFAULT_SETTINGS), timerNotice: 'weekly' }
+		]
 	] as [string, string, DocumentData][])('refuses %s', async (_, path, data) => {
 		await denied(create(owner(), path, data));
 	});
@@ -1859,6 +1866,20 @@ describe('the reminders (issue 22)', () => {
 		// The Android shell (issue 169), and a browser on a version from before the kind.
 		await allowed(saveDevice(owner(), OWNER, { ...device, id: 'android-a1', kind: 'android' }));
 		await allowed(create(owner(), 'devices/d2', { fcmToken: 'token-3', label: 'Chrome på dator' }));
+		// Whether the account has the shell paired is a query on the kind.
+		await allowed(
+			getDocs(
+				query(collection(owner(), 'users', OWNER, 'devices'), where('kind', '==', 'android'))
+			).then(() => undefined)
+		);
+	});
+
+	it('saves the Android notice for the whole day, and settings from before it (issue 169)', async () => {
+		const older: DocumentData = settingsCodec.toData(DEFAULT_SETTINGS);
+		delete older.timerNotice;
+		await allowed(setDoc(at(owner(), 'state/settings'), { ...older, ...createMeta() }));
+		await allowed(saveSettings(owner(), OWNER, { ...DEFAULT_SETTINGS, timerNotice: 'allDay' }));
+		expect((await getDoc(at(owner(), 'state/settings'))).get('timerNotice')).toBe('allDay');
 	});
 
 	it('keeps state/reminders to the function: the app can neither read nor write it', async () => {

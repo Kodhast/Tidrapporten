@@ -268,7 +268,14 @@ export interface Settings {
 	remindEmptyDay: boolean;
 	reportReminderFridayAt: ClockTime | null; // default '15:00'
 	flexWarning: Minutes; // default 1200 (±20 h)
+	/**
+	 * When the Android shell shows the timer's notice (issue 169): only in a lunch or errand, or the
+	 * whole day while the timer runs (silent, without an icon in the status bar). Default pauses.
+	 */
+	timerNotice: TimerNotice;
 }
+
+export type TimerNotice = 'pauses' | 'allDay';
 
 /**
  * Where a device's notifications are drawn: a browser's service worker (`web`, the reminders) or

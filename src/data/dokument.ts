@@ -408,7 +408,8 @@ export const DEFAULT_SETTINGS: Settings = {
 	timerRunningAt: '19:00',
 	remindEmptyDay: true,
 	reportReminderFridayAt: '15:00',
-	flexWarning: 1200
+	flexWarning: 1200,
+	timerNotice: 'pauses'
 };
 
 const clockOrNull = (value: unknown, fallback: string | null): string | null =>
@@ -424,7 +425,9 @@ export const settingsCodec: Codec<Settings> = {
 			d.reportReminderFridayAt,
 			DEFAULT_SETTINGS.reportReminderFridayAt
 		),
-		flexWarning: int(d.flexWarning, DEFAULT_SETTINGS.flexWarning)
+		flexWarning: int(d.flexWarning, DEFAULT_SETTINGS.flexWarning),
+		// Missing before issue 169; an unknown value from a newer app shows the least.
+		timerNotice: d.timerNotice === 'allDay' ? 'allDay' : 'pauses'
 	})
 };
 

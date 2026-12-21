@@ -3,6 +3,14 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 2.3.0
+
+- Aktiv notis i Android-appen (issue 169): under lunch och ärende visar telefonen en notis som räknar
+  tiden själv, med Tillbaka nu (och Stoppa dagen under en öppen paus). Ett ärende till ett klockslag
+  räknar ned. Under Inställningar → Påminnelser kan notisen visas hela dagen medan timern går, tyst
+  och utan ikon i statusraden, med Lunch och Stoppa. Kodens namn syns inte på låsskärmen. Kräver
+  skalet 0.3.0, och molnfunktionen finns bara i drift.
+
 ## 2.2.0
 
 - Android-appen kopplas till kontot (issue 169): appen skickar med telefonens adress för notiser när

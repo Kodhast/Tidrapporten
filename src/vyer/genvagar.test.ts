@@ -11,6 +11,8 @@ describe('takeShortcut', () => {
 	it('reads the action and removes it from the address', () => {
 		expect(take('?gor=starta')).toEqual({ action: 'starta', replaced: '/' });
 		expect(take('?gor=stoppa', '#/vecka')).toEqual({ action: 'stoppa', replaced: '/#/vecka' });
+		expect(take('?gor=tillbaka')).toEqual({ action: 'tillbaka', replaced: '/' });
+		expect(take('?gor=lunch')).toEqual({ action: 'lunch', replaced: '/' });
 	});
 
 	it('keeps other parameters and leaves an address without an action alone', () => {

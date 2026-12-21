@@ -968,6 +968,39 @@ describe('useStart', () => {
 			expect(screen.getByRole('alertdialog')).toBeTruthy();
 		});
 
+		it('ends a pause from the timer notice, and does nothing while the timer runs (issue 169)', () => {
+			const since = at('2026-11-25', '09:30');
+			const open: Timer = { ...running(since), pausedSince: since, pauseKind: 'errand' };
+			render(<Harness shortcut={holder('tillbaka')} />);
+			feed({ timer: open });
+			expect(writes.moveTimerStart).toHaveBeenCalledWith({}, 'testperson-1', open, NOW, null, null);
+			cleanup();
+			render(<Harness shortcut={holder('tillbaka')} />);
+			feed({ timer: running(at('2026-11-25', '08:05')) });
+			expect(writes.moveTimerStart).toHaveBeenCalledTimes(1);
+		});
+
+		it('starts a lunch from the timer notice in lunchtime, and asks when outside it (issue 169)', async () => {
+			const timer = running(at('2026-11-25', '08:05'));
+			render(<Harness shortcut={holder('lunch')} />);
+			feed({ timer });
+			// 09:47 is before lunchtime: the sheet asks when the lunch was.
+			expect(writes.startOpenPause).not.toHaveBeenCalled();
+			expect(await screen.findByRole('dialog')).toBeTruthy();
+			cleanup();
+			vi.setSystemTime(at('2026-11-25', '11:52'));
+			render(<Harness shortcut={holder('lunch')} />);
+			feed({ timer });
+			expect(writes.startOpenPause).toHaveBeenCalledWith(
+				{},
+				'testperson-1',
+				timer,
+				'lunch',
+				at('2026-11-25', '11:52'),
+				[]
+			);
+		});
+
 		it('does nothing to stop when no timer runs', () => {
 			render(<Harness shortcut={holder('stoppa')} />);
 			feed({});

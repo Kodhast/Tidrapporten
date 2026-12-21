@@ -91,6 +91,20 @@
                 android:resource="@xml/filepaths" />
         </provider>
 
+        <!-- The timer notice (issue 169): the function's data messages, and the end of a pause with
+             an end when the whole day is chosen. -->
+        <service
+            android:name=".TimerMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
+        <receiver
+            android:name=".PauseOverReceiver"
+            android:exported="false" />
+
         <service
             android:name="com.google.androidbrowserhelper.trusted.DelegationService"
             android:exported="true"

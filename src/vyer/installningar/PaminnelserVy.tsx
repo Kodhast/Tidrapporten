@@ -27,6 +27,8 @@ export interface PaminnelserVyProps {
 	device: Device | null;
 	/** Whether the Web Push key is set up; without it the device switch stays off. */
 	notificationsConfigured: boolean;
+	/** Whether the account has the Android shell paired (issue 169): then its notice is chosen here. */
+	androidPaired: boolean;
 	online: boolean;
 	onSave: (settings: Settings) => Promise<void>;
 	onEnableDevice: () => Promise<EnableResult>;
@@ -82,6 +84,7 @@ export function PaminnelserVy({
 	settings,
 	device,
 	notificationsConfigured,
+	androidPaired,
 	online,
 	onSave,
 	onEnableDevice,
@@ -184,6 +187,20 @@ export function PaminnelserVy({
 						onChange={toggleDevice}
 					/>
 				</div>
+				{androidPaired && (
+					<section className="sektion">
+						<h2 className="kh-text-section-title">Android-appen</h2>
+						<div className="kh-card radlista">
+							<SwitchRow
+								title="Notis hela dagen"
+								subtitle="Tyst och utan ikon i statusraden. Annars bara under lunch och ärenden."
+								isSelected={settings.timerNotice === 'allDay'}
+								isDisabled={disabled}
+								onChange={(on) => void change({ timerNotice: on ? 'allDay' : 'pauses' })}
+							/>
+						</div>
+					</section>
+				)}
 				<section className="sektion">
 					<h2 className="kh-text-section-title">Påminn mig när</h2>
 					<div className="kh-card radlista">

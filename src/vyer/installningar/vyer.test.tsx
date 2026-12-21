@@ -285,6 +285,7 @@ describe('PaminnelserVy', () => {
 		settings: DEFAULT_SETTINGS,
 		device: { id: 'e1', fcmToken: 't', label: 'Chrome på Android', kind: 'web' as const },
 		notificationsConfigured: true,
+		androidPaired: false,
 		online: true,
 		onSave: noSave,
 		onEnableDevice: () => Promise.resolve('on' as const),
