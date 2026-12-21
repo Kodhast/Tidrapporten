@@ -1,6 +1,6 @@
 // Listeners the views share: the codes and the receivers of every assignment, and the time.
 import type { Firestore } from 'firebase/firestore';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { codeCodec, legacyReceiverCodec, receiverCodec, type Codec } from '../data/dokument.ts';
 import { codesPath, receiversPath, watchCollection } from '../data/installningar.ts';
 import { scopedReceiversPath, watchPeriodReports } from '../data/periodrapporter.ts';
@@ -89,20 +89,44 @@ export const usePeriodData = (db: Firestore, uid: Id, onError?: () => void): Per
 		// Every report, as the flex counts against each sent period.
 		return watchPeriodReports(db, uid, '', setReports, fail);
 	}, [db, uid, any]);
-	if (receivers === null) return null;
-	if (!any) return NO_PERIODS;
-	return reports === null ? null : { receivers, reports };
+	// The same object until the values change, so that what is built on it can be remembered.
+	return useMemo(() => {
+		if (receivers === null) return null;
+		if (!any) return NO_PERIODS;
+		return reports === null ? null : { receivers, reports };
+	}, [receivers, reports, any]);
 };
 
 /** What can lock an entry: the reports per week, with the periods' locks when the account has them. */
-export const locksOf = (
+const locksOf = (
 	weeks: readonly LegacyReport[],
 	assignments: readonly Assignment[],
-	periods: PeriodData | null
+	periods: PeriodData
 ): LockSource =>
-	periods && periods.receivers.length > 0
-		? { weeks, periods: { assignments, receivers: periods.receivers, reports: periods.reports } }
-		: weeks;
+	periods.receivers.length > 0 ? { weeks, periods: { ...periods, assignments } } : weeks;
+
+/**
+ * What can lock an entry in a view (ADR 0024): the reports per week the view follows, with the
+ * periods' locks. Null until the reports, the periods and the assignments have all come: a
+ * period locks a day through the assignment, so without them nothing would be locked.
+ */
+export const useLocks = (
+	db: Firestore,
+	uid: Id,
+	weeks: readonly LegacyReport[] | null,
+	assignments: readonly Assignment[] | null,
+	onError: () => void
+): { locks: LockSource | null; periodData: PeriodData | null } => {
+	const periodData = usePeriodData(db, uid, onError);
+	const locks = useMemo(
+		() =>
+			weeks === null || assignments === null || periodData === null
+				? null
+				: locksOf(weeks, assignments, periodData),
+		[weeks, assignments, periodData]
+	);
+	return { locks, periodData };
+};
 
 const MINUTE = 60_000;
 

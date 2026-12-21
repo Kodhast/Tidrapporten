@@ -4,7 +4,7 @@
 // through src/data/skrivning.ts and src/data/dag.ts.
 import type { ToolbarAction } from '@kodhast/web-ui-react';
 import type { Firestore } from 'firebase/firestore';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { LockSource } from '../../domain/lasning.ts';
 import { watchDayPauses } from '../../data/dag.ts';
 import {
@@ -79,7 +79,7 @@ import type {
 	Timer,
 	UtcMillis
 } from '../../domain/types.ts';
-import { locksOf, useCodes, useNow, usePeriodData, useReceivers } from '../lyssnare.ts';
+import { useCodes, useLocks, useNow, useReceivers } from '../lyssnare.ts';
 import { useIntervallArk } from '../dag/useIntervallArk';
 import { newPause, usePausEfterhand } from '../dag/usePausEfterhand';
 import { useRadera } from '../dag/useRadera';
@@ -184,15 +184,7 @@ export function useStart(
 	const codes = useCodes(db, uid, assignmentIds);
 	const receivers = useReceivers(db, uid, assignmentIds);
 	const groups = timerCodeGroups(assignments, codes, today);
-	const periodData = usePeriodData(db, uid, failed);
-	// The reports per week with the periods' locks (ADR 0024); null until all of it has come.
-	const reports = useMemo(
-		() =>
-			weekReports === null || periodData === null
-				? null
-				: locksOf(weekReports, loadedAssignments ?? [], periodData),
-		[weekReports, loadedAssignments, periodData]
-	);
+	const { locks: reports, periodData } = useLocks(db, uid, weekReports, loadedAssignments, failed);
 	// Until the timer, the assignments and their codes have come, nothing is offered: no empty
 	// state that is not true, and no start with the wrong code.
 	const loading =

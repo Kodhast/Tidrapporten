@@ -123,15 +123,15 @@ export interface EntryLogNeed {
 /**
  * Whether creating, changing or deleting an entry must be logged: it must when the entry before
  * or after falls in a week that is sent for its assignment, or on a day that a sent period locks
- * for it (the periods of `locks`, or `periods`; ADR 0024). The reason may be empty.
+ * for it (ADR 0024). The reason may be empty.
  */
 export const entryChange = (
 	before: Entry | null,
 	after: Entry | null,
-	locks: LockSource,
-	periods: PeriodLocks | undefined = periodsOf(locks)
+	locks: LockSource
 ): EntryLogNeed => {
 	const reports = weeksOf(locks);
+	const periods = periodsOf(locks);
 	const action: ChangeAction = before === null ? 'create' : after === null ? 'delete' : 'update';
 	const entries = [before, after].filter((e): e is Entry => e !== null);
 	const sentWeeks = entries
