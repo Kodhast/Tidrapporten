@@ -125,6 +125,10 @@ export function useIntervallArk(input: IntervallArkInput) {
 					const result = parseIntervalPause(start, minutes, pausing.entry.time);
 					if ('error' in result) return result;
 					const span = { start: result.pause.from, end: result.pause.until };
+					// The day's pauses and old mark are known only for the day shown.
+					if (dateOf(span.start) !== pauseDay.date || dateOf(span.end - 1) !== pauseDay.date) {
+						return { error: 'Lägg pausen på dagen som visas' };
+					}
 					const other = overlappingBreak(pauseDay.pauses.breaks, span, null);
 					return other ? { error: `Pausen överlappar ${spanLabel(other)}` } : result;
 				}}
@@ -132,10 +136,7 @@ export function useIntervallArk(input: IntervallArkInput) {
 				online={input.online}
 				onSave={(pause, reason) => {
 					const { entry, kind } = pausing;
-					const marked =
-						dateOf(pause.from) === pauseDay.date
-							? markedDay(pauseDay.entries, pauseDay.pauses, pauseDay.date, null)
-							: null;
+					const marked = markedDay(pauseDay.entries, pauseDay.pauses, pauseDay.date, null);
 					input.write(() =>
 						saveEntries(
 							db,

@@ -92,15 +92,21 @@ export function PausEfterhand({
 	const logged = (b: Entry | null, a: Entry | null) => entryChange(b, a, reports).logged;
 	// A change in a sent week is logged with a reason, and needs the network so that the log goes
 	// with it. Deleting the pause changes the interval before; moving it changes both. A pause
-	// between no intervals changes no time and is never logged.
-	const locked =
+	// between no intervals changes no time and is never logged, nor is a change of kind alone
+	// (issue 168).
+	const moved = span !== null && (span.start !== pause.start || span.end !== pause.end);
+	const deleteLocked =
+		around !== null && logged(around.before, withEnd(around.before, around.after.time.start));
+	const saveLocked =
 		around !== null &&
-		(logged(around.before, withEnd(around.before, around.after.time.start)) ||
-			(span !== null &&
-				(logged(around.before, withEnd(around.before, span.start)) ||
-					logged(around.after, withStart(around.after, span.end)))));
+		moved &&
+		(logged(around.before, withEnd(around.before, span.start)) ||
+			logged(around.after, withStart(around.after, span.end)));
+	const locked = deleteLocked || saveLocked;
+	const missing = reason.trim() === '';
+	const deleteHeld = (deleteLocked || needsNetwork) && (!online || (deleteLocked && missing));
+	const saveHeld = (saveLocked || (moved && needsNetwork)) && (!online || (saveLocked && missing));
 	const blocked = (locked || needsNetwork) && !online;
-	const reasonMissing = locked && reason.trim() === '';
 
 	return (
 		<BottomSheet
@@ -116,7 +122,7 @@ export function PausEfterhand({
 				<div className="ark-fot">
 					<Button
 						variant="destructiveText"
-						isDisabled={blocked || reasonMissing}
+						isDisabled={deleteHeld}
 						onPress={() => {
 							onDelete(reason.trim());
 							onClose();
@@ -126,7 +132,7 @@ export function PausEfterhand({
 					</Button>
 					<Button
 						variant="primary"
-						isDisabled={!span || blocked || reasonMissing}
+						isDisabled={!span || saveHeld}
 						onPress={() => {
 							if (!span) return;
 							onSave(span.start, span.end, reason.trim(), kind);
