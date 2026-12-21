@@ -73,6 +73,7 @@ import { dateOf, startOfDay } from '../../src/domain/tid.ts';
 import {
 	assignment,
 	code,
+	employer,
 	receiver,
 	receiverReport,
 	report,
@@ -84,6 +85,7 @@ import {
 	PeriodTakenError,
 	saveDraft,
 	savePeriodReport,
+	ReceiverChangedError,
 	saveScopedReceiver,
 	sendPeriodReport,
 	unlockPeriodReport
@@ -1847,6 +1849,73 @@ describe('receivers on the top level (ADR 0024)', () => {
 		await allowed(saveScopedReceiver(owner(), OWNER, scopedReceiver(), changed));
 		expect(receiverCodec.fromData('m1', (await getDoc(ref())).data()!)).toEqual(changed);
 		await denied(getDoc(doc(other(), 'users', OWNER, 'receivers/m1')));
+	});
+
+	it('does not write over a receiver that was changed elsewhere, or one that already exists', async () => {
+		await saveScopedReceiver(owner(), OWNER, null, scopedReceiver());
+		const elsewhere = scopedReceiver({ rows: [{ id: 'R-ny', name: 'Ny rad' }], mapping: {} });
+		await saveScopedReceiver(owner(), OWNER, scopedReceiver(), elsewhere);
+		// The view still has the receiver as it was, and adds a row to that.
+		const stale = scopedReceiver({ mapping: { ...scopedReceiver().mapping, c9: 'R-arbete' } });
+		await expect(
+			saveScopedReceiver(owner(), OWNER, scopedReceiver(), stale)
+		).rejects.toBeInstanceOf(ReceiverChangedError);
+		await expect(saveScopedReceiver(owner(), OWNER, null, stale)).rejects.toBeInstanceOf(
+			ReceiverChangedError
+		);
+		expect(receiverCodec.fromData('m1', (await getDoc(ref())).data()!)).toEqual(elsewhere);
+		// The same receiver with its mapping's keys in another order is not a change.
+		const reordered = { ...elsewhere, mapping: { b: 'R-ny', a: 'R-ny' } };
+		await saveScopedReceiver(owner(), OWNER, elsewhere, reordered);
+		await allowed(
+			saveScopedReceiver(
+				owner(),
+				OWNER,
+				{ ...reordered, mapping: { a: 'R-ny', b: 'R-ny' } },
+				elsewhere
+			)
+		);
+	});
+
+	it('saves the rows of a code with the assignment, and nothing when a receiver has changed', async () => {
+		await saveScopedReceiver(owner(), OWNER, null, scopedReceiver());
+		const a = assignment();
+		const withRow = scopedReceiver({ mapping: { ...scopedReceiver().mapping, c9: 'R-arbete' } });
+		await allowed(
+			saveAssignment(
+				owner(),
+				OWNER,
+				null,
+				a,
+				[{ before: null, after: code('c9') }],
+				[],
+				[{ before: scopedReceiver(), after: withRow }]
+			)
+		);
+		expect(receiverCodec.fromData('m1', (await getDoc(ref())).data()!)).toEqual(withRow);
+		// A stale receiver stops the whole save: the assignment is not renamed either.
+		await expect(
+			saveAssignment(
+				owner(),
+				OWNER,
+				a,
+				{ ...a, name: 'Annat namn' },
+				[],
+				[],
+				[{ before: scopedReceiver(), after: scopedReceiver() }]
+			)
+		).rejects.toBeInstanceOf(ReceiverChangedError);
+		expect((await getDoc(at(owner(), 'assignments/a1'))).get('name')).toBe(a.name);
+	});
+
+	it('saves a new employer with its receiver', async () => {
+		const made = scopedReceiver({ id: 'm7', rows: [], mapping: {} });
+		await allowed(
+			saveEmployer(owner(), OWNER, null, employer(), null, [{ before: null, after: made }])
+		);
+		expect(
+			receiverCodec.fromData('m7', (await getDoc(at(owner(), 'receivers/m7'))).data()!)
+		).toEqual(made);
 	});
 
 	it('refuses a change of the scope, and deleting the receiver', async () => {

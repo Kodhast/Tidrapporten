@@ -204,21 +204,21 @@ describe('the receivers of the account', () => {
 	});
 
 	it('makes a new receiver without rows: the employer breaks at the end of the month', () => {
-		expect(newReceiver({ kind: 'employer', id: 'g1' }, 'Exempelkonsult AB', 'fillNorm', 0)).toEqual(
-			{
-				id: 'employer-g1',
-				name: 'Exempelkonsult AB',
-				scope: { kind: 'employer', id: 'g1' },
-				suggestionMode: 'fillNorm',
-				rows: [],
-				mapping: {},
-				breakAtMonthEnd: true,
-				archived: false,
-				order: 0
-			}
-		);
 		expect(
-			newReceiver({ kind: 'customer', id: 'k1' }, 'Kund A', 'fillNorm', 1).breakAtMonthEnd
+			newReceiver('m9', { kind: 'employer', id: 'g1' }, 'Exempelkonsult AB', 'fillNorm', 0)
+		).toEqual({
+			id: 'm9',
+			name: 'Exempelkonsult AB',
+			scope: { kind: 'employer', id: 'g1' },
+			suggestionMode: 'fillNorm',
+			rows: [],
+			mapping: {},
+			breakAtMonthEnd: true,
+			archived: false,
+			order: 0
+		});
+		expect(
+			newReceiver('m8', { kind: 'customer', id: 'k1' }, 'Kund A', 'fillNorm', 1).breakAtMonthEnd
 		).toBe(false);
 	});
 

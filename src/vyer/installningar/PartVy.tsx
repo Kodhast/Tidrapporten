@@ -175,13 +175,11 @@ export function PartVy(props: PartVyProps) {
 						</>
 					)}
 					<p className="kh-text-item-subtitle dampad">
-						{props.report
-							? kind === 'employer'
+						{kind === 'customer'
+							? 'En kund kan ha uppdrag via flera arbetsgivare.'
+							: props.report
 								? 'Arbetsgivaren får all tid i anställningen, och flexen räknas mot dess rapport.'
-								: 'En kund kan ha uppdrag via flera arbetsgivare.'
-							: kind === 'employer'
-								? 'Arbetsgivaren blir första mottagare i varje nytt uppdrag, och flexen räknas mot den.'
-								: 'En kund kan ha uppdrag via flera arbetsgivare.'}{' '}
+								: 'Arbetsgivaren blir första mottagare i varje nytt uppdrag, och flexen räknas mot den.'}{' '}
 						Ett nytt namn ändrar inte mottagare som redan finns.
 					</p>
 				</section>

@@ -376,11 +376,24 @@ test("a receiver's rows at the employer, the row of a code and a report to the c
 	await expect(
 		page.getByRole('heading', { level: 2, name: 'Rader i Kund A:s tidrapport' })
 	).toBeVisible();
-	expect((await receiver('customer-k1'))?.scope).toEqual({
-		mapValue: { fields: { kind: { stringValue: 'customer' }, id: { stringValue: 'k1' } } }
-	});
+	const scopes = async () =>
+		(await stored(request, user, 'receivers')).map((r) => JSON.stringify(r.fields.scope));
+	await expect.poll(scopes).toContainEqual(expect.stringMatching(/customer.*k1|k1.*customer/));
 	await page.goto('/#/installningar/uppdrag/a1');
 	await expect(page.getByRole('link', { name: /^Kund A/ })).toContainText(
 		'Egen rapport med kundens rader'
 	);
+
+	// A new employer gets its receiver with it.
+	await page.goto('/#/installningar/arbetsgivare');
+	await page.getByLabel('Arbetsgivare').fill('Annan konsult AB');
+	await save(page).click();
+	await expect(
+		page.getByRole('heading', { level: 2, name: 'Rader i Annan konsult AB:s tidrapport' })
+	).toBeVisible();
+	const receivers = await stored(request, user, 'receivers');
+	expect(receivers).toHaveLength(3);
+	expect(
+		receivers.filter((r) => JSON.stringify(r.fields.name).includes('Annan konsult AB'))
+	).toHaveLength(1);
 });

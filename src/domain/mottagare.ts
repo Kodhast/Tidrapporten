@@ -190,13 +190,13 @@ export const receiverOf = (
  * the others' do not (ADR 0024).
  */
 export const newReceiver = (
+	id: Id,
 	scope: ReceiverScope,
 	name: string,
 	suggestionMode: SuggestionMode,
 	order: number
 ): Receiver => ({
-	// One per employer or customer: the id follows the scope, so two devices make the same one.
-	id: `${scope.kind}-${scope.id}`,
+	id,
 	name,
 	scope,
 	suggestionMode,
