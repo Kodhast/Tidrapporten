@@ -97,7 +97,10 @@ test('a newer version reloads the app once by itself, then the snackbar, the men
 		.toBe('reload');
 	expect(await page.evaluate(() => sessionStorage.getItem('tidrapporten.omladdad'))).toBe('99.0.0');
 	await expect(snackbar).toContainText('Ny version 99.0.0 finns');
-	const [s, t] = [await snackbar.boundingBox(), await page.locator('kh-toolbar').boundingBox()];
+	// The toolbar comes with the signed-in view, which can be later than the snackbar after the reload.
+	const toolbar = page.locator('kh-toolbar');
+	await expect(toolbar).toBeVisible();
+	const [s, t] = [await snackbar.boundingBox(), await toolbar.boundingBox()];
 	expect(s!.y + s!.height).toBeLessThanOrEqual(t!.y);
 	await expect(page.locator('.kh-header__version')).toHaveAttribute('data-update', '');
 	await page.getByRole('button', { name: /^Konto och inställningar/ }).click();
