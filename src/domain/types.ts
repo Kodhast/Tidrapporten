@@ -270,8 +270,15 @@ export interface Settings {
 	flexWarning: Minutes; // default 1200 (±20 h)
 }
 
+/**
+ * Where a device's notifications are drawn: a browser's service worker (`web`, the reminders) or
+ * the Android shell (`android`, the timer's notice of issue 169, which shows no reminders).
+ */
+export type DeviceKind = 'web' | 'android';
+
 export interface Device {
 	id: Id;
 	fcmToken: string;
 	label: string;
+	kind: DeviceKind;
 }

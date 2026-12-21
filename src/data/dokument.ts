@@ -430,5 +430,11 @@ export const settingsCodec: Codec<Settings> = {
 
 export const deviceCodec: Codec<Device> = {
 	toData: (value) => without(value, 'id'),
-	fromData: (id, d) => ({ id, fcmToken: str(d.fcmToken), label: str(d.label) })
+	fromData: (id, d) => ({
+		id,
+		fcmToken: str(d.fcmToken),
+		label: str(d.label),
+		// Missing on a device registered before issue 169, which is always a browser.
+		kind: d.kind === 'android' ? 'android' : 'web'
+	})
 };

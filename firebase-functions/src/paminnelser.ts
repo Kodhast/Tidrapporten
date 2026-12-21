@@ -34,9 +34,13 @@ export interface ReminderEffects {
 	error(message: string, fields: Record<string, unknown>): void;
 }
 
-/** Sends a notice to all of a user's devices and forgets the devices whose token is gone. */
+/**
+ * Sends a notice to all of a user's browsers and forgets the devices whose token is gone. The
+ * Android shell gets only the timer's notice (issue 169): the reminders reach it through Chrome
+ * already, as a browser device, and would otherwise come twice.
+ */
 async function sendToDevices(uid: string, notices: readonly Notice[], effects: ReminderEffects) {
-	const devices = await effects.devices(uid);
+	const devices = (await effects.devices(uid)).filter((d) => d.kind === 'web');
 	const dead = new Set<string>();
 	for (const notice of notices) {
 		const gone = await effects.send(

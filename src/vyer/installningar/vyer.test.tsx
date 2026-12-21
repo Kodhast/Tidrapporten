@@ -283,7 +283,7 @@ describe('PartVy', () => {
 describe('PaminnelserVy', () => {
 	const props = {
 		settings: DEFAULT_SETTINGS,
-		device: { id: 'e1', fcmToken: 't', label: 'Chrome på Android' },
+		device: { id: 'e1', fcmToken: 't', label: 'Chrome på Android', kind: 'web' as const },
 		notificationsConfigured: true,
 		online: true,
 		onSave: noSave,

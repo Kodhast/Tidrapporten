@@ -1,0 +1,29 @@
+{
+	"project_info": {
+		"project_number": "946140173051",
+		"project_id": "dagboken-497114",
+		"storage_bucket": "dagboken-497114.firebasestorage.app"
+	},
+	"client": [
+		{
+			"client_info": {
+				"mobilesdk_app_id": "1:946140173051:android:42826bd3c2334ae764d65e",
+				"android_client_info": {
+					"package_name": "se.kodhast.tidrapporten.test"
+				}
+			},
+			"oauth_client": [],
+			"api_key": [
+				{
+					"current_key": "AIzaSyAerJMDWpSpzFOUfoiVIVrK5GXiAjNLHVQ"
+				}
+			],
+			"services": {
+				"appinvite_service": {
+					"other_platform_oauth_client": []
+				}
+			}
+		}
+	],
+	"configuration_version": "1"
+}

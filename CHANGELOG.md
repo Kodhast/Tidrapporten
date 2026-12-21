@@ -3,6 +3,12 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 2.2.0
+
+- Android-appen kopplas till kontot (issue 169): appen skickar med telefonens adress för notiser när
+  den öppnas, och webbappen sparar den som en egen enhet. Inget syns än; det är grunden för notisen
+  om lunch och ärende. Påminnelserna går som förut bara till webbläsarna, så de kommer en gång.
+
 ## 2.1.0
 
 - Lunch och ärende läggs till i efterhand (issue 168): tryck på ett intervall och välj Lunch eller

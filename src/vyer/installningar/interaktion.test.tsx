@@ -860,7 +860,7 @@ describe('Export', () => {
 });
 
 describe('PaminnelserVy', () => {
-	const device = { id: 'e1', fcmToken: 't', label: 'Chrome på dator' };
+	const device = { id: 'e1', fcmToken: 't', label: 'Chrome på dator', kind: 'web' as const };
 	const setup = (overrides: Partial<React.ComponentProps<typeof PaminnelserVy>> = {}) => {
 		const props = {
 			settings: DEFAULT_SETTINGS,

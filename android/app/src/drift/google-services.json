@@ -1,0 +1,29 @@
+{
+	"project_info": {
+		"project_number": "324013256111",
+		"project_id": "device-streaming-5b35f7b8",
+		"storage_bucket": "device-streaming-5b35f7b8.firebasestorage.app"
+	},
+	"client": [
+		{
+			"client_info": {
+				"mobilesdk_app_id": "1:324013256111:android:9a80ce2192c03a14d8935a",
+				"android_client_info": {
+					"package_name": "se.kodhast.tidrapporten"
+				}
+			},
+			"oauth_client": [],
+			"api_key": [
+				{
+					"current_key": "AIzaSyCBidgEwWuIkUDViCcsTxiQZnwEm1LMk3s"
+				}
+			],
+			"services": {
+				"appinvite_service": {
+					"other_platform_oauth_client": []
+				}
+			}
+		}
+	],
+	"configuration_version": "1"
+}

@@ -71,7 +71,7 @@ describe('PaminnelserRutt', () => {
 		expect(screen.getByText('Hämtar …')).toBeTruthy();
 		act(() => {
 			mocks.settings(DEFAULT_SETTINGS);
-			mocks.device({ id: 'e1', fcmToken: 't', label: 'Chrome på dator' });
+			mocks.device({ id: 'e1', fcmToken: 't', label: 'Chrome på dator', kind: 'web' });
 		});
 		expect(screen.getByText('Chrome på dator')).toBeTruthy();
 		await user.click(screen.getByRole('switch', { name: 'Timern går sent' }));

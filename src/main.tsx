@@ -12,6 +12,7 @@ import { watchOnline } from './data/uppkoppling';
 import type { BudgetStatus } from './domain/budget';
 import type { Id } from './domain/types';
 import { startFirebase } from './firebase/app';
+import { savePendingPairing, takePairing } from './firebase/android';
 import { finishSignIn } from './firebase/auth';
 import { DagRutt } from './vyer/dag/DagRutt';
 import { APP_VERSION, KontoProvider, NyVersion, Snackbar } from './vyer/konto';
@@ -33,6 +34,12 @@ if (!root) throw new Error('index.html has no #root');
 const { app, auth, db, functions, vapidKey } = startFirebase();
 // Read once, before React, so that StrictMode's second effect run cannot sign in twice.
 const signInError = finishSignIn(auth);
+// The Android shell's token (issue 169), out of the address before anything routes on the hash:
+// at the load, and when the shell opens the page already loaded with only a new fragment. This
+// listener is added before React's, so the router never sees the token.
+const takeAndroidPairing = () => takePairing(window.location, window.history, localStorage);
+takeAndroidPairing();
+window.addEventListener('hashchange', takeAndroidPairing);
 // The app icon's shortcut, read once for the same reason (issue 59); the start page empties it
 // when it is done.
 const shortcut = pendingShortcut(takeShortcut(window.location, window.history));
@@ -81,6 +88,14 @@ function Root() {
 	// fails and the next start tries again.
 	useEffect(() => {
 		if (uid) ensureDefaultAbsenceTypes(db, uid).catch(() => {});
+	}, [uid]);
+	// The Android shell's device (issue 169); offline it is saved at the next start.
+	useEffect(() => {
+		if (!uid) return;
+		const save = () => void savePendingPairing(db, uid, localStorage).catch(() => {});
+		save();
+		window.addEventListener('hashchange', save);
+		return () => window.removeEventListener('hashchange', save);
 	}, [uid]);
 	const update = useAppUpdate({ url: '/version.json', version: APP_VERSION });
 	const route = useRoute();
