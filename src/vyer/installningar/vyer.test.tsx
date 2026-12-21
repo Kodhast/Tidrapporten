@@ -88,6 +88,15 @@ describe('InstallningarVy', () => {
 		expect(markup).not.toContain('style=');
 	});
 
+	it('does not list the internal assignment as an assignment (ADR 0024)', () => {
+		const internal = assignment({ id: 'i1', name: 'Internt', employerId: 'g1', internal: true });
+		const markup = renderToStaticMarkup(
+			<InstallningarVy {...props} assignments={[...props.assignments, internal]} />
+		);
+		expect(markup).not.toContain('Internt');
+		expect(markup).toContain('Anställningen och interna tidkoder');
+	});
+
 	it('says why nothing can be saved offline', () => {
 		expect(renderToStaticMarkup(<InstallningarVy {...props} online={false} />)).toContain(
 			'Ingen anslutning'

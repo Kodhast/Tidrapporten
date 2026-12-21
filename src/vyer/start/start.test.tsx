@@ -149,6 +149,33 @@ describe('StartVy', () => {
 		expect(onChoose).toHaveBeenCalledWith({ assignmentId: 'a2', codeId: 'c9' }, null);
 	});
 
+	it('shows the most used codes first, and all of them after a press (issue 148)', async () => {
+		const user = userEvent.setup();
+		const onChoose = vi.fn();
+		const front = [
+			{ assignmentId: 'a2', codeId: 'c9' },
+			{ assignmentId: 'a1', codeId: 'c1' }
+		];
+		const next = { assignmentId: 'a1', codeId: 'c1' };
+		render(<StartVy {...props({ front, onChoose, next })} />);
+		await user.click(screen.getByRole('button', { name: /^Byt tidkod/ }));
+		const sheet = screen.getByRole('dialog', { name: 'Välj tidkod' });
+		expect(within(sheet).getByRole('heading', { name: 'Vanligast' })).toBeTruthy();
+		const rows = within(sheet).getAllByRole('button', { name: /Uppdrag/ });
+		expect(rows.map((r) => r.textContent)).toEqual([
+			'FörvaltningUppdrag B',
+			'UtvecklingUppdrag AVald'
+		]);
+		expect(within(sheet).queryByRole('button', { name: /^Möten/ })).toBeNull();
+		await user.click(within(sheet).getByRole('button', { name: 'Alla tidkoder' }));
+		expect(within(sheet).queryByRole('heading', { name: 'Vanligast' })).toBeNull();
+		await user.click(within(sheet).getByRole('button', { name: /^Möten/ }));
+		expect(onChoose).toHaveBeenCalledWith({ assignmentId: 'a1', codeId: 'c2' }, null);
+		// Opened again, the list starts with the most used.
+		await user.click(screen.getByRole('button', { name: /^Byt tidkod/ }));
+		expect(screen.getByRole('heading', { name: 'Vanligast' })).toBeTruthy();
+	});
+
 	it('changes the code from an earlier time, not before the timer’s first minute (issue 117)', async () => {
 		const user = userEvent.setup();
 		const onChoose = vi.fn();

@@ -42,7 +42,7 @@ import {
 	type Span
 } from '../../domain/intervall.ts';
 import { overview } from '../../domain/oversikt.ts';
-import { clockOf, dateOf } from '../../domain/tid.ts';
+import { addDays, clockOf, dateOf, startOfDay } from '../../domain/tid.ts';
 import {
 	choiceNames,
 	DEFAULT_PAUSE,
@@ -59,6 +59,8 @@ import {
 	stopsWithoutEntry,
 	suggestStart,
 	timerCodeGroups,
+	frontCodes,
+	FRONT_DAYS,
 	timerEnd,
 	timerEntry,
 	type CodeChoice,
@@ -189,6 +191,7 @@ export function useStart(
 		reports === null ||
 		entries === null ||
 		assignments.some((a) => codes[a.id] === undefined);
+	const front = frontCodes(groups, entries ?? [], startOfDay(addDays(today, -FRONT_DAYS)));
 	const next = picked && choiceNames(groups, picked) ? picked : startChoice(groups, entries ?? []);
 
 	const write = (save: () => Promise<unknown>) => {
@@ -466,6 +469,7 @@ export function useStart(
 				timer={timer ?? null}
 				timerNames={names ?? null}
 				groups={groups}
+				front={front}
 				loading={loading}
 				next={next}
 				online={online}

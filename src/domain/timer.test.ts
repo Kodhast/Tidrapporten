@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { isTimerForgotten } from './intervall.ts';
-import { assignment, at, code, report, work } from './testdata.ts';
+import { absentAllDay, assignment, at, code, report, work } from './testdata.ts';
 import {
 	choiceNames,
 	durationLabel,
 	elapsedLabel,
+	frontCodes,
 	entryBefore,
 	pauseSplit,
 	isLunchTime,
@@ -27,7 +28,7 @@ import {
 	timerCodeGroups,
 	timerEntry
 } from './timer.ts';
-import type { Timer } from './types.ts';
+import type { Entry, Timer } from './types.ts';
 
 const MINUTE = 60_000;
 
@@ -71,6 +72,62 @@ describe('timerCodeGroups', () => {
 		);
 		// a4 ends today and can still be worked on.
 		expect(groups.map((g) => g.assignment.id)).toEqual(['a1', 'a4']);
+	});
+});
+
+describe('frontCodes (issue 148)', () => {
+	const internal = assignment({ id: 'i1', name: 'Internt', order: 2, internal: true });
+	const groups = timerCodeGroups(
+		[a1, a2, internal],
+		{
+			...codes,
+			i1: [
+				code('m1', { assignmentId: 'i1', name: 'Internmöte' }),
+				code('m2', { assignmentId: 'i1', name: 'Utbildning', order: 1 })
+			]
+		},
+		'2026-11-25'
+	);
+	const since = at('2026-09-26', '00:00');
+	const on = (assignmentId: string, entry: Entry): Entry => ({ ...entry, assignmentId });
+	// Used: c1 three times, m1 twice, c9 twice and later than m1, c2 once.
+	const entries = [
+		work('2026-11-02', '08:00', '12:00', 'c1'),
+		work('2026-11-03', '08:00', '12:00', 'c1'),
+		work('2026-11-04', '08:00', '12:00', 'c1'),
+		on('i1', work('2026-11-05', '08:00', '09:00', 'm1')),
+		on('i1', work('2026-11-06', '08:00', '09:00', 'm1')),
+		on('a2', work('2026-11-09', '08:00', '12:00', 'c9')),
+		on('a2', work('2026-11-10', '08:00', '12:00', 'c9')),
+		work('2026-11-11', '08:00', '12:00', 'c2')
+	];
+
+	it('puts the most used first, over all assignments and the internal one, the latest among equals', () => {
+		expect(frontCodes(groups, entries, since, 3)).toEqual([
+			{ assignmentId: 'a1', codeId: 'c1' },
+			{ assignmentId: 'a2', codeId: 'c9' },
+			{ assignmentId: 'i1', codeId: 'm1' }
+		]);
+	});
+
+	it('counts only intervals since the day given, on codes that can still be chosen', () => {
+		const old = [
+			work('2026-09-25', '08:00', '12:00', 'c2'),
+			work('2026-09-24', '08:00', '12:00', 'c2'),
+			work('2026-11-12', '08:00', '12:00', 'c3'), // archived
+			absentAllDay('2026-11-13', 'semester')
+		];
+		expect(frontCodes(groups, [...old, ...entries], since, 2)).toEqual([
+			{ assignmentId: 'a1', codeId: 'c1' },
+			{ assignmentId: 'a2', codeId: 'c9' }
+		]);
+	});
+
+	it('is empty when all codes fit, and holds only codes that have been used', () => {
+		// Five codes can be chosen: c1, c2, c9, m1, m2.
+		expect(frontCodes(groups, entries, since, 5)).toEqual([]);
+		expect(frontCodes(groups, entries, since)).toHaveLength(4);
+		expect(frontCodes(groups, [], since)).toEqual([]);
 	});
 });
 

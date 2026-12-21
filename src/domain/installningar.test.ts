@@ -5,6 +5,9 @@ import {
 	assignmentChangeIsLogged,
 	employmentChangeIsLogged,
 	assignmentForm,
+	internalAssignment,
+	internalFollowing,
+	internalOf,
 	cleanMapping,
 	DEFAULT_ABSENCE_TYPES,
 	evesOf,
@@ -473,7 +476,17 @@ describe('assignmentAfter and the log', () => {
 			archived: false,
 			order: 3,
 			employerId: 'g1',
-			customerId: 'k1'
+			customerId: 'k1',
+			internal: false
+		});
+	});
+
+	it('keeps an internal assignment internal', () => {
+		const internal = assignment({ employerId: 'g1', internal: true });
+		expect(
+			assignmentAfter(internal, values({ employerId: 'g1' }), '2026-11-26', 'x', 9)
+		).toMatchObject({
+			internal: true
 		});
 	});
 
@@ -582,5 +595,66 @@ describe('eves and free days', () => {
 		expect(freeDayErrors('2027-05-14', 'x'.repeat(101), taken)).toEqual({
 			name: 'Högst 100 tecken'
 		});
+	});
+});
+
+describe('the employer’s internal assignment (ADR 0024)', () => {
+	const employed = employer({
+		id: 'g1',
+		terms: [
+			{ from: '2026-03-01', scopePercent: 80, workdayMinutes: 450 },
+			{ from: '2026-09-01', scopePercent: 100, workdayMinutes: 450 }
+		]
+	});
+
+	it('is made without customer, at 0 % from the employment’s start, with an id from the employer’s', () => {
+		expect(internalAssignment(employed, 4)).toEqual({
+			id: 'internt-g1',
+			name: 'Internt',
+			startDate: '2026-03-01',
+			endDate: null,
+			terms: [{ from: '2026-03-01', scopePercent: 0, workdayMinutes: 450 }],
+			openingFlex: 0,
+			standardDay: [],
+			archived: false,
+			order: 4,
+			employerId: 'g1',
+			customerId: null,
+			internal: true
+		});
+	});
+
+	it('is not made for an employer without an employment to count the time against', () => {
+		expect(internalAssignment(employer({ terms: [] }), 0)).toBeNull();
+	});
+
+	it('follows the employment’s start, end and archiving, and stays put without periods', () => {
+		const internal = internalAssignment(employed, 4)!;
+		const moved = employer({
+			id: 'g1',
+			terms: [{ from: '2026-02-01', scopePercent: 100, workdayMinutes: 480 }],
+			endDate: '2026-12-31',
+			archived: true
+		});
+		expect(internalFollowing(internal, moved)).toEqual({
+			...internal,
+			startDate: '2026-02-01',
+			endDate: '2026-12-31',
+			terms: [{ from: '2026-02-01', scopePercent: 0, workdayMinutes: 480 }],
+			archived: true
+		});
+		expect(internalFollowing(internal, employed)).toEqual(internal);
+		expect(internalFollowing(internal, employer({ terms: [], archived: true }))).toEqual({
+			...internal,
+			archived: true
+		});
+	});
+
+	it('is found by its employer, and an assignment without customer is not it', () => {
+		const internal = internalAssignment(employed, 4)!;
+		const bench = assignment({ id: 'a7', employerId: 'g1' });
+		expect(internalOf([bench, internal], 'g1')).toBe(internal);
+		expect(internalOf([bench, internal], 'g2')).toBeUndefined();
+		expect(internalOf([bench], 'g1')).toBeUndefined();
 	});
 });

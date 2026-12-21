@@ -267,8 +267,29 @@ describe('only the owner', () => {
 		);
 	});
 
+	it('takes an internal assignment only with an employer and no customer, and never changes which it is (ADR 0024)', async () => {
+		const internal = assignmentCodec.toData(assignment({ employerId: 'g1', internal: true }));
+		await allowed(createAny(owner(), 'assignments/i1', internal));
+		await allowed(updateDoc(at(owner(), 'assignments/i1'), { name: 'Internt', ...updateMeta() }));
+		await denied(updateDoc(at(owner(), 'assignments/i1'), { internal: false, ...updateMeta() }));
+		await denied(updateDoc(at(owner(), 'assignments/i1'), { customerId: 'k1', ...updateMeta() }));
+		await denied(createAny(owner(), 'assignments/i2', { ...internal, employerId: null }));
+		await denied(createAny(owner(), 'assignments/i2', { ...internal, customerId: 'k1' }));
+		await denied(createAny(owner(), 'assignments/i2', { ...internal, internal: 'ja' }));
+		// An ordinary assignment, also one saved before the field, does not become internal.
+		const plain = assignmentCodec.toData(assignment({ employerId: 'g1' }));
+		await allowed(createAny(owner(), 'assignments/a1', without(plain, 'internal')));
+		await allowed(updateDoc(at(owner(), 'assignments/a1'), { ...plain, ...updateMeta() }));
+		await denied(updateDoc(at(owner(), 'assignments/a1'), { internal: true, ...updateMeta() }));
+	});
+
 	it('still takes an assignment and a receiver from a 1.0 client without the new fields', async () => {
-		const old = without(assignmentCodec.toData(assignment()), 'employerId', 'customerId');
+		const old = without(
+			assignmentCodec.toData(assignment()),
+			'employerId',
+			'customerId',
+			'internal'
+		);
 		await allowed(createAny(owner(), 'assignments/a1', old));
 		await allowed(updateDoc(at(owner(), 'assignments/a1'), { ...old, ...updateMeta() }));
 		const oldReceiver = without(legacyReceiverCodec.toData(receiver()), 'party');

@@ -58,6 +58,8 @@ export interface StartVyProps {
 	/** The running timer's code and assignment, also when the code is no longer in `groups`. */
 	timerNames?: { code: string; assignment: string } | null;
 	groups: readonly CodeGroup[];
+	/** The codes the list shows first; see `frontCodes`. */
+	front?: readonly CodeChoice[];
 	/** The timer, assignments and codes have not come yet: neither the timer nor the empty state. */
 	loading?: boolean;
 	/** The code a start uses. */
@@ -139,6 +141,7 @@ export function StartVy({
 	timer,
 	timerNames = null,
 	groups,
+	front,
 	loading = false,
 	next,
 	online,
@@ -348,6 +351,7 @@ export function StartVy({
 				isOpen={choosing}
 				onOpenChange={setChoosing}
 				groups={groups}
+				front={front}
 				current={current}
 				running={timer !== null}
 				// Within the timer's first two minutes no earlier time is left, and in a pause the code

@@ -5,7 +5,13 @@ import { buttonClass, Notice, PeriodPicker, Pill, Row } from '@kodhast/web-ui-re
 import { plural } from '../../domain/installningar.ts';
 import { flexLabel } from '../../domain/oversikt.ts';
 import type { IsoWeek } from '../../domain/types.ts';
-import { hoursLabel, sentLabel, type ReceiverWeek, type WeekView } from '../../domain/vecka.ts';
+import {
+	hoursLabel,
+	noReceiversText,
+	sentLabel,
+	type ReceiverWeek,
+	type WeekView
+} from '../../domain/vecka.ts';
 import { WarningIcon } from '../ikoner';
 import { Sidhuvud } from '../konto';
 import { href } from '../rutter.ts';
@@ -87,9 +93,7 @@ export function VeckaVy({ week, label, view, failed, onWeek }: VeckaVyProps) {
 					<section key={a.assignment.id} className="sektion">
 						<h2 className="kh-text-section-title">{`${a.assignment.name} · ${hoursLabel(a.actual)}`}</h2>
 						{a.receivers.length === 0 ? (
-							<p className="kh-text-item-subtitle dampad">
-								Uppdraget har inga mottagare. Lägg till dem under Inställningar.
-							</p>
+							<p className="kh-text-item-subtitle dampad">{noReceiversText(a.assignment)}</p>
 						) : (
 							<div className="kh-card radlista">
 								{a.receivers.map((r) => (

@@ -88,6 +88,12 @@ export interface WeekView {
 const isFixed = (report: LegacyReport | null): report is LegacyReport =>
 	report?.status === 'sent' || report?.status === 'unlocked';
 
+/** Why an assignment has no report to show: the internal one is not reported per assignment. */
+export const noReceiversText = (assignment: Assignment): string =>
+	assignment.internal
+		? 'Intern tid hos arbetsgivaren rapporteras inte per uppdrag.'
+		: 'Uppdraget har inga mottagare. Lägg till dem under Inställningar.';
+
 /**
  * The week per assignment: the assignments that are not archived and run some day of the week, in
  * their order, and their receivers in the chain's order. An archived receiver shows only when it

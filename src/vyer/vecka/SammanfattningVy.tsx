@@ -33,6 +33,8 @@ export interface SummaryAssignment {
 	name: string;
 	actual: Minutes;
 	cards: readonly SummaryCard[];
+	/** Shown when there are no cards: why the assignment has no report. */
+	empty: string;
 }
 
 export interface SammanfattningVyProps {
@@ -104,11 +106,7 @@ export function SammanfattningVy(props: SammanfattningVyProps) {
 				{assignments?.map((a) => (
 					<section key={a.key} className="sektion">
 						<h2 className="kh-text-section-title">{`${a.name} · ${hoursLabel(a.actual)}`}</h2>
-						{a.cards.length === 0 && (
-							<p className="kh-text-item-subtitle dampad">
-								Uppdraget har inga mottagare. Lägg till dem under Inställningar.
-							</p>
-						)}
+						{a.cards.length === 0 && <p className="kh-text-item-subtitle dampad">{a.empty}</p>}
 						{a.cards.map((card) => (
 							<div key={card.key} className="kh-card sammanfattning-kort">
 								<div className="sammanfattning-rubrik">

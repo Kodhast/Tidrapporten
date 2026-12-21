@@ -18,6 +18,7 @@ import {
 	saveCustomer,
 	saveEmployer,
 	saveFreeDay,
+	saveInternalCode,
 	saveReceiver,
 	watchCollection
 } from '../../data/installningar.ts';
@@ -34,7 +35,7 @@ import {
 import { readAll } from '../../data/export.ts';
 import { deleteAssignment, deletePart, emptyAccount } from '../../data/radering.ts';
 import { exportFile, exportFileName } from '../../data/exportformat.ts';
-import { nextNumber } from '../../domain/installningar.ts';
+import { internalAssignment, internalOf, nextNumber } from '../../domain/installningar.ts';
 import { termsOn } from '../../domain/norm.ts';
 import { dateOf } from '../../domain/tid.ts';
 import type { Id } from '../../domain/types.ts';
@@ -100,14 +101,20 @@ export function InstallningarRutt({ db, functions, uid, route, online }: Install
 	const assignmentId =
 		route.view === 'uppdrag' ? route.id : route.view === 'mottagare' ? route.assignmentId : null;
 	const assignments = useCollection(db, uid, assignmentsPath, assignmentCodec);
+	// The employer's internal codes are those of its built-in assignment (ADR 0024).
+	const internal =
+		route.view === 'arbetsgivare' && route.id && assignments
+			? internalOf(assignments, route.id)
+			: undefined;
+	const codesOf = assignmentId ?? internal?.id ?? null;
 	const absenceTypes = useCollection(db, uid, absenceTypesPath, absenceTypeCodec);
 	const freeDays = useCollection(db, uid, freeDaysPath, freeDayCodec);
 	const codes = useCollection(
 		db,
 		uid,
-		assignmentId && codesPath(assignmentId),
+		codesOf && codesPath(codesOf),
 		codeCodec,
-		assignmentId ?? undefined
+		codesOf ?? undefined
 	);
 	const receivers = useCollection(
 		db,
@@ -206,8 +213,25 @@ export function InstallningarRutt({ db, functions, uid, route, online }: Install
 					nextOrder={nextNumber(employers.map((e) => e.order))}
 					online={online}
 					today={today}
+					internal={
+						employer
+							? {
+									// Until the internal assignment's codes have come there are none to show.
+									codes: (internal && codes) || [],
+									onSave: async (change) => {
+										const assignment =
+											internal ??
+											internalAssignment(employer, nextNumber(assignments.map((a) => a.order)));
+										if (!assignment) throw new Error('The employer has no employment');
+										await saveInternalCode(db, uid, assignment, change);
+									},
+									onDelete: (id) =>
+										deletePart(functions, { kind: 'code', id, assignmentId: internal?.id ?? '' })
+								}
+							: undefined
+					}
 					onSave={async (before, after) => {
-						await saveEmployer(db, uid, before, after);
+						await saveEmployer(db, uid, before, after, internal ?? null);
 						if (!before) replaceRoute({ view: 'arbetsgivare', id: after.id });
 					}}
 					onDelete={async (id) => {

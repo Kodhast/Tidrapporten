@@ -116,6 +116,13 @@ describe('overview', () => {
 		expect(result.total).toBe(hm('3:30'));
 	});
 
+	it('never counts the internal assignment on its own: its time has no norm (ADR 0024)', () => {
+		const internal = { ...a1, employerId: 'g1', internal: true };
+		const result = overview(input({ assignments: [internal], employers: [employer()] }));
+		expect(result.employments).toEqual([]);
+		expect(result.total).toBe(0);
+	});
+
 	it('counts the assignments on their own before the employment and after its end', () => {
 		const own = [{ ...a1, employerId: 'g1' }];
 		const later = employer({

@@ -40,7 +40,8 @@ export function InstallningarVy({
 	onEmpty
 }: InstallningarVyProps) {
 	const { account } = useKonto();
-	const sorted = inOrder(assignments);
+	// The built-in internal assignment is shown as its employer's internal codes (ADR 0024).
+	const sorted = inOrder(assignments.filter((a) => !a.internal));
 	const customerName = new Map(customers.map((c) => [c.id, c.name]));
 	const employerIds = new Set(employers.map((e) => e.id));
 	// Assignments from before ADR 0019 have no employer until one is chosen.
@@ -91,7 +92,7 @@ export function InstallningarVy({
 							<Row
 								href={href({ view: 'arbetsgivare', id: e.id })}
 								title="Arbetsgivaren"
-								subtitle={e.archived ? 'Arkiverad' : 'Namn och förslag för rapporten'}
+								subtitle={e.archived ? 'Arkiverad' : 'Anställningen och interna tidkoder'}
 								inactive={e.archived}
 								navigates
 							/>

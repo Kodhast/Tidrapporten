@@ -17,7 +17,13 @@ import {
 	transcriptDays
 } from '../../domain/sammanfattning.ts';
 import type { Employer, Entry, Id, IsoWeek, LegacyReport } from '../../domain/types.ts';
-import { codeName, editableLines, storedLines, subjectName } from '../../domain/vecka.ts';
+import {
+	codeName,
+	editableLines,
+	noReceiversText,
+	storedLines,
+	subjectName
+} from '../../domain/vecka.ts';
 import { OfflineIcon, WarningIcon } from '../ikoner';
 import { useNow } from '../lyssnare.ts';
 import { href } from '../rutter.ts';
@@ -79,6 +85,7 @@ export function SammanfattningRutt({ db, uid, week, online }: SammanfattningRutt
 				key: a.assignment.id,
 				name: a.assignment.name,
 				actual: a.actual,
+				empty: noReceiversText(a.assignment),
 				cards: a.receivers.map((r): SummaryCard => {
 					const rows = storedLines(r.lines).map((line) => ({
 						line,

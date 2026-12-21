@@ -120,6 +120,18 @@ export const roundTrips: [string, Codec<never>, unknown, string, string?][] = [
 		'a1'
 	],
 	[
+		'internal assignment',
+		assignmentCodec as Codec<never>,
+		assignment({
+			id: 'internt-g1',
+			name: 'Internt',
+			terms: [{ from: '2026-01-01', scopePercent: 0, workdayMinutes: 480 }],
+			employerId: 'g1',
+			internal: true
+		}),
+		'internt-g1'
+	],
+	[
 		'employer',
 		employerCodec as Codec<never>,
 		{

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { seedAssignment, signIn, stored, uid } from './hjalp.ts';
+import { seed, seedAssignment, signIn, stored, uid } from './hjalp.ts';
 
 // The settings against the emulators (issue 17). Made-up names only; every test signs in as a
 // user of its own so that the tests do not see each other's data.
@@ -216,4 +216,58 @@ test('the back arrows lead out of the settings to Idag, never round in a loop', 
 	await page.getByRole('button', { name: 'Tillbaka' }).click();
 	await expect(page).not.toHaveURL(/installningar/);
 	await expect(page.getByRole('button', { name: /^Konto och inställningar/ })).toBeVisible();
+});
+
+test('an internal code at the employer, chosen for the timer (ADR 0024, issue 152)', async ({
+	page,
+	request
+}) => {
+	const user = uid('interna-koder');
+	await seedAssignment(request, user, ['Utveckling']);
+	await seed(request, user, 'employers/g1', {
+		name: 'Exempelkonsult AB',
+		suggestionMode: 'fillNorm',
+		archived: false,
+		order: 0,
+		terms: [{ from: '2026-01-01', scopePercent: 100, workdayMinutes: 480 }],
+		endDate: null,
+		openingFlex: 0,
+		lastChangeId: null,
+		schemaVersion: 1,
+		createdAt: new Date(),
+		updatedAt: new Date()
+	});
+	await signIn(page, user);
+	await page.goto('/#/installningar/arbetsgivare/g1');
+	await expect(page.getByRole('heading', { level: 2, name: 'Interna tidkoder' })).toBeVisible();
+	await addInSheet(page, 'Lägg till intern tidkod', 'Namn', 'Internmöte');
+	await expect(page.getByRole('button', { name: /^Internmöte/ })).toContainText('Inte debiterbar');
+	// The first code made the employer's internal assignment: no customer and 0 %.
+	const assignments = await stored(request, user, 'assignments');
+	const internal = assignments.find((a) => a.id === 'internt-g1')!;
+	expect(internal.fields.internal).toEqual({ booleanValue: true });
+	expect(internal.fields.customerId).toEqual({ nullValue: null });
+	await addInSheet(page, 'Lägg till intern tidkod', 'Namn', 'Utbildning');
+	expect(await stored(request, user, 'assignments')).toHaveLength(2);
+
+	// Not listed as an assignment in the settings.
+	await page.getByRole('button', { name: 'Tillbaka' }).click();
+	await expect(page.getByRole('link', { name: /Exempeluppdraget/ })).toBeVisible();
+	await expect(page.getByRole('link', { name: /Internt/ })).toHaveCount(0);
+
+	// On Idag the internal codes are chosen like any other.
+	await page.goto('/#/');
+	await page.getByRole('button', { name: /^Byt tidkod/ }).click();
+	const sheet = page.getByRole('dialog', { name: 'Välj tidkod' });
+	await expect(sheet.getByRole('heading', { name: 'Internt' })).toBeVisible();
+	await sheet.getByRole('button', { name: /^Internmöte/ }).click();
+	await page.getByRole('button', { name: 'Starta timern' }).click();
+	await expect(page.getByText('Pågår')).toBeVisible();
+	await expect(page.getByRole('button', { name: /^Byt tidkod/ })).toHaveText(/Internmöte/);
+	await expect
+		.poll(
+			async () =>
+				(await stored(request, user, 'state')).find((d) => d.id === 'timer')?.fields.assignmentId
+		)
+		.toEqual({ stringValue: 'internt-g1' });
 });

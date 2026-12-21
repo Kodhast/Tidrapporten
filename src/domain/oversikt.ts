@@ -224,7 +224,8 @@ export const overview = (input: OverviewInput): Overview => {
 			employments.reduce((sum, e) => sum + e.balance, 0) +
 			afterEnd +
 			perAssignment
-				.filter((a) => !byEmployment.has(a.assignment.id))
+				// Internal time has no norm of its own: it counts only against the employment.
+				.filter((a) => !byEmployment.has(a.assignment.id) && !a.assignment.internal)
 				.reduce((sum, a) => sum + a.balance, 0),
 		employments,
 		perAssignment,

@@ -9,6 +9,7 @@ import { dateOf } from '../../domain/tid.ts';
 import type { Customer, Employer, IsoDate, SuggestionMode } from '../../domain/types.ts';
 import { goBackTo } from '../rutter.ts';
 import { ArchiveDelete, OfflineNotice, SaveFailed, useSave } from './delar';
+import { InternaKoder, type InternaKoderProps } from './InternaKoder';
 import { Perioder } from './Perioder';
 import { SUGGESTION_LABELS } from './UppdragVy';
 
@@ -24,8 +25,12 @@ type PartyProps<T> = {
 	onDelete: (id: string) => Promise<string | null>;
 };
 
+/** The employer's internal codes (ADR 0024) and how they are saved. */
+export type InternalCodes = Pick<InternaKoderProps, 'codes' | 'onSave' | 'onDelete'>;
+
 export type PartVyProps =
-	({ kind: 'employer' } & PartyProps<Employer>) | ({ kind: 'customer' } & PartyProps<Customer>);
+	| ({ kind: 'employer'; internal?: InternalCodes } & PartyProps<Employer>)
+	| ({ kind: 'customer' } & PartyProps<Customer>);
 
 const TITLES = {
 	employer: {
@@ -171,8 +176,15 @@ export function PartVy(props: PartVyProps) {
 						hint={
 							periods.terms.length === 0
 								? 'Utan omfattning räknas flexen bara per uppdrag. Lägg till en period för att få flexen mot anställningen.'
-								: 'Normen för hela anställningen. Det uppdragen inte täcker räknas också: tid i ett internt uppdrag eller frånvaro fyller ut det.'
+								: 'Normen för hela anställningen. Det uppdragen inte täcker räknas också: tid på interna tidkoder eller frånvaro fyller ut det.'
 						}
+					/>
+				)}
+				{props.kind === 'employer' && props.value && props.internal && (
+					<InternaKoder
+						{...props.internal}
+						hasEmployment={props.value.terms.length > 0}
+						online={online}
 					/>
 				)}
 				{value && (

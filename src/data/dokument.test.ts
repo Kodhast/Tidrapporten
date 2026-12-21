@@ -198,6 +198,14 @@ describe('tolerant reading', () => {
 		expect(timerCodec.fromData('timer', odd)).toEqual({ ...pausedTimer, pauseKind: null });
 	});
 
+	it('reads an assignment from before ADR 0024 as not internal, and keeps an internal one', () => {
+		const old = without(assignmentCodec.toData(assignment()), 'internal');
+		expect(assignmentCodec.fromData('a1', old).internal).toBe(false);
+		expect(assignmentCodec.fromData('a1', { ...old, internal: 'ja' }).internal).toBe(false);
+		const internal = assignment({ employerId: 'g1', internal: true });
+		expect(assignmentCodec.fromData('a1', assignmentCodec.toData(internal))).toEqual(internal);
+	});
+
 	it('reads documents from 1.0 without employer, customer or party as null (ADR 0019)', () => {
 		const old = without(assignmentCodec.toData(assignment()), 'employerId', 'customerId');
 		expect(assignmentCodec.fromData('a1', old)).toMatchObject({

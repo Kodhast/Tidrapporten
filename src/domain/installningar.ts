@@ -276,8 +276,64 @@ export const assignmentAfter = (
 	archived: before?.archived ?? false,
 	order: before?.order ?? order,
 	employerId: values.employerId,
-	customerId: values.customerId
+	customerId: values.customerId,
+	internal: before?.internal ?? false
 });
+
+/** The name the built-in internal assignment is stored with, also with several employers. */
+export const INTERNAL_NAME = 'Internt';
+
+/** The employer's built-in assignment for internal work (ADR 0024), when it has one. */
+export const internalOf = (
+	assignments: readonly Assignment[],
+	employerId: Id
+): Assignment | undefined => assignments.find((a) => a.internal && a.employerId === employerId);
+
+/**
+ * The employer's internal assignment as it is created with the first internal code (ADR 0024): no
+ * customer and 0 % from the employment's start, so that all its time counts against the
+ * employment (ADR 0021). Its id comes from the employer's, so two devices make the same one.
+ * Null for an employer without periods: internal time would have no norm to count against.
+ */
+export const internalAssignment = (employer: Employer, order: number): Assignment | null => {
+	const first = employer.terms[0];
+	if (!first) return null;
+	return internalFollowing(
+		{
+			id: `internt-${employer.id}`,
+			name: INTERNAL_NAME,
+			// The employment gives the start, the end, the terms and the archiving.
+			startDate: first.from,
+			endDate: null,
+			terms: [],
+			openingFlex: 0,
+			standardDay: [],
+			archived: false,
+			order,
+			employerId: employer.id,
+			customerId: null,
+			internal: true
+		},
+		employer
+	);
+};
+
+/**
+ * The internal assignment as its employer has it: it starts and ends with the employment and is
+ * archived with the employer, so that internal time is offered and counted exactly while the
+ * employment is. Without periods at the employer it stays as it is.
+ */
+export const internalFollowing = (internal: Assignment, employer: Employer): Assignment => {
+	const first = employer.terms[0];
+	if (!first) return { ...internal, archived: employer.archived };
+	return {
+		...internal,
+		startDate: first.from,
+		endDate: employer.endDate,
+		terms: [{ from: first.from, scopePercent: 0, workdayMinutes: first.workdayMinutes }],
+		archived: employer.archived
+	};
+};
 
 /**
  * The receivers a new assignment starts with (ADR 0019): the employer first, so that the flex
