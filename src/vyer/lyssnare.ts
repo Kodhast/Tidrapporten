@@ -1,9 +1,20 @@
 // Listeners the views share: the codes and the receivers of every assignment, and the time.
 import type { Firestore } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
-import { codeCodec, legacyReceiverCodec, type Codec } from '../data/dokument.ts';
+import { codeCodec, legacyReceiverCodec, receiverCodec, type Codec } from '../data/dokument.ts';
 import { codesPath, receiversPath, watchCollection } from '../data/installningar.ts';
-import type { Id, LegacyReceiver, TimeCode, UtcMillis } from '../domain/types.ts';
+import { scopedReceiversPath, watchPeriodReports } from '../data/periodrapporter.ts';
+import type { LockSource } from '../domain/lasning.ts';
+import type {
+	Assignment,
+	Id,
+	LegacyReceiver,
+	LegacyReport,
+	Receiver,
+	Report,
+	TimeCode,
+	UtcMillis
+} from '../domain/types.ts';
 
 /** A collection under each assignment, by assignment id; an id is missing until its values come. */
 const usePerAssignment = <T>(
@@ -43,6 +54,47 @@ export const useCodes = (db: Firestore, uid: Id, assignmentIds: readonly Id[]) =
 /** The receivers of every assignment, by assignment id. */
 export const useReceivers = (db: Firestore, uid: Id, assignmentIds: readonly Id[]) =>
 	usePerAssignment<LegacyReceiver>(db, uid, assignmentIds, receiversPath, legacyReceiverCodec);
+
+/** The receivers on the top level and their reports per period (ADR 0024). */
+export interface PeriodData {
+	receivers: Receiver[];
+	reports: Report[];
+}
+
+const NO_PERIODS: PeriodData = { receivers: [], reports: [] };
+
+/**
+ * The receivers on the top level, archived ones too since their sent periods still lock, and
+ * every report per period; null until they have come. An account without such receivers follows
+ * no reports.
+ */
+export const usePeriodData = (db: Firestore, uid: Id): PeriodData | null => {
+	const [receivers, setReceivers] = useState<Receiver[] | null>(null);
+	const [reports, setReports] = useState<Report[] | null>(null);
+	useEffect(
+		() => watchCollection(db, uid, scopedReceiversPath, receiverCodec, setReceivers),
+		[db, uid]
+	);
+	const any = receivers !== null && receivers.length > 0;
+	useEffect(() => {
+		if (!any) return;
+		// Every report, as the flex counts against each sent period.
+		return watchPeriodReports(db, uid, '', setReports);
+	}, [db, uid, any]);
+	if (receivers === null) return null;
+	if (!any) return NO_PERIODS;
+	return reports === null ? null : { receivers, reports };
+};
+
+/** What can lock an entry: the reports per week, with the periods' locks when the account has them. */
+export const locksOf = (
+	weeks: readonly LegacyReport[],
+	assignments: readonly Assignment[],
+	periods: PeriodData | null
+): LockSource =>
+	periods && periods.receivers.length > 0
+		? { weeks, periods: { assignments, receivers: periods.receivers, reports: periods.reports } }
+		: weeks;
 
 const MINUTE = 60_000;
 

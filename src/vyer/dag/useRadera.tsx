@@ -12,10 +12,10 @@ import {
 	type DayRow,
 	type PauseRow
 } from '../../domain/dag.ts';
-import { entryChange } from '../../domain/lasning.ts';
+import { entryChange, type LockSource } from '../../domain/lasning.ts';
 import { clockOf } from '../../domain/tid.ts';
 import { pauseSplit } from '../../domain/timer.ts';
-import type { Break, Entry, Id, LegacyReport, Timer } from '../../domain/types.ts';
+import type { Break, Entry, Id, Timer } from '../../domain/types.ts';
 import { Stodtext } from '../start/Stodtext';
 import { pauseDeletion, type PauseDay } from './usePausEfterhand';
 
@@ -30,7 +30,7 @@ export type DeleteTarget =
 export interface RaderaInput {
 	db: Firestore;
 	uid: Id;
-	reports: readonly LegacyReport[];
+	reports: LockSource;
 	online: boolean;
 	/** The entries' names: "Uppdrag A · Möten". */
 	describe: (entry: Entry) => string;

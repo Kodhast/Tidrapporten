@@ -3,6 +3,14 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 1.30.0
+
+- Låsning och flex per period i vyerna (beslut 0024, issue 156), för konton vars mottagare
+  flyttats till det nya flödet: tid som ändras på en dag i en skickad period kräver skäl och
+  skrivs i ändringsloggen med perioden, standarddagen erbjuds inte på en sådan dag, och startsidan
+  och veckosammanfattningen räknar flexen mot arbetsgivarens skickade perioder. Övriga konton ser
+  ingen skillnad.
+
 ## 1.29.0
 
 - Rapportens rader per mottagare i inställningarna (beslut 0024, issue 154), för konton vars

@@ -6,7 +6,16 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Firestore } from 'firebase/firestore';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { absenceTypes, assignment, at, code, report, work } from '../../domain/testdata.ts';
+import {
+	absenceTypes,
+	assignment,
+	at,
+	code,
+	receiverReport,
+	report,
+	scopedReceiver,
+	work
+} from '../../domain/testdata.ts';
 import type { DayPauses } from '../../domain/pauser.ts';
 import type { Assignment, Entry, LegacyReport, Timer } from '../../domain/types.ts';
 import { DagRutt } from './DagRutt';
@@ -43,6 +52,16 @@ vi.mock('../../data/timer.ts', () => ({
 	watchReportsFrom: (_db: unknown, _uid: unknown, week: string, on: typeof feeds.reports) => {
 		feeds.reportsFrom = week;
 		feeds.reports = on;
+		return () => {};
+	}
+}));
+
+// The receivers on the top level come through `collections` as 'receivers'; their reports per
+// period (ADR 0024) through `periodReports`.
+vi.mock('../../data/periodrapporter.ts', () => ({
+	scopedReceiversPath: 'receivers',
+	watchPeriodReports: (_db: unknown, _uid: unknown, _from: string, on: (r: unknown[]) => void) => {
+		feeds.collections.set('periodReports', on);
 		return () => {};
 	}
 }));
@@ -104,6 +123,7 @@ const feed = (
 			assignment({ id: 'a1', name: 'Uppdrag A', standardDay })
 		]);
 		feeds.collections.get('absenceTypes')?.(absenceTypes);
+		feeds.collections.get('receivers')?.([]);
 		feeds.collections.get('freeDays')?.([]);
 		feeds.day(entries);
 		feeds.pause(pauses);
@@ -253,6 +273,25 @@ describe('DagRutt', () => {
 		feed([work(DAY, '08:00', '09:00', 'c2'), work('2026-11-23', '08:00', '09:00')]);
 		expect(screen.getByText('Uppdrag A · Möten')).toBeTruthy();
 		expect(screen.getAllByRole('button', { name: /–/ })).toHaveLength(1);
+	});
+
+	it('saves with the periods that lock the day, and offers no standard day in a sent period (ADR 0024)', async () => {
+		const sent = receiverReport('2026-11-23', DAY, 'sent');
+		const standardDay = [{ start: '08:00', end: '12:00', codeId: 'c1' }];
+		harness();
+		feed([], [], standardDay);
+		expect(screen.getByRole('button', { name: 'Lägg in' })).toBeTruthy();
+		act(() => {
+			feeds.collections.get('receivers')?.([
+				scopedReceiver({ scope: { kind: 'assignment', id: 'a1' } })
+			]);
+		});
+		// Until the reports per period have come the day is not shown.
+		expect(screen.queryByRole('button', { name: 'Lägg in' })).toBeNull();
+		act(() => feeds.collections.get('periodReports')?.([sent]));
+		expect(screen.queryByRole('button', { name: 'Lägg in' })).toBeNull();
+		await userEvent.click(screen.getByRole('button', { name: 'Lägg till intervall' }));
+		expect(screen.getByLabelText('Skäl')).toBeTruthy();
 	});
 
 	it('fills a gap with the code before it and saves with the known reports', async () => {

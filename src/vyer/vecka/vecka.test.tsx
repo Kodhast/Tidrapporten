@@ -76,6 +76,16 @@ vi.mock('../../data/timer.ts', () => ({
 const entryWrites = vi.hoisted(() => ({ saveEntry: vi.fn() }));
 vi.mock('../../data/skrivning.ts', () => entryWrites);
 
+// The receivers on the top level come through `collections` as 'receivers'; their reports per
+// period (ADR 0024) through `periodReports`.
+vi.mock('../../data/periodrapporter.ts', () => ({
+	scopedReceiversPath: 'receivers',
+	watchPeriodReports: (_db: unknown, _uid: unknown, _from: string, on: (r: unknown[]) => void) => {
+		feeds.collections.set('periodReports', on);
+		return () => {};
+	}
+}));
+
 vi.mock('../../data/installningar.ts', () => ({
 	assignmentsPath: 'assignments',
 	absenceTypesPath: 'absenceTypes',
@@ -169,6 +179,7 @@ const feed = (reports: LegacyReport[] = []) => {
 			assignment({ id: 'a1', name: 'Uppdrag A', startDate: '2026-11-02' })
 		]);
 		feeds.collections.get('absenceTypes')?.(absenceTypes);
+		feeds.collections.get('receivers')?.([]);
 		feeds.collections.get('freeDays')?.([]);
 		feeds.entries(entries);
 		feeds.reports(reports);

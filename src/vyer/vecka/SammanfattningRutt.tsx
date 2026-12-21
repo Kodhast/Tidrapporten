@@ -25,7 +25,7 @@ import {
 	subjectName
 } from '../../domain/vecka.ts';
 import { OfflineIcon, WarningIcon } from '../ikoner';
-import { useNow } from '../lyssnare.ts';
+import { useNow, usePeriodData } from '../lyssnare.ts';
 import { href } from '../rutter.ts';
 import type { AvskriftRow } from './AvskriftTabell';
 import { SammanfattningVy, type SummaryAssignment, type SummaryCard } from './SammanfattningVy';
@@ -55,6 +55,7 @@ export function SammanfattningRutt({ db, uid, week, online }: SammanfattningRutt
 	useEffect(() => watchEntries(db, uid, setEntries, () => undefined), [db, uid]);
 	useEffect(() => watchReports(db, uid, setReports, () => undefined), [db, uid]);
 	useEffect(() => watchCollection(db, uid, employersPath, employerCodec, setEmployers), [db, uid]);
+	const periodData = usePeriodData(db, uid);
 	useEffect(() => {
 		if (copied === null) return;
 		const timeout = setTimeout(() => setCopied(null), COPIED_MS);
@@ -63,8 +64,10 @@ export function SammanfattningRutt({ db, uid, week, online }: SammanfattningRutt
 
 	const view = data.view;
 	const balance =
-		view && entries && reports && employers
+		view && entries && reports && employers && periodData
 			? overview({
+					scopedReceivers: periodData.receivers,
+					periodReports: periodData.reports,
 					assignments: data.assignments,
 					employers,
 					receivers: data.receivers,

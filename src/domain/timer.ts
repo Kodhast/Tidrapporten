@@ -1,7 +1,7 @@
 // The timer (issue 18): which code a start uses, the entry a stop writes, the block on writing
 // into a sent week offline, and the end the owner types for a forgotten timer.
 import { CLOCK_ERROR, parseClock } from './dag.ts';
-import { entryChange } from './lasning.ts';
+import { entryChange, type LockSource } from './lasning.ts';
 import { addDays, atLocalTime, clockOf, clockToMinutes, dateOf } from './tid.ts';
 import type {
 	Assignment,
@@ -9,7 +9,6 @@ import type {
 	Id,
 	IsoDate,
 	PauseKind,
-	LegacyReport,
 	TimeCode,
 	Timer,
 	UtcMillis
@@ -156,7 +155,7 @@ export const timerEnd = (timer: Timer, end: UtcMillis): UtcMillis =>
 export const stopBlockedOffline = (
 	timer: Timer,
 	end: UtcMillis,
-	reports: readonly LegacyReport[],
+	reports: LockSource,
 	online: boolean
 ): boolean =>
 	!online &&

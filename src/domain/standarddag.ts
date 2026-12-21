@@ -2,15 +2,14 @@
 // day view as a suggestion for a workday that has no time yet.
 import { type FreeDays, isDayOff } from './helgdagar.ts';
 import { intervalSpans, splitByDay, subtract, type Span } from './intervall.ts';
-import { weekStatus } from './lasning.ts';
+import { isOpenDay, type LockSource } from './lasning.ts';
 import { isWithinAssignment } from './norm.ts';
-import { addDays, atLocalTime, clockToMinutes, isoWeekOf } from './tid.ts';
+import { addDays, atLocalTime, clockToMinutes } from './tid.ts';
 import type {
 	Assignment,
 	Entry,
 	Id,
 	IsoDate,
-	LegacyReport,
 	StandardDaySlot,
 	Minutes,
 	TimeCode,
@@ -37,7 +36,7 @@ export interface SuggestionInput {
 	/** The day's pauses (pauseSpans, ADR 0022): a day with one gets no suggestion. */
 	pauses: readonly Span[];
 	freeDays: FreeDays;
-	reports: readonly LegacyReport[];
+	reports: LockSource;
 }
 
 /**
@@ -49,10 +48,9 @@ const passesOnDate = (input: SuggestionInput, rest = false) => {
 	if (date > input.today) return [];
 	if (!rest && (input.pauses.length > 0 || input.entries.length > 0)) return [];
 	if (isDayOff(date, input.freeDays)) return [];
-	const week = isoWeekOf(date);
 	return input.assignments
 		.filter((a) => !a.archived && isWithinAssignment(a, date))
-		.filter((a) => weekStatus(input.reports, a.id, week) === 'open')
+		.filter((a) => isOpenDay(input.reports, a.id, date))
 		.sort((a, b) => a.order - b.order)
 		.map((a) => {
 			const active = new Set((input.codes[a.id] ?? []).filter((c) => !c.archived).map((c) => c.id));

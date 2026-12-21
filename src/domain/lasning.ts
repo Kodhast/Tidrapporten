@@ -77,6 +77,36 @@ export const dayStatus = (locks: PeriodLocks, assignmentId: Id, date: IsoDate): 
 	return statuses.includes('unlocked') ? 'unlocked' : 'open';
 };
 
+/** The reports per week with what decides the locks per period (ADR 0024). */
+export interface ReportLocks {
+	weeks: readonly LegacyReport[];
+	periods: PeriodLocks;
+}
+
+/**
+ * What can lock an entry: the reports per week alone, as in an account without receivers on the
+ * top level, or those with the periods' locks.
+ */
+export type LockSource = readonly LegacyReport[] | ReportLocks;
+
+const weeksOf = (locks: LockSource): readonly LegacyReport[] =>
+	'weeks' in locks ? locks.weeks : locks;
+const periodsOf = (locks: LockSource): PeriodLocks | undefined =>
+	'weeks' in locks ? locks.periods : undefined;
+
+/** The same locks with other reports per week, as when more weeks have been read. */
+export const withWeeks = (locks: LockSource, weeks: readonly LegacyReport[]): LockSource =>
+	'weeks' in locks ? { ...locks, weeks } : weeks;
+
+/** Whether neither the day's week nor a period locks the day for the assignment. */
+export const isOpenDay = (locks: LockSource, assignmentId: Id, date: IsoDate): boolean => {
+	const periods = periodsOf(locks);
+	return (
+		weekStatus(weeksOf(locks), assignmentId, isoWeekOf(date)) === 'open' &&
+		(!periods || dayStatus(periods, assignmentId, date) === 'open')
+	);
+};
+
 export interface EntryLogNeed {
 	/** The change touches a sent or unlocked week or period, so the app writes a log entry with it. */
 	logged: boolean;
@@ -93,14 +123,15 @@ export interface EntryLogNeed {
 /**
  * Whether creating, changing or deleting an entry must be logged: it must when the entry before
  * or after falls in a week that is sent for its assignment, or on a day that a sent period locks
- * for it (`periods`, ADR 0024). The reason may be empty.
+ * for it (the periods of `locks`, or `periods`; ADR 0024). The reason may be empty.
  */
 export const entryChange = (
 	before: Entry | null,
 	after: Entry | null,
-	reports: readonly LegacyReport[],
-	periods?: PeriodLocks
+	locks: LockSource,
+	periods: PeriodLocks | undefined = periodsOf(locks)
 ): EntryLogNeed => {
+	const reports = weeksOf(locks);
 	const action: ChangeAction = before === null ? 'create' : after === null ? 'delete' : 'update';
 	const entries = [before, after].filter((e): e is Entry => e !== null);
 	const sentWeeks = entries

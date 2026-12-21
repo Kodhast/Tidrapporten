@@ -29,10 +29,10 @@ import {
 } from '../../domain/dag.ts';
 import type { DaysAhead } from '../../data/dag.ts';
 import type { Span } from '../../domain/intervall.ts';
-import { entryChange } from '../../domain/lasning.ts';
+import { entryChange, type LockSource } from '../../domain/lasning.ts';
 import { clockOf, dateOf } from '../../domain/tid.ts';
 import type { CodeGroup } from '../../domain/timer.ts';
-import type { AbsenceType, Entry, Id, IsoDate, LegacyReport } from '../../domain/types.ts';
+import type { AbsenceType, Entry, Id, IsoDate } from '../../domain/types.ts';
 import { OfflineIcon, WarningIcon } from '../ikoner';
 
 export interface IntervallArkProps {
@@ -51,7 +51,7 @@ export interface IntervallArkProps {
 	absenceTypes: readonly AbsenceType[];
 	/** The day's entries, for the overlap warning. */
 	entries: readonly Entry[];
-	reports: readonly LegacyReport[];
+	reports: LockSource;
 	online: boolean;
 	/** The id the second part of a split interval gets (issue 117). */
 	splitId?: Id;
@@ -68,7 +68,7 @@ export interface IntervallArkProps {
 	 * For a new entry: the days ahead, to add whole-day absence on several workdays (issue 118).
 	 * Without it, or while it loads, the sheet adds one day.
 	 */
-	ahead?: DaysAhead | null;
+	ahead?: (Omit<DaysAhead, 'reports'> & { reports: LockSource }) | null;
 	/** Adds the entry's absence on each of the days, with the reason when a week is sent. */
 	onSaveDays?: (entry: Entry, dates: IsoDate[], reason: string) => void;
 }
@@ -175,20 +175,15 @@ export function IntervallArk(props: IntervallArkProps) {
 	const logged = (target: Entry | null) => entryChange(entry, target, props.reports).logged;
 	// A change in a sent week is logged with a reason, and needs the network so that the log goes
 	// with it (the batch would otherwise be queued without anyone knowing).
-	// The sent weeks the days fall in, so that the sheet can say which need the reason.
-	const sentWeeks =
+	// What locks the days: the sent weeks they fall in, so that the sheet can say which need the
+	// reason, and whether a sent period does (ADR 0024).
+	const dayChanges =
 		several && after
-			? [
-					...new Set(
-						onDays(after, several.dates).flatMap((e) => {
-							const change = entryChange(null, e, ahead!.reports);
-							return change.logged && change.week ? [change.week] : [];
-						})
-					)
-				]
+			? onDays(after, several.dates).map((e) => entryChange(null, e, ahead!.reports))
 			: [];
+	const sentWeeks = [...new Set(dayChanges.flatMap((c) => (c.week ? [c.week] : [])))];
 	const locked = several
-		? sentWeeks.length > 0
+		? dayChanges.some((c) => c.logged)
 		: logged(after) ||
 			(entry !== null && logged(null)) ||
 			fixes.some(([before, target]) => entryChange(before, target, props.reports).logged);
@@ -265,6 +260,7 @@ export function IntervallArk(props: IntervallArkProps) {
 						` Skäl krävs för ${sentWeeks.length === 1 ? 'vecka' : 'veckorna'} ${sentWeeks
 							.map((w) => Number(w.slice(6)))
 							.join(', ')}, som är skickad${sentWeeks.length === 1 ? '' : 'e'}.`}
+					{locked && sentWeeks.length === 0 && ' Skäl krävs: en dag ligger i en skickad period.'}
 				</p>
 			)}
 			{!allDay && (

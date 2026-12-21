@@ -2,7 +2,7 @@
 // assignments with their codes, the absence types and the reports from the day's week, and saves
 // through saveEntry, which logs a change in a sent week.
 import type { Firestore } from 'firebase/firestore';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { newBreakId, newEntryId, watchDayEntries, watchDayPauses } from '../../data/dag.ts';
 import { absenceTypeCodec, assignmentCodec, freeDayCodec } from '../../data/dokument.ts';
 import {
@@ -49,7 +49,7 @@ import type {
 	LegacyReport,
 	Timer
 } from '../../domain/types.ts';
-import { useCodes, useNow } from '../lyssnare.ts';
+import { locksOf, useCodes, useNow, usePeriodData } from '../lyssnare.ts';
 import { replaceRoute } from '../rutter.ts';
 import { DagVy } from './DagVy';
 import { useIntervallArk } from './useIntervallArk';
@@ -109,7 +109,16 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 	);
 
 	const entries = day?.date === date ? day.entries.filter((e) => isOnDay(e, date)) : null;
-	const knownReports = reports?.week === week ? reports.values : null;
+	const periodData = usePeriodData(db, uid);
+	const weekReports = reports?.week === week ? reports.values : null;
+	// The reports per week with the periods' locks (ADR 0024); null until all of it has come.
+	const knownReports = useMemo(
+		() =>
+			weekReports === null || periodData === null
+				? null
+				: locksOf(weekReports, assignments ?? [], periodData),
+		[weekReports, assignments, periodData]
+	);
 	const loading = entries === null || assignments === null || knownReports === null;
 	const shown = entries ?? [];
 	const pauses = dayPauses?.date === date ? dayPauses.pauses : NO_PAUSES;

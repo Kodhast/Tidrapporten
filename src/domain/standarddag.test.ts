@@ -9,7 +9,16 @@ import {
 	standardDaySuggestion,
 	type SuggestionInput
 } from './standarddag.ts';
-import { absentAllDay, assignment, at, code, report, work } from './testdata.ts';
+import {
+	absentAllDay,
+	assignment,
+	at,
+	code,
+	receiverReport,
+	report,
+	scopedReceiver,
+	work
+} from './testdata.ts';
 
 // Made-up days. Monday 23 November 2026 is an ordinary workday; "today" is Wednesday 25 November.
 const MONDAY = '2026-11-23';
@@ -84,6 +93,23 @@ describe('standardDaySuggestion', () => {
 		}
 		const draft = [report('2026-W48', 'draft', [0, 0, 0, 0, 0, 0, 0])];
 		expect(standardDaySuggestion(input({ reports: draft }))).toHaveLength(2);
+	});
+
+	it('leaves out an assignment on a day that a sent period locks (ADR 0024)', () => {
+		const employed = { ...a1, employerId: 'g1' };
+		const periods = (from: string, to: string) => ({
+			weeks: [],
+			periods: {
+				assignments: [employed],
+				receivers: [scopedReceiver()],
+				reports: [receiverReport(from, to, 'sent')]
+			}
+		});
+		const on = (reports: SuggestionInput['reports']) =>
+			standardDaySuggestion(input({ assignments: [employed], reports }));
+		expect(on(periods('2026-11-16', MONDAY))).toEqual([]);
+		// The period ended the day before: the day is open, though the week is the same.
+		expect(on(periods('2026-11-16', '2026-11-22'))).toHaveLength(2);
 	});
 
 	it('leaves out archived, not started and ended assignments, and archived codes', () => {

@@ -3,9 +3,11 @@ import {
 	datesOfEntry,
 	dayStatus,
 	entryChange,
+	isOpenDay,
 	reportChange,
 	weekStatus,
 	weeksOfEntry,
+	withWeeks,
 	type PeriodLocks
 } from './lasning.ts';
 import {
@@ -200,6 +202,39 @@ describe('locking by period (ADR 0024)', () => {
 			week: null,
 			period: null
 		});
+	});
+
+	it('takes the reports per week and the periods as one, as the views hand them on', () => {
+		const both = { weeks: [], periods: locks(sent) };
+		expect(entryChange(null, thursday, both)).toEqual(entryChange(null, thursday, [], locks(sent)));
+		expect(entryChange(null, friday, both).logged).toBe(false);
+		// A sent week wins over the period in the log entry, which names one of them.
+		const week53: LegacyReport = {
+			id: 'a1_r1_2026-W53',
+			assignmentId: 'a1',
+			receiverId: 'r1',
+			week: '2026-W53',
+			status: 'sent',
+			mode: 'fillNorm',
+			lines: [],
+			snapshot: null,
+			lastChangeId: null
+		};
+		expect(entryChange(null, friday, withWeeks(both, [week53]))).toMatchObject({
+			logged: true,
+			week: '2026-W53',
+			period: null
+		});
+		expect(withWeeks([], [week53])).toEqual([week53]);
+	});
+
+	it('says whether a day is open for an assignment, by its week and by the periods', () => {
+		const both = { weeks: [], periods: locks(sent) };
+		expect(isOpenDay(both, 'a1', '2026-12-31')).toBe(false);
+		expect(isOpenDay(both, 'a1', '2027-01-01')).toBe(true);
+		// Another employer's assignment is not locked by this employer's period.
+		expect(isOpenDay(both, 'a2', '2026-12-31')).toBe(true);
+		expect(isOpenDay([], 'a1', '2026-12-31')).toBe(true);
 	});
 
 	it('logs a move into the period and out of it, and an interval that runs out of it', () => {

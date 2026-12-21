@@ -13,7 +13,9 @@ import {
 	at,
 	code,
 	receiver,
+	receiverReport,
 	report,
+	scopedReceiver,
 	work
 } from '../../domain/testdata.ts';
 import { NO_PAUSES, type DayPauses } from '../../domain/pauser.ts';
@@ -63,6 +65,16 @@ vi.mock('../../data/dag.ts', () => ({
 	unmarkDay: pauses.unmarkDay,
 	newEntryId: () => 'ny1',
 	newBreakId: () => 'paus-1'
+}));
+
+// The receivers on the top level come through `collections` as 'receivers'; their reports per
+// period (ADR 0024) through `periodReports`.
+vi.mock('../../data/periodrapporter.ts', () => ({
+	scopedReceiversPath: 'receivers',
+	watchPeriodReports: (_db: unknown, _uid: unknown, _from: string, on: (r: unknown[]) => void) => {
+		listeners.collections.set('periodReports', on);
+		return () => {};
+	}
 }));
 
 vi.mock('../../data/installningar.ts', () => ({
@@ -165,6 +177,7 @@ const feed = (values: {
 		listeners.timer(values.timer ?? null);
 		listeners.collections.get('assignments')?.(values.assignments ?? [a1]);
 		listeners.collections.get('absenceTypes')?.(absenceTypes);
+		listeners.collections.get('receivers')?.([]);
 		listeners.collections.get('freeDays')?.([]);
 		listeners.collections.get('employers')?.([]);
 		listeners.entries(values.entries ?? []);
@@ -196,6 +209,9 @@ describe('useStart', () => {
 		act(() => listeners.collections.get('assignments/a1/codes')!(codes));
 		expect(screen.queryByRole('button', { name: 'Starta timern' })).toBeNull();
 		act(() => listeners.reports([]));
+		expect(screen.queryByRole('button', { name: 'Starta timern' })).toBeNull();
+		// The receivers on the top level decide whether a period locks the day (ADR 0024).
+		act(() => listeners.collections.get('receivers')!([]));
 		expect(screen.queryByRole('button', { name: 'Starta timern' })).toBeNull();
 		act(() => listeners.entries([]));
 		expect(screen.getByRole('button', { name: 'Starta timern' })).toBeTruthy();
@@ -234,6 +250,52 @@ describe('useStart', () => {
 		act(() => listeners.reports(reports));
 		await user().click(screen.getByRole('button', { name: 'Stoppa timern' }));
 		expect(writes.stopTimer).toHaveBeenCalledWith({}, 'testperson-1', timer, NOW, reports);
+	});
+
+	describe('with receivers on the top level (ADR 0024)', () => {
+		// The employer's receiver has been sent the period 23–25 November, which holds today.
+		const employed = assignment({ id: 'a1', name: 'Uppdrag A', employerId: 'g1' });
+		const sent = receiverReport('2026-11-23', '2026-11-25', 'sent');
+		const feedPeriods = (timer: Timer, reports = [sent]) => {
+			feed({ timer, assignments: [employed] });
+			act(() => listeners.collections.get('receivers')!([scopedReceiver()]));
+			act(() => listeners.collections.get('periodReports')!(reports));
+		};
+
+		it('waits for the reports per period before it offers anything', () => {
+			render(<Harness />);
+			feed({ timer: null, assignments: [employed] });
+			act(() => listeners.collections.get('receivers')!([scopedReceiver()]));
+			expect(screen.queryByRole('button', { name: 'Starta timern' })).toBeNull();
+			act(() => listeners.collections.get('periodReports')!([]));
+			expect(screen.getByRole('button', { name: 'Starta timern' })).toBeTruthy();
+		});
+
+		it('stops the timer with the periods that lock, so that the stop is logged', async () => {
+			render(<Harness />);
+			const timer = running(at('2026-11-25', '08:05'));
+			feedPeriods(timer);
+			await user().click(screen.getByRole('button', { name: 'Stoppa timern' }));
+			expect(writes.stopTimer).toHaveBeenCalledWith({}, 'testperson-1', timer, NOW, {
+				weeks: [],
+				periods: { assignments: [employed], receivers: [scopedReceiver()], reports: [sent] }
+			});
+		});
+
+		it('blocks a stop into a sent period offline, and not into an open day', async () => {
+			const view = render(<Harness online={false} />);
+			feedPeriods(running(at('2026-11-25', '08:05')));
+			await user().click(screen.getByRole('button', { name: 'Stoppa timern' }));
+			expect(writes.stopTimer).not.toHaveBeenCalled();
+			view.unmount();
+
+			render(<Harness online={false} />);
+			feedPeriods(running(at('2026-11-25', '08:05')), [
+				receiverReport('2026-11-16', '2026-11-22', 'sent')
+			]);
+			await user().click(screen.getByRole('button', { name: 'Stoppa timern' }));
+			expect(writes.stopTimer).toHaveBeenCalledOnce();
+		});
 	});
 
 	describe('a pause on the timer (issue 95)', () => {
