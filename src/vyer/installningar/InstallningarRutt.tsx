@@ -34,6 +34,7 @@ import {
 	type Codec
 } from '../../data/dokument.ts';
 import { readAll } from '../../data/export.ts';
+import { moveToReceivers } from '../../data/flytt.ts';
 import { saveScopedReceiver, scopedReceiversPath } from '../../data/periodrapporter.ts';
 import { deleteAssignment, deletePart, emptyAccount } from '../../data/radering.ts';
 import { exportFile, exportFileName } from '../../data/exportformat.ts';
@@ -164,9 +165,12 @@ export function InstallningarRutt({ db, functions, uid, route, online }: Install
 			: []
 	);
 
+	// The documents are returned, so that what follows the copy works on what the copy holds.
 	const saveCopy = async () => {
 		const now = Date.now();
-		download(exportFileName(now), exportFile(await readAll(db, uid), now));
+		const documents = await readAll(db, uid);
+		download(exportFileName(now), exportFile(documents, now));
+		return documents;
 	};
 
 	if (!assignments || !absenceTypes || !freeDays || !employers || !customers || !scopedAll) {
@@ -206,8 +210,16 @@ export function InstallningarRutt({ db, functions, uid, route, online }: Install
 						assignments.map((a) => [a.id, (termsOn(a, today) ?? a.terms[0])?.scopePercent ?? 100])
 					)}
 					online={online}
-					onExport={saveCopy}
+					onExport={async () => {
+						await saveCopy();
+					}}
 					onRestore={(file) => restoreFile(functions, file)}
+					onMove={
+						moved || scopedAll.length > 0 || !employers.some((e) => !e.archived)
+							? undefined
+							: // The copy first: the move is made from what it holds.
+								async () => moveToReceivers(db, uid, await saveCopy())
+					}
 					onEmpty={async () => {
 						// The copy first: without it nothing is deleted.
 						await saveCopy();
