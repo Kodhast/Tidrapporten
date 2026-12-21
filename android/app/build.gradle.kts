@@ -2,6 +2,9 @@ import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
+    // Reads src/{drift,prov}/google-services.json: the client configuration of each Firebase
+    // project, checked in as in Dagboken (no secret; issue 169).
+    alias(libs.plugins.google.services)
 }
 
 private val shellVersion = Properties().apply {
@@ -75,4 +78,7 @@ android {
 
 dependencies {
     implementation(libs.android.browser.helper)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.messaging)
+    testImplementation(libs.junit)
 }

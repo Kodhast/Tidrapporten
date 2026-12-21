@@ -193,6 +193,13 @@ describe('tolerant reading', () => {
 		expect(assignmentCodec.fromData('a1', odd).standardDay).toEqual([standardDay[0]]);
 	});
 
+	it('reads a device from before issue 169 as a browser, and an unknown kind too', () => {
+		const old = { fcmToken: 't', label: 'Chrome på dator' };
+		expect(deviceCodec.fromData('d1', old).kind).toBe('web');
+		expect(deviceCodec.fromData('d1', { ...old, kind: 'iphone' }).kind).toBe('web');
+		expect(deviceCodec.fromData('a', { ...old, kind: 'android' }).kind).toBe('android');
+	});
+
 	it('reads a timer from before the open pause as running, and writes no pause for it (issue 115)', () => {
 		const old = without(timerCodec.toData(timer), 'pausedSince', 'pauseKind');
 		expect(timerCodec.fromData('timer', old)).toEqual(timer);

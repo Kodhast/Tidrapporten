@@ -26,8 +26,10 @@
                 android:value="https://${host}/" />
         </activity>
 
+        <!-- The library's launcher, which first hands the web app this installation's Cloud
+             Messaging token (issue 169). -->
         <activity
-            android:name="com.google.androidbrowserhelper.trusted.LauncherActivity"
+            android:name=".PairingLauncherActivity"
             android:exported="true"
             android:label="@string/app_name">
             <meta-data

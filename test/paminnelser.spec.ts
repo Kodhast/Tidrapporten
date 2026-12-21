@@ -60,7 +60,12 @@ const world = (devices: Record<string, Device[]>) => {
 	return { effects, handled, sends, saves, devices };
 };
 
-const phone = (id: string, fcmToken: string): Device => ({ id, fcmToken, label: 'Telefon' });
+const phone = (id: string, fcmToken: string): Device => ({
+	id,
+	fcmToken,
+	label: 'Telefon',
+	kind: 'web'
+});
 
 describe('runReminders', () => {
 	it('marks the reminder handled before it sends it, and sends it once', async () => {
@@ -95,6 +100,16 @@ describe('runReminders', () => {
 		expect(await runReminders(at('2026-11-28', '09:31'), w.effects)).toBe(0);
 		expect(w.sends).toEqual([]);
 		expect(Object.keys(w.handled.u1!)).toEqual(['noTimer_2026-11-28']);
+	});
+
+	it('sends nothing to the Android shell, which gets the reminders through Chrome (issue 169)', async () => {
+		const shell: Device = { ...phone('android-a1', 'shell-token'), kind: 'android' };
+		const w = world({ u1: [phone('d1', 'token-1'), shell] });
+		expect(await runReminders(at('2026-11-26', '09:31'), w.effects)).toBe(1);
+		expect(w.sends[0]!.tokens).toEqual(['token-1']);
+		expect(await sendTest('u1', w.effects)).toBe(1);
+		expect(w.sends[1]!.tokens).toEqual(['token-1']);
+		expect(w.devices.u1!.map((d) => d.id)).toEqual(['d1', 'android-a1']);
 	});
 
 	it('forgets devices whose token is gone', async () => {

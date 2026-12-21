@@ -232,7 +232,10 @@ const valid: [string, DocumentData][] = [
 		'reports/a1_r1_2026-W48',
 		legacyReportCodec.toData(report('2026-W48', 'draft', [60, 0, 0, 0, 0, 0, 0]))
 	],
-	['devices/d1', deviceCodec.toData({ id: 'd1', fcmToken: 'token-1', label: 'Telefon' })],
+	[
+		'devices/d1',
+		deviceCodec.toData({ id: 'd1', fcmToken: 'token-1', label: 'Telefon', kind: 'web' })
+	],
 	[
 		'state/timer',
 		timerCodec.toData({
@@ -580,7 +583,8 @@ describe('field validation', () => {
 			'state/settings',
 			{ ...settingsCodec.toData(DEFAULT_SETTINGS), flexWarning: -1 }
 		],
-		['an empty device token', 'devices/d1', { fcmToken: '', label: 'Telefon' }]
+		['an empty device token', 'devices/d1', { fcmToken: '', label: 'Telefon' }],
+		['an unknown device kind', 'devices/d1', { fcmToken: 't', label: 'Telefon', kind: 'ios' }]
 	] as [string, string, DocumentData][])('refuses %s', async (_, path, data) => {
 		await denied(create(owner(), path, data));
 	});
@@ -1843,10 +1847,18 @@ describe('the reminders (issue 22)', () => {
 		await allowed(saveSettings(owner(), OWNER, DEFAULT_SETTINGS));
 		await allowed(saveSettings(owner(), OWNER, off));
 		expect((await getDoc(at(owner(), 'state/settings'))).get('timerRunningAt')).toBeNull();
-		const device = { id: 'd1', fcmToken: 'token-1', label: 'Chrome på Android' };
+		const device = {
+			id: 'd1',
+			fcmToken: 'token-1',
+			label: 'Chrome på Android',
+			kind: 'web' as const
+		};
 		await allowed(saveDevice(owner(), OWNER, device));
 		await allowed(saveDevice(owner(), OWNER, { ...device, fcmToken: 'token-2' }));
 		await allowed(removeDevice(owner(), OWNER, 'd1'));
+		// The Android shell (issue 169), and a browser on a version from before the kind.
+		await allowed(saveDevice(owner(), OWNER, { ...device, id: 'android-a1', kind: 'android' }));
+		await allowed(create(owner(), 'devices/d2', { fcmToken: 'token-3', label: 'Chrome på dator' }));
 	});
 
 	it('keeps state/reminders to the function: the app can neither read nor write it', async () => {

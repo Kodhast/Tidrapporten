@@ -80,6 +80,39 @@ test('the app icon’s shortcuts start and stop the timer once (issue 59)', asyn
 	await expect.poll(async () => (await entriesOnServer(request, user)).length).toBe(1);
 });
 
+test('the Android shell’s token becomes a device and leaves the address (issue 169)', async ({
+	page,
+	request
+}) => {
+	const user = uid('android');
+	await seedAssignment(request, user, ['Utveckling']);
+	await signIn(page, user);
+	await expect(startButton(page)).toBeVisible();
+
+	// The shell always starts a new page; from the start page a new fragment alone would not load one.
+	await page.goto('about:blank');
+	await page.goto('/#android=a1.tok-1:APA91b');
+	await expect(startButton(page)).toBeVisible();
+	await expect(page).toHaveURL(/\/$/);
+	await expect
+		.poll(async () =>
+			(await stored(request, user, 'devices')).map((d) => [
+				d.id,
+				d.fields.kind?.stringValue,
+				d.fields.fcmToken?.stringValue
+			])
+		)
+		.toEqual([['android-a1', 'android', 'tok-1:APA91b']]);
+
+	// The shell can also open the page already loaded, with only a new fragment.
+	await page.evaluate('location.hash = "#android=b2.tok-2"');
+	await expect(page).toHaveURL(/\/$/);
+	await expect
+		.poll(async () => (await stored(request, user, 'devices')).map((d) => d.id))
+		.toEqual(['android-a1', 'android-b2']);
+	await expect(startButton(page)).toBeVisible();
+});
+
 test('a change of code ends the interval and goes on from its end', async ({ page, request }) => {
 	const user = uid('byte');
 	await seedAssignment(request, user, ['Utveckling', 'Möten']);

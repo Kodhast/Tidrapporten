@@ -429,3 +429,21 @@ Chrome när Android frågar. Är PWA:n redan installerad från Chrome finns två
   nätet är tillbaka.
 - Långt tryck på ikonen: Starta timern och Stoppa timern gör det de säger.
 - Bakåtknappen och kantlös skärm ser rätt ut i ljust och mörkt.
+
+**Cloud Messaging (issue 169):** appen registreras som Android-app i båda Firebase-projekten
+(`se.kodhast.tidrapporten` i drift, `se.kodhast.tidrapporten.test` i test), och klientkonfigurationen
+checkas in som `android/app/src/drift/google-services.json` och `android/app/src/prov/google-services.json`.
+Filerna innehåller ingen hemlighet. Ägaren gjorde det 2026-12-21 i Cloud Shell med Firebase
+Management API; görs det om (nytt projekt) är det samma anrop:
+
+    T=$(gcloud auth print-access-token); P=<projekt>
+    curl -s -H "Authorization: Bearer $T" -H "x-goog-user-project: $P" -H "Content-Type: application/json" \
+      -X POST https://firebase.googleapis.com/v1beta1/projects/$P/androidApps \
+      -d '{"packageName":"<paket>","displayName":"Tidrapporten Android"}'
+
+och sedan `GET …/projects/-/androidApps/<appId>/config`, vars `configFileContents` (base64) är
+filen. Appen hämtar sin token vid varje start och lämnar den till webbappen i adressens fragment
+(`#android=<id>.<token>`), som sparar enheten `devices/android-<id>`.
+Prov på telefonen: öppna appen, och `devices` i test får en post med `kind: 'android'` (läses med
+ägarens ok). Prova också att starta appen i flygplansläge (öppnas efter högst tre sekunder, utan
+koppling) och att vrida telefonen medan den startar (en app, inte två).

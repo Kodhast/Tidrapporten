@@ -87,3 +87,27 @@ describe('notification icon', () => {
 			}
 	});
 });
+
+describe('Cloud Messaging (issue 169)', () => {
+	// The client configuration of each Firebase project: the drift app talks to the project behind
+	// tid.kodhast.com, the test app to the one behind test.tid.kodhast.com.
+	it.each([
+		{ name: 'drift', pkg: 'se.kodhast.tidrapporten', project: 'device-streaming-5b35f7b8' },
+		{ name: 'prov', pkg: 'se.kodhast.tidrapporten.test', project: 'dagboken-497114' }
+	])('$name has its own project’s google-services.json', ({ name, pkg, project }) => {
+		const config = JSON.parse(read(`src/${name}/google-services.json`)) as {
+			project_info: { project_id: string };
+			client: { client_info: { android_client_info: { package_name: string } } }[];
+		};
+		expect(config.project_info.project_id).toBe(project);
+		expect(config.client.map((c) => c.client_info.android_client_info.package_name)).toEqual([pkg]);
+	});
+
+	it('launches through the activity that hands the token to the web app', () => {
+		const manifest = read('src/main/AndroidManifest.xml');
+		expect(manifest).toContain('android:name=".PairingLauncherActivity"');
+		expect(manifest).not.toContain(
+			'android:name="com.google.androidbrowserhelper.trusted.LauncherActivity"'
+		);
+	});
+});

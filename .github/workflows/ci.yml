@@ -93,7 +93,7 @@ jobs:
         uses: ./.github/actions/android
       - if: steps.filter.outputs.android == 'true'
         working-directory: android
-        run: ./gradlew --no-daemon assembleProvDebug assembleDriftDebug
+        run: ./gradlew --no-daemon assembleProvDebug assembleDriftDebug testProvDebugUnitTest
 
   # Previews and the test environment (issue 12). A PR gets <branch>.tidrapporten.pages.dev, main
   # gets test.tid.kodhast.com (the alias main.tidrapporten.pages.dev) and the Firestore rules and

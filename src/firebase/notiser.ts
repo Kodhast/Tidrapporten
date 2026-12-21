@@ -40,7 +40,12 @@ export async function enableNotifications(
 		serviceWorkerRegistration: await navigator.serviceWorker.ready
 	});
 	const id = deviceId() ?? newId();
-	await saveDevice(db, uid, { id, fcmToken: token, label: deviceLabel(navigator.userAgent) });
+	await saveDevice(db, uid, {
+		id,
+		fcmToken: token,
+		label: deviceLabel(navigator.userAgent),
+		kind: 'web'
+	});
 	localStorage.setItem(DEVICE_KEY, id);
 	return 'on';
 }

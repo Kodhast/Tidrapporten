@@ -230,7 +230,12 @@ export const roundTrips: [string, Codec<never>, unknown, string, string?][] = [
 	],
 	['sent period report', reportCodec as Codec<never>, sentPeriod, 'm1_2026-11-23'],
 	['settings', settingsCodec as Codec<never>, settings, 'settings'],
-	['device', deviceCodec as Codec<never>, { id: 'd1', fcmToken: 'token-1', label: 'Telefon' }, 'd1']
+	[
+		'device',
+		deviceCodec as Codec<never>,
+		{ id: 'd1', fcmToken: 'token-1', label: 'Telefon', kind: 'android' },
+		'd1'
+	]
 ];
 
 /** What Firestore gives back: the stored fields plus the common ones. */

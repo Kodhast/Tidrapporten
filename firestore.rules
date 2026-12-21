@@ -53,7 +53,8 @@ rules_version = '2';
 //   'create'|'update'|'delete'|'send'|'unlock', week week|null, before map|null, after map|null,
 //   reason string ≤ 500, by 'app'; from day and to day on an entry for a report with a period
 //   (ADR 0024), else missing. Create only; never updated or deleted.
-// devices/{id}: fcmToken string 1–4096, label string ≤ 100
+// devices/{id}: fcmToken string 1–4096, label string ≤ 100, kind 'web'|'android' (missing = web,
+//   from a client before issue 169)
 // state/timer: assignmentId, subject, start timestamp between 2020-01-01 and a day from now.
 //   Deleted when the timer stops, and its start moved on a change of code, only together with
 //   the entry `timer-<start>` it becomes. The owner may also move the start, keeping the code, to
@@ -351,7 +352,8 @@ service cloud.firestore {
     }
 
     function isValidDevice() {
-      return hasExactly(['fcmToken', 'label'])
+      return hasExactlyOrOlder(['fcmToken', 'label'], ['kind'])
+        && (!('kind' in data()) || data().kind in ['web', 'android'])
         && data().fcmToken is string && data().fcmToken.size() > 0
         && data().fcmToken.size() <= 4096
         && data().label is string && data().label.size() <= 100;
