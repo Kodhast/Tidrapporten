@@ -93,6 +93,9 @@
             android:name="com.google.androidbrowserhelper.trusted.DelegationService"
             android:exported="true"
             tools:ignore="ExportedService">
+            <!-- A coloured PNG per density, light and dark, as Dagboken's notifications: Chrome asks the
+                 service for this icon as a bitmap (BitmapFactory), which cannot read a vector, and then
+                 shows its own icon instead. One UI shows a coloured bitmap in colour. -->
             <meta-data
                 android:name="android.support.customtabs.trusted.SMALL_ICON"
                 android:resource="@drawable/notification_icon" />

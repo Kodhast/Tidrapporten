@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import assetLinks from '../public/.well-known/assetlinks.json' with { type: 'json' };
 import { appShortcuts } from '../vite.config.ts';
@@ -70,5 +70,20 @@ describe('assetlinks.json', () => {
 				assetLinks[0]!.target.sha256_cert_fingerprints
 			);
 		}
+	});
+});
+
+describe('notification icon', () => {
+	// Chrome reads the icon with BitmapFactory, which returns nothing for a vector, and then shows
+	// its own icon (found on the phone, 2026-12-21). So it is a PNG at every density, light and dark.
+	it('is a bitmap at every density, in light and dark, and never a vector', () => {
+		expect(existsSync('android/app/src/main/res/drawable/notification_icon.xml')).toBe(false);
+		for (const night of ['', '-night'])
+			for (const density of ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']) {
+				const png = readFileSync(
+					`android/app/src/main/res/drawable${night}-${density}/notification_icon.png`
+				);
+				expect(png.subarray(1, 4).toString()).toBe('PNG');
+			}
 	});
 });
