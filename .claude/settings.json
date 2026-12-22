@@ -59,6 +59,13 @@
 						"command": "node \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/verify-before-push.mjs",
 						"timeout": 300,
 						"onFailure": "block"
+					},
+					{
+						"type": "command",
+						"if": "Bash(gh *)",
+						"command": "NODE_USE_ENV_PROXY=1 node \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/plan-approved.mjs",
+						"timeout": 30,
+						"onFailure": "block"
 					}
 				]
 			},

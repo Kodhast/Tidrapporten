@@ -40,12 +40,12 @@ Firestore-reglerna skrivs och granskas med pluginens `android:firestore-rules-cr
 
 ## Hooks
 
-| Hook                     | Händelse              | Gör                                                             |
-| ------------------------ | --------------------- | --------------------------------------------------------------- |
-| `verify-before-push.mjs` | Före `git push`       | Kör `npm run verify`, stoppar pushen om den faller              |
-| `format-file.mjs`        | Efter varje skrivning | Prettier på filen                                               |
-| `plan-approved.mjs`      | Före en ny PR         | Stoppar PR:en utan godkänd plan eller `Liten ändring:`          |
-| `session-start.mjs`      | Ny molnsession        | `typescript-language-server` för LSP:n och Playwrights Chromium |
+| Hook                     | Händelse                         | Gör                                                             |
+| ------------------------ | -------------------------------- | --------------------------------------------------------------- |
+| `verify-before-push.mjs` | Före `git push`                  | Kör `npm run verify`, stoppar pushen om den faller              |
+| `format-file.mjs`        | Efter varje skrivning            | Prettier på filen                                               |
+| `plan-approved.mjs`      | Före en ny PR, även med `gh api` | Stoppar PR:en utan godkänd plan eller `Liten ändring:`          |
+| `session-start.mjs`      | Ny molnsession                   | `typescript-language-server` för LSP:n och Playwrights Chromium |
 
 ## Plugins och kopplingar
 

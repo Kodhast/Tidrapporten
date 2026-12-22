@@ -49,6 +49,8 @@ describe('.claude/settings.json', () => {
 
 	// A guard that crashes or times out must deny the action, not let it through (claude-android #72).
 	it.each(['verify-before-push.mjs', 'plan-approved.mjs'])('guard %s fails closed', (hook) => {
-		expect(preToolUse.find((h) => h.command.includes(hook))?.onFailure).toBe('block');
+		const guards = preToolUse.filter((h) => h.command.includes(hook));
+		expect(guards).not.toHaveLength(0);
+		expect(guards.every((h) => h.onFailure === 'block')).toBe(true);
 	});
 });
