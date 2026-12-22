@@ -41,21 +41,4 @@ ny GUI. Gäller en punkt inte, skriv varför. Testplanen delas i **Vitest**, **R
 Firestore finns) och **Playwright**, och dess kommandon är issuets Verifiering. Omfånget skrivs
 både som **Inom omfång** (i Föreslaget upplägg) och **Utanför omfång**.
 
-**Agent · modell · effort** efter uppgiftens komplexitet, Opus 5.6 som standard (CLAUDE.md →
-Modellval, skill `android:ai-model-choice`):
-
-| Uppgift                                                      | Modell                  |
-| ------------------------------------------------------------ | ----------------------- |
-| Uppslag, läsning, loggar                                     | Haiku                   |
-| Små avgränsade ändringar – en fil, en komponent, en enkel vy | Sonnet                  |
-| Flera lager, datamodell, regler, beräkningar, granskning     | Opus                    |
-| Väldigt komplexa issues – skälet och effort i issuet         | Fable 5.2 · medium/high |
-
-Titel: `<område>: <sammanfattning>`. Planen visas och godkänns i issuet, inte som ett utkast i
-chatten.
-
-## Efter ägarens ok
-
-Uppdatera issuet med svaren på de öppna frågorna, sätt etiketten `plan-godkänd` och skriv en
-kommentar: var och när ägaren godkände, med ägarens ord. Finns redan en PR, kör om kontrollen
-**Plan godkänd** efteråt; den läser etiketten när den körs. Erbjud sedan `/implement-issue`.
+**Agent · modell · effort** efter skill `android:ai-model-choice` (enda källan).
