@@ -4,8 +4,10 @@
 // shows the same without passing it down.
 import { AccountMenu, Header, type AccountInfo } from '@kodhast/web-ui-react';
 import { createContext, useContext, useEffect, type ReactNode } from 'react';
+import { shellReleaseUrl } from '../firebase/skal';
 import { reloadApp } from './laddaom';
 import { href } from './rutter.ts';
+import type { ShellInfo } from './skalversion';
 
 export const APP_NAME = 'Tidrapporten';
 export const APP_VERSION = __APP_VERSION__;
@@ -18,6 +20,8 @@ export interface Konto {
 	onSignOut: () => void;
 	/** The newer version found in version.json (useAppUpdate), null when there is none. */
 	update?: string | null;
+	/** The Android shell this browser runs in (issue 177), null when none was seen. */
+	shell?: ShellInfo | null;
 }
 
 const KontoContext = createContext<Konto>({
@@ -103,7 +107,7 @@ const nothingOpen = () =>
  * Otherwise the snackbar "Ny version X finns · Ladda om" stays until the new version runs.
  */
 export function NyVersion({ canReload = false }: { canReload?: boolean }) {
-	const { update } = useKonto();
+	const { update, shell } = useKonto();
 	useEffect(() => {
 		if (!update || !canReload) return;
 		const tryReload = () => {
@@ -122,7 +126,18 @@ export function NyVersion({ canReload = false }: { canReload?: boolean }) {
 		document.addEventListener('visibilitychange', tryReload);
 		return () => document.removeEventListener('visibilitychange', tryReload);
 	}, [update, canReload]);
-	if (!update) return null;
+	if (!update) {
+		// A newer Android shell (issue 177), after the web app's own: it is installed by hand.
+		const shellUpdate = shell?.update;
+		if (!shellUpdate) return null;
+		return (
+			<Snackbar
+				text="Ny version av Android-appen finns"
+				action="Hämta"
+				onAction={() => window.open(shellReleaseUrl(shellUpdate), '_blank', 'noopener')}
+			/>
+		);
+	}
 	return (
 		<Snackbar
 			text={`Ny version ${update} finns`}

@@ -2,12 +2,17 @@
 import { reloadApp } from '../laddaom';
 import { Button, Card, Row, TopBar } from '@kodhast/web-ui-react';
 import { APP_NAME, APP_VERSION, AppIcon, useKonto } from '../konto';
+import { OLDER, shellReleaseUrl } from '../../firebase/skal';
 import { goBackOrHome } from '../rutter.ts';
 
 const SOURCE = 'https://github.com/Kodhast/Tidrapporten';
 
+/** The shell's version as Om shows it (issue 177); one older than 0.4.0 does not say it. */
+const shellSubtitle = (version: string) =>
+	version === OLDER ? 'Äldre version' : `Version ${version}`;
+
 export function OmVy() {
-	const { update } = useKonto();
+	const { update, shell } = useKonto();
 	return (
 		<>
 			<TopBar title={`Om ${APP_NAME}`} onBack={goBackOrHome} />
@@ -28,6 +33,20 @@ export function OmVy() {
 							</p>
 						</div>
 					</Card>
+					{shell && (
+						<div className="kh-card radlista">
+							{shell.update ? (
+								<Row
+									href={shellReleaseUrl(shell.update)}
+									title={`Hämta Android-appen ${shell.update}`}
+									subtitle={shellSubtitle(shell.version)}
+									navigates
+								/>
+							) : (
+								<Row title="Android-appen" subtitle={shellSubtitle(shell.version)} />
+							)}
+						</div>
+					)}
 					<div className="kh-card radlista">
 						<Row
 							href={SOURCE}

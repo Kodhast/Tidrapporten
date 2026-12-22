@@ -13,6 +13,7 @@ import type { BudgetStatus } from './domain/budget';
 import type { Id } from './domain/types';
 import { startFirebase } from './firebase/app';
 import { savePendingPairing, takePairing } from './firebase/android';
+import { takeShellVersion } from './firebase/skal';
 import { finishSignIn } from './firebase/auth';
 import { DagRutt } from './vyer/dag/DagRutt';
 import { APP_VERSION, KontoProvider, NyVersion, Snackbar } from './vyer/konto';
@@ -23,6 +24,7 @@ import { BudgetBanderoll } from './vyer/BudgetBanderoll';
 import { RapporteraRutt } from './vyer/rapportera/RapporteraRutt';
 import { useRoute } from './vyer/rutter';
 import { pendingShortcut, takeShortcut } from './vyer/genvagar';
+import { useShellInfo } from './vyer/skalversion';
 import { useStart } from './vyer/start/useStart';
 import { SammanfattningRutt } from './vyer/vecka/SammanfattningRutt';
 import { UnderlagRutt } from './vyer/vecka/UnderlagRutt';
@@ -40,6 +42,10 @@ const signInError = finishSignIn(auth);
 const takeAndroidPairing = () => takePairing(window.location, window.history, localStorage);
 takeAndroidPairing();
 window.addEventListener('hashchange', takeAndroidPairing);
+// The Android shell's version (issue 177), out of the address with the other parameters kept.
+takeShellVersion(window.location, window.history, localStorage, document.referrer);
+/** GitHub's releases, asked for the latest shell; one function, so the effect runs once. */
+const fetchReleases: typeof fetch = (input, init) => fetch(input, init);
 // The app icon's shortcut, read once for the same reason (issue 59); the start page empties it
 // when it is done.
 const shortcut = pendingShortcut(takeShortcut(window.location, window.history));
@@ -98,6 +104,7 @@ function Root() {
 		return () => window.removeEventListener('hashchange', save);
 	}, [uid]);
 	const update = useAppUpdate({ url: '/version.json', version: APP_VERSION });
+	const shell = useShellInfo(localStorage, fetchReleases);
 	const route = useRoute();
 	useEffect(() => {
 		void signInError.then((message) => {
@@ -111,7 +118,7 @@ function Root() {
 	// The views whose forms are all sheets, where a reload by itself loses nothing (issue 128).
 	const reloadable = !shownUid || ['idag', 'dag', 'vecka', 'om'].includes(route.view);
 	const props: AppProps = { uid: shownUid, error, budget, route };
-	const konto = { account: shownUid ? account : null, online, onSignOut, update };
+	const konto = { account: shownUid ? account : null, online, onSignOut, update, shell };
 	if (!shownUid)
 		return (
 			<KontoProvider value={konto}>

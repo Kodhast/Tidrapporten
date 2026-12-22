@@ -116,3 +116,41 @@ test('a newer version reloads the app once by itself, then the snackbar, the men
 	await page.getByRole('menuitem', { name: /Om Tidrapporten/ }).click();
 	await expect(page.getByRole('button', { name: 'Ladda om till 99.0.0' })).toBeVisible();
 });
+
+test('Om shows the Android shell, and a newer one is told and linked (issue 177)', async ({
+	page
+}) => {
+	let asked = 0;
+	await page.route('https://api.github.com/repos/Kodhast/Tidrapporten/releases**', (route) => {
+		asked++;
+		return route.fulfill({
+			json: [{ tag_name: 'v9.0.0' }, { tag_name: 'android-v0.4.0' }, { tag_name: 'android-v0.3.1' }]
+		});
+	});
+	await signIn(page, uid('skal'));
+	// A computer has seen no shell and never asks GitHub.
+	await page.getByRole('button', { name: /^Konto och inställningar/ }).click();
+	await page.getByRole('menuitem', { name: 'Om Tidrapporten' }).click();
+	await expect(page.getByText(`Version ${pkg.version}`)).toBeVisible();
+	await expect(page.getByText('Android-appen')).toHaveCount(0);
+	expect(asked).toBe(0);
+
+	await page.goto('/?skal=0.3.1');
+	await expect(page).toHaveURL(/\/$/);
+	const snackbar = page.getByRole('status');
+	await expect(snackbar).toHaveText(/Ny version av Android-appen finns/);
+	await page.getByRole('button', { name: /^Konto och inställningar/ }).click();
+	await page.getByRole('menuitem', { name: 'Om Tidrapporten' }).click();
+	await expect(page.getByRole('link', { name: /Hämta Android-appen 0\.4\.0/ })).toHaveAttribute(
+		'href',
+		'https://github.com/Kodhast/Tidrapporten/releases/tag/android-v0.4.0'
+	);
+	await expect(page.getByText('Version 0.3.1')).toBeVisible();
+
+	await page.goto('/?skal=0.4.0');
+	await expect(page.getByRole('heading', { level: 1, name: 'Idag' })).toBeVisible();
+	await page.getByRole('button', { name: /^Konto och inställningar/ }).click();
+	await page.getByRole('menuitem', { name: 'Om Tidrapporten' }).click();
+	await expect(page.getByText('Version 0.4.0')).toBeVisible();
+	await expect(page.getByText('Ny version av Android-appen finns')).toHaveCount(0);
+});

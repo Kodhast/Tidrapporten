@@ -3,6 +3,13 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 2.4.0
+
+- Om Tidrapporten visar Android-appens version bredvid webbens (issue 177). Finns en nyare
+  Android-app visas "Ny version av Android-appen finns" med Hämta, som öppnar release-sidan;
+  installationen gör du själv. Kräver skalet 0.4.0 för att visa versionen; ett äldre skal visas som
+  "Äldre version".
+
 ## 2.3.0
 
 - Aktiv notis i Android-appen (issue 169): under lunch och ärende visar telefonen en notis som räknar
