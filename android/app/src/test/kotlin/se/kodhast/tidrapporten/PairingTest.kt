@@ -26,4 +26,13 @@ class PairingTest {
         assertNull(Pairing.fragment("", token))
         assertNull(Pairing.fragment("3f2a", "a".repeat(4097)))
     }
+
+    @Test
+    fun `passes a version the web app reads and drops anything else`() {
+        assertEquals("0.4.0", Pairing.version("0.4.0"))
+        assertEquals("1.12.3", Pairing.version("1.12.3"))
+        assertNull(Pairing.version(null))
+        assertNull(Pairing.version("0.4"))
+        assertNull(Pairing.version("0.4.0-test"))
+    }
 }

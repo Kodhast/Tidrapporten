@@ -76,12 +76,20 @@ class PairingLauncherActivity : LauncherActivity() {
     }
 
     override fun getLaunchingUrl(): Uri {
-        val url = super.getLaunchingUrl()
+        // The shell's version goes along at every start, so that Om shows it and the web app
+        // says when a newer shell is out (issue 177).
+        val url = super.getLaunchingUrl().let { launching ->
+            Pairing.version(shellVersion())?.let {
+                launching.buildUpon().appendQueryParameter("skal", it).build()
+            } ?: launching
+        }
         // An address that already has a fragment is a view in the web app; it is left as it is.
         if (url.fragment != null) return url
         val fragment = Pairing.fragment(installId(), token) ?: return url
         return url.buildUpon().encodedFragment(fragment).build()
     }
+
+    private fun shellVersion(): String? = packageManager.getPackageInfo(packageName, 0).versionName
 
     private fun installId(): String {
         val prefs = prefs()

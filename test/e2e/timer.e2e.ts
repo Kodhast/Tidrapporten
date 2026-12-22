@@ -64,7 +64,10 @@ test('the app icon’s shortcuts start and stop the timer once (issue 59)', asyn
 	// that this one still holds.
 	await expect(startButton(page)).toBeVisible();
 
-	await page.goto('/?gor=starta');
+	// The Android shell adds its version (issue 177); the shortcut still runs. The app then asks
+	// GitHub for a newer shell, which the test does not let out.
+	await page.route('https://api.github.com/**', (route) => route.abort());
+	await page.goto('/?gor=starta&skal=0.4.0');
 	await expect(page.getByText('Pågår')).toBeVisible();
 	await expect(page).toHaveURL(/\/$/);
 	await expect
