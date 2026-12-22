@@ -55,9 +55,7 @@ commit-meddelanden, issues och PR:er.
 
 ## Modellval
 
-Skill `android:ai-model-choice` är enda källan: Opus 5.6 som standard för sessionen och varje
-agent, Sonnet för enkla vyer och enskilda komponenter, Fable 5.2 bara med skäl och medium eller
-high effort. Säg varför innan du byter till Fable 5.2.
+Skill `android:ai-model-choice` (enda källan) – för sessionen och varje agent.
 
 ## Arbetssätt
 
