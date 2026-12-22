@@ -1,6 +1,9 @@
 package se.kodhast.tidrapporten
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import com.google.androidbrowserhelper.trusted.LauncherActivity
@@ -12,15 +15,47 @@ import java.util.UUID
  * installation's token and hands it to the web app in the address's fragment (issue 169). The token
  * goes along at every start, so a new token or an emptied account is paired again. Without an
  * answer within [TOKEN_WAIT_MS] (no network on a first start) the app opens without it.
+ *
+ * The timer notice is the shell's own, so the shell asks for leave to post notifications once,
+ * before the first launch; without it Android drops the notice without a word.
  */
 class PairingLauncherActivity : LauncherActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private var token: String? = null
     private var launched = false
+    private var waiting = false
 
-    // Called by onCreate only when the library would launch now; it is told to wait for the token.
+    // Called by onCreate only when the library would launch now; it is told to wait for the
+    // notification answer and the token.
     // An activity destroyed while it waits (turned) launches nothing: the new one waits on its own.
     override fun shouldLaunchImmediately(): Boolean {
+        if (shouldAskForNotifications()) {
+            prefs().edit().putBoolean(ASKED_NOTIFICATIONS, true).apply()
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATIONS_REQUEST)
+        } else {
+            waitForToken()
+        }
+        return false
+    }
+
+    // Whatever the answer, the app opens; a no only means there is no timer notice.
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == NOTIFICATIONS_REQUEST) waitForToken()
+    }
+
+    private fun shouldAskForNotifications(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+            !prefs().getBoolean(ASKED_NOTIFICATIONS, false)
+
+    private fun waitForToken() {
+        if (waiting) return
+        waiting = true
         val launchOnce = Runnable {
             if (!launched && !isFinishing && !isDestroyed) {
                 launched = true
@@ -33,7 +68,6 @@ class PairingLauncherActivity : LauncherActivity() {
             handler.removeCallbacks(launchOnce)
             launchOnce.run()
         }
-        return false
     }
 
     override fun onDestroy() {
@@ -50,14 +84,18 @@ class PairingLauncherActivity : LauncherActivity() {
     }
 
     private fun installId(): String {
-        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val prefs = prefs()
         return prefs.getString(INSTALL_ID, null)
             ?: UUID.randomUUID().toString().also { prefs.edit().putString(INSTALL_ID, it).apply() }
     }
+
+    private fun prefs() = getSharedPreferences(PREFS, MODE_PRIVATE)
 
     private companion object {
         const val TOKEN_WAIT_MS = 3000L
         const val PREFS = "pairing"
         const val INSTALL_ID = "installId"
+        const val ASKED_NOTIFICATIONS = "askedNotifications"
+        const val NOTIFICATIONS_REQUEST = 169
     }
 }
