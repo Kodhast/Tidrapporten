@@ -199,9 +199,14 @@ räkna tiden, så inget skickas medan tiden går. Funktionen körs som **`tidrap
 (samma roller som påminnelserna) och finns bara i drift; i testmiljön kommer alltså ingen notis.
 Påminnelser och provnotis går som förut bara till webbläsare.
 
-Det är den första funktionen med en Firestore-utlösare (Eventarc). Inte provat: att rollerna från
-release 1.0 (Eventarc Event Receiver och Cloud Run Invoker för standardkontot för Compute) räcker.
-Den skarpa driftsättningen skriver ut en roll som saknas.
+Det är den första funktionen med en Firestore-utlösare (Eventarc). Utlösaren tar emot händelserna
+som funktionens eget konto, så release 2.3.0 stoppade på `eventarc.events.receiveEvent`. Ägaren
+gav kontot rollerna 2026-12-22 i Cloud Shell, varefter releasen gick igenom:
+
+    gcloud projects add-iam-policy-binding device-streaming-5b35f7b8 --member=serviceAccount:tidrapporten-paminnelser@device-streaming-5b35f7b8.iam.gserviceaccount.com --role=roles/eventarc.eventReceiver --condition=None
+    gcloud projects add-iam-policy-binding device-streaming-5b35f7b8 --member=serviceAccount:tidrapporten-paminnelser@device-streaming-5b35f7b8.iam.gserviceaccount.com --role=roles/run.invoker --condition=None
+
+Om Cloud Run Invoker behövs är inte provat; den gavs samtidigt.
 
 **Kostnad:** en körning per ändring av timern (start, stopp, paus, byte av kod), några om dagen.
 En användare utan Android-skal kostar en läsning av `devices`.
