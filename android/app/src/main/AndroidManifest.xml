@@ -6,6 +6,8 @@
 
     <!-- The web app's reminders (issue 22) are shown by the shell once Chrome delegates them. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Live Updates (Android 16): lunch and errands as a chip in the status bar. No question asked. -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 
     <application
         android:allowBackup="false"

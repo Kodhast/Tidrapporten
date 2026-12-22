@@ -10,6 +10,7 @@ import android.content.Intent
 import android.graphics.BitmapFactory
 import android.graphics.drawable.Icon
 import android.net.Uri
+import android.os.Bundle
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -25,6 +26,10 @@ object TimerNotices {
     private const val PREFS = "timer_notice"
     private const val SHOWN_AT = "shownAt"
     private const val AFTER = "after"
+
+    // Notification.EXTRA_REQUEST_PROMOTED_ONGOING (API 36.1), as its value so that older phones
+    // need no check.
+    private const val REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
     private val CLOCK = DateTimeFormatter.ofPattern("HH:mm")
 
     /** A clock time on the phone, as the web app shows it in Swedish time. */
@@ -90,6 +95,12 @@ object TimerNotices {
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setPublicVersion(public)
             .setContentIntent(open(context, null, 0))
+        // Lunch and errands ask to be a Live Update (Android 16 and later; the key is read there
+        // and ignored before): the time then shows as a chip in the status bar, like the clock's
+        // timer. The whole-day notice stays quiet and is not asked for.
+        if (notice.channel == TimerNotice.Channel.PAUSE) {
+            builder.addExtras(Bundle().apply { putBoolean(REQUEST_PROMOTED_ONGOING, true) })
+        }
         notice.actions.forEachIndexed { i, action ->
             builder.addAction(Notification.Action.Builder(null as Icon?, action.label, open(context, action.action, i + 1)).build())
         }
