@@ -151,9 +151,27 @@ describe('prFromCommand', () => {
 		['a variable inside the text', `${create} -f body="Hej $TEXT"`],
 		['an ANSI-C string', `${create} -f body=$'Liten ändring: x\\n'`],
 		['a pipe', `jq -n --rawfile body b.md '{$body}' | gh api repos/${repo}/pulls --input -`],
+		[
+			'a variable after a heredoc for something else',
+			`git commit -F - <<'E'\nfix: y\nE\nBODY="Liten ändring: x"; ${create} -f body="$BODY"`
+		],
+		[
+			'a pipe after a heredoc',
+			`python3 - <<'E' | gh api repos/${repo}/pulls --input -\nprint("x")\nE`
+		],
+		['backticks', `${create} -f body="\`cat b.md\`"`],
+		['process substitution', `gh api repos/${repo}/pulls --input <(jq -n .)`],
 		['a file another program writes', `jq -n . > p.json; gh api repos/${repo}/pulls --input p.json`]
 	])('says that the text is not complete with %s', async (_, command) => {
 		expect((await problem(command))?.complete).toBe(false);
+	});
+
+	it('reads a heredoc on standard input', async () => {
+		const json = `gh api repos/${repo}/pulls --input - <<'E'\n{"body": "Bara text"}\nE`;
+		expect(await problem(json)).toMatchObject({
+			problem: expect.stringContaining('Closes #N'),
+			complete: true
+		});
 	});
 
 	it('knows the whole text of an inline body and a heredoc', async () => {

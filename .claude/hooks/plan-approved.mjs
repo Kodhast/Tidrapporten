@@ -102,19 +102,23 @@ export function prFromCommand(command, repo, cwd = process.cwd()) {
 	);
 	const expand = (name) =>
 		name.replace(/\$\{?(\w+)\}?/g, (all, key) => assigned[key] ?? process.env[key] ?? all);
-	const written = new Set(
-		[...command.matchAll(/>\s*["']?([^\s"'<>;&|)]+)/g)].map((m) => resolve(cwd, expand(m[1])))
-	);
+	// What the command writes itself is in the command only when it is a heredoc on the same line.
+	const written = new Map();
+	for (const line of command.split('\n')) {
+		for (const [, name] of line.matchAll(/>\s*["']?([^\s"'<>;&|)]+)/g)) {
+			written.set(resolve(cwd, expand(name)), /<<-?\s*["']?\w/.test(line));
+		}
+	}
+	const stdinIsHeredoc = /--input[\s=]+-[^\n|]*<<|<<[^\n|]*--input[\s=]+-/.test(command);
 	let text = command;
-	const heredoc = /<<-?\s*["']?\w/.test(command);
-	let complete = heredoc || !/\bbody=["']?\$(?!\(\s*(?:cat\s|<))|\bbody=[^\n]*\$\w/.test(command);
+	let complete =
+		!/\bbody=["']?(?:`|\$(?!\(\s*(?:cat\s|<)))|\bbody=[^\n]*\$\w|--input[\s=]+<\(/.test(command);
 	for (const [, name] of command.matchAll(
 		/(?:body=@|--input[\s=]|\$\(\s*(?:cat\s|<))\s*["']?([^\s"'<>;&|)]+)/g
 	)) {
 		const file = resolve(cwd, expand(name));
 		if (name === '-' || written.has(file)) {
-			// A heredoc is already in the command; what another program writes is not.
-			complete &&= heredoc;
+			complete &&= name === '-' ? stdinIsHeredoc : written.get(file);
 			continue;
 		}
 		try {
