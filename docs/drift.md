@@ -25,7 +25,7 @@ Konsolen: [test](https://console.firebase.google.com/project/dagboken-497114/ove
 ## Emulatorerna
 
 Firestore- och Auth-emulatorn kör projektet `demo-tidrapporten`. Prefixet `demo-` gör att varken
-SDK:n eller emulatorerna når något riktigt projekt. Emulatorerna kräver Java 21 eller senare.
+SDK:n eller emulatorerna når något riktigt projekt. Emulatorerna kräver Java 25 eller senare.
 
     npm run test:rules        # startar emulatorerna, kör test/emulator/ och stänger dem
     npx firebase emulators:start --only auth,firestore --project demo-tidrapporten

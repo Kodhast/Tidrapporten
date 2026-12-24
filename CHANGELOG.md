@@ -3,6 +3,11 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 2.4.1
+
+- Appen är byggd med nyare delar, som täpper till kända säkerhetshål. Inget ser annorlunda ut
+  (Kodhast/claude-android#124).
+
 ## 2.4.0
 
 - Om Tidrapporten visar Android-appens version bredvid webbens (issue 177). Finns en nyare
