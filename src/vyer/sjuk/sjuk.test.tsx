@@ -7,6 +7,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import {
 	absenceTypes,
 	absentAllDay,
+	absentFor,
 	assignment,
 	at,
 	employer,
@@ -135,7 +136,7 @@ describe('a new sick leave', () => {
 		expect(written()).toEqual({
 			before: null,
 			after: sickLeave({ id: 'ny-1' }),
-			removed: [],
+			changes: [],
 			reason: ''
 		});
 		expect(location.hash).toBe('#/sjuk/ny-1');
@@ -197,8 +198,47 @@ describe('a new sick leave', () => {
 		await press('Byt ut 1 dag');
 		expect(written()).toMatchObject({
 			after: { exceptDates: ['2027-01-13'] },
-			removed: [vacation[0]]
+			changes: [[vacation[0], null]]
 		});
+	});
+
+	it('shortens vacation to what the sick time leaves, and keeps the whole of a day not chosen', async () => {
+		show({ id: null, date: MONDAY });
+		const vacation = ['2027-01-12', '2027-01-13'].map((d) => absentAllDay(d, 'semester'));
+		feed({ entries: vacation });
+		await userEvent.click(screen.getByText('25 %'));
+		await press('Spara');
+		const sheet = screen.getByRole('dialog', { name: 'Semester i perioden' });
+		expect(sheet.textContent).toContain('Välj vilka som ska kortas så att sjuktiden får plats.');
+		expect(within(sheet).getAllByText('Semester 6 h och sjuk 2 h')).toHaveLength(2);
+		expect(button('Korta 2 dagar')).toBeTruthy();
+		await userEvent.click(within(sheet).getByText('Onsdag 13 januari'));
+		await press('Korta 1 dag');
+		expect(written()).toMatchObject({
+			after: { exceptDates: ['2027-01-13'] },
+			changes: [
+				[
+					vacation[0],
+					{ ...vacation[0], time: { kind: 'duration', date: '2027-01-12', minutes: 360 } }
+				]
+			]
+		});
+		expect(written().changes).toHaveLength(1);
+	});
+
+	it('needs a reason only while a sent day is chosen', async () => {
+		show({ id: null, date: '2027-01-18' });
+		const vacation = absentAllDay('2027-01-19', 'semester');
+		feed({
+			entries: [vacation],
+			reports: [report('2027-W03', 'sent', [0, 480, 0, 0, 0, 0, 0])]
+		});
+		await userEvent.click(screen.getByText('25 %'));
+		await press('Spara');
+		expect(button('Korta 1 dag').disabled).toBe(true);
+		await userEvent.type(screen.getByLabelText('Skäl'), 'Intyg i efterhand');
+		await press('Korta 1 dag');
+		expect(written()).toMatchObject({ reason: 'Intyg i efterhand' });
 	});
 
 	it('asks for a reason when a day is in a sent week', async () => {
@@ -371,7 +411,7 @@ describe('a sick leave', () => {
 		await press('Avsluta');
 		expect(written()).toMatchObject({
 			after: { to: '2027-01-25', exceptDates: [] },
-			removed: []
+			changes: []
 		});
 	});
 
@@ -385,7 +425,35 @@ describe('a sick leave', () => {
 		await userEvent.click(within(sheet).getByText('100 %'));
 		await userEvent.click(within(sheet).getByRole('button', { name: 'Spara' }));
 		await press('Byt ut 1 dag');
-		expect(written()).toMatchObject({ removed: [vacation] });
+		expect(written()).toMatchObject({ changes: [[vacation, null]] });
+	});
+
+	it('says how vacation that filled the day follows another grade, and the end', async () => {
+		const quarter = sickLeave({
+			steps: [{ from: MONDAY, percent: 25, weekdays: [120, 120, 120, 120, 120] }]
+		});
+		const vacation = absentFor('2027-01-28', 360, 'semester');
+		show({ id: 's1' });
+		feed({ leaves: [quarter], entries: [vacation] });
+		await press('Byt grad');
+		const step = screen.getByRole('dialog', { name: 'Byt grad' });
+		await userEvent.click(within(step).getByText('50 %'));
+		await userEvent.click(within(step).getByRole('button', { name: 'Spara' }));
+		const sheet = screen.getByRole('dialog', { name: 'Semester räknas om' });
+		expect(within(sheet).getByText('Torsdag 28 januari')).toBeTruthy();
+		expect(within(sheet).getByText('Semester 6 h blir 4 h')).toBeTruthy();
+		await userEvent.click(within(sheet).getByRole('button', { name: 'Spara' }));
+		expect(written().changes[0][1].time).toEqual({
+			kind: 'duration',
+			date: '2027-01-28',
+			minutes: 240
+		});
+		writes.saveSickLeave.mockClear();
+		await press('Jag är frisk');
+		await press('Avsluta');
+		expect(screen.getByText('Semester 6 h blir 8 h')).toBeTruthy();
+		await press('Spara');
+		expect(written().changes[0][1].time).toEqual({ kind: 'allDay', date: '2027-01-28' });
 	});
 
 	it('is neither ended nor deleted when the connection goes with a sheet open', async () => {

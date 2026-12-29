@@ -180,3 +180,48 @@ test('a sick leave in the past is added from Inställningar and leads back to th
 	await page.goto('/#/dag/2026-11-17');
 	await expect(page.getByRole('button', { name: /Sjukskrivning 100 %/ })).toBeVisible();
 });
+
+test('vacation fills the rest of the days, and follows another grade', async ({
+	page,
+	request
+}) => {
+	const user = await setUp(page, request, 'sjuk-resten');
+	await seed(request, user, 'sickLeaves/s1', {
+		employerId: 'g1',
+		assignmentId: null,
+		absenceTypeId: 'sjukdom',
+		from: '2026-11-23',
+		to: null,
+		steps: [{ from: '2026-11-23', percent: 25, weekdays: [120, 120, 120, 120, 120] }],
+		exceptDates: [],
+		lastChangeId: null,
+		...meta()
+	});
+	await page.goto('/#/dag/2026-11-26');
+	await page.getByRole('button', { name: 'Lägg till intervall' }).click();
+	const interval = page.getByRole('dialog', { name: 'Nytt intervall' });
+	await interval.getByText('Semester', { exact: true }).click();
+	await expect(interval.getByRole('switch', { name: /Resten av dagen/ })).toBeChecked();
+	await expect(interval.getByText('2 h av dagen är redan sjuktid')).toBeVisible();
+	await interval.getByRole('button', { name: 'Öka arbetsdagar' }).click();
+	await expect(interval.getByText(/12 h sammanlagt/)).toBeVisible();
+	await interval.getByRole('button', { name: 'Lägg in 2 dagar' }).click();
+	const lengths = async () =>
+		(await stored(request, user, 'entries'))
+			.map((e) => e.fields.time as { mapValue: { fields: Record<string, unknown> } })
+			.map((t) => t.mapValue.fields.minutes);
+	await expect.poll(lengths).toEqual([{ integerValue: '360' }, { integerValue: '360' }]);
+	await expect(page.getByRole('button', { name: /Semester/ })).toBeVisible();
+	await expect(page.getByRole('button', { name: /Sjukskrivning 25 %/ })).toBeVisible();
+
+	await page.goto('/#/sjuk/s1');
+	await page.getByRole('button', { name: 'Byt grad' }).click();
+	const step = page.getByRole('dialog', { name: 'Byt grad' });
+	await step.getByText('50 %', { exact: true }).click();
+	await step.getByRole('button', { name: 'Spara' }).click();
+	const sheet = page.getByRole('dialog', { name: 'Semester räknas om' });
+	await expect(sheet.getByText('Semester 6 h blir 4 h')).toHaveCount(2);
+	await sheet.getByRole('button', { name: 'Spara' }).click();
+	await expect(page.getByText('50 % sjuk', { exact: true })).toBeVisible();
+	await expect.poll(lengths).toEqual([{ integerValue: '240' }, { integerValue: '240' }]);
+});

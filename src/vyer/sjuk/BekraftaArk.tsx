@@ -1,54 +1,104 @@
-// The question before a sick leave is saved (mockup "Semester i perioden", issue 187): which days
-// with other absence become sick days, and the reason when a sent day changes. Worked time is never
-// touched.
-import { BottomSheet, Button, CheckRow, Notice, TextField } from '@kodhast/web-ui-react';
+// The question before a sick leave is saved (mockup "Semester i perioden", issues 187 and 196): which
+// days with other absence make room for the sick time, which follow with a change, and the reason
+// when a sent day changes. Worked time is never touched.
+import { BottomSheet, Button, CheckRow, Notice, Row, TextField } from '@kodhast/web-ui-react';
 import { useState } from 'react';
-import { dayName, minutesLabel } from '../../domain/dag.ts';
+import { dayName, listed, minutesLabel } from '../../domain/dag.ts';
 import { plural } from '../../domain/installningar.ts';
-import type { LeaveConflict } from '../../domain/sjukskrivning.ts';
-import type { AbsenceType, IsoDate } from '../../domain/types.ts';
+import { lengthAfter, type LeaveEffect } from '../../domain/sjukplats.ts';
+import { lengthOf, type SickLeaveContext } from '../../domain/sjukskrivning.ts';
+import type { AbsenceType, IsoDate, Minutes } from '../../domain/types.ts';
 import { WarningIcon } from '../ikoner';
 
 export interface BekraftaArkProps {
-	conflicts: readonly LeaveConflict[];
+	/** Days that get sick time where there is other absence: the owner chooses for each. */
+	conflicts: readonly LeaveEffect[];
+	/** Days whose absence follows with the change (ADR 0027). */
+	adjusted: readonly LeaveEffect[];
+	context: SickLeaveContext;
 	absenceTypes: readonly AbsenceType[];
-	/** Whether the change moves time on a sent day, with these days replaced. */
-	isLocked: (replaced: readonly IsoDate[]) => boolean;
+	/** Whether the change moves time on a sent day, with these days chosen. */
+	isLocked: (chosen: readonly IsoDate[]) => boolean;
 	online: boolean;
-	onSave: (replaced: IsoDate[], reason: string) => void;
+	onSave: (chosen: IsoDate[], reason: string) => void;
 	onClose: () => void;
 }
 
 const days = (n: number) => plural(n, 'dag', 'dagar');
 
 export function BekraftaArk(props: BekraftaArkProps) {
-	const { conflicts } = props;
+	const { conflicts, adjusted, context } = props;
 	const [chosen, setChosen] = useState<readonly IsoDate[]>(() => conflicts.map((c) => c.date));
 	const [reason, setReason] = useState('');
 	const locked = props.isLocked(chosen);
-	const names = (c: LeaveConflict) => [
-		...new Set(
-			c.entries.map((e) =>
-				e.subject.kind === 'absence'
-					? (props.absenceTypes.find(
-							(t) => e.subject.kind === 'absence' && t.id === e.subject.absenceTypeId
-						)?.name ?? 'Frånvaro')
-					: ''
+	/** The day's absence by type: its minutes before and after. */
+	const parts = (c: LeaveEffect) => {
+		const byName = new Map<string, { was: Minutes; is: Minutes }>();
+		for (const e of c.entries) {
+			if (e.subject.kind !== 'absence') continue;
+			const id = e.subject.absenceTypeId;
+			const name = props.absenceTypes.find((t) => t.id === id)?.name ?? 'Frånvaro';
+			const sum = byName.get(name) ?? { was: 0, is: 0 };
+			byName.set(name, {
+				was: sum.was + Math.floor(lengthOf([e], context)),
+				is: sum.is + lengthAfter(c, e, context)
+			});
+		}
+		return [...byName].map(([name, length]) => ({ name, ...length }));
+	};
+	/** Whether some of the absence stays, so that the day is shortened and not replaced. */
+	const stays = (c: LeaveEffect) => parts(c).some((p) => p.is > 0);
+	const becomes = (c: LeaveEffect) =>
+		stays(c)
+			? listed([
+					...parts(c)
+						.filter((p) => p.is > 0)
+						.map((p) => `${p.name} ${minutesLabel(p.is)}`),
+					`sjuk ${minutesLabel(c.sick)}`
+				])
+			: `${parts(c)
+					.map((p) => p.name)
+					.join(' och ')} blir sjuk ${minutesLabel(c.sick)}`;
+	const moves = (c: LeaveEffect) =>
+		parts(c)
+			.filter((p) => p.was !== p.is)
+			.map(
+				(p) =>
+					`${p.name} ${minutesLabel(p.was)} ${p.is > 0 ? `blir ${minutesLabel(p.is)}` : 'tas bort'}`
 			)
-		)
-	];
-	const all = [...new Set(conflicts.flatMap(names))];
+			.join(', ');
+	/** The word for a set of days: `shorten` when all keep some absence, `replace` when none does. */
+	const byKind = (
+		of: readonly LeaveEffect[],
+		words: { shorten: string; replace: string; both: string }
+	) => (of.every(stays) ? words.shorten : of.some(stays) ? words.both : words.replace);
+
+	const all = [...new Set([...conflicts, ...adjusted].flatMap((c) => parts(c).map((p) => p.name)))];
 	const what = all.length === 1 ? all[0]! : 'Frånvaro';
+	const picked = conflicts.filter((c) => chosen.includes(c.date));
+	const keeps = what === 'Semester' ? 'semestern' : 'frånvaron';
+	const title =
+		conflicts.length > 0
+			? `${what} i perioden`
+			: adjusted.length > 0
+				? `${what} räknas om`
+				: 'Tiden är skickad';
+	const subtitle =
+		conflicts.length > 0
+			? `${days(conflicts.length)} har redan ${what.toLowerCase()}. ${byKind(conflicts, {
+					shorten: 'Välj vilka som ska kortas så att sjuktiden får plats.',
+					replace: 'Välj vilka som blir sjukdagar.',
+					both: 'Välj vilka som ger plats åt sjuktiden.'
+				})}`
+			: adjusted.length > 0
+				? `Sjuktiden ändras ${days(adjusted.length)} med ${what.toLowerCase()}. Dagens tid blir densamma.`
+				: undefined;
 	return (
 		<BottomSheet
 			isOpen
 			onOpenChange={(open) => !open && props.onClose()}
-			title={conflicts.length > 0 ? `${what} i perioden` : 'Tiden är skickad'}
-			subtitle={
-				conflicts.length > 0
-					? `${days(conflicts.length)} har redan ${what.toLowerCase()}. Välj vilka som blir sjukdagar.`
-					: undefined
-			}
+			title={title}
+			subtitle={subtitle}
 			footer={
 				<div className="ark-fot">
 					<Button variant="text" onPress={props.onClose}>
@@ -59,7 +109,9 @@ export function BekraftaArk(props: BekraftaArkProps) {
 						isDisabled={!props.online || (locked && reason.trim() === '')}
 						onPress={() => props.onSave([...chosen], reason.trim())}
 					>
-						{chosen.length > 0 ? `Byt ut ${days(chosen.length)}` : 'Spara'}
+						{picked.length > 0
+							? `${byKind(picked, { shorten: 'Korta', replace: 'Byt ut', both: 'Ändra' })} ${days(picked.length)}`
+							: 'Spara'}
 					</Button>
 				</div>
 			}
@@ -72,7 +124,7 @@ export function BekraftaArk(props: BekraftaArkProps) {
 								key={c.date}
 								plain
 								title={dayName(c.date)}
-								subtitle={`${names(c).join(' och ')} blir sjuk ${minutesLabel(c.sick)}`}
+								subtitle={becomes(c)}
 								isSelected={chosen.includes(c.date)}
 								onChange={(on) =>
 									setChosen((d) => (on ? [...d, c.date] : d.filter((x) => x !== c.date)))
@@ -81,16 +133,30 @@ export function BekraftaArk(props: BekraftaArkProps) {
 						))}
 					</div>
 					<p className="kh-text-item-subtitle dampad">
-						{`En dag du inte väljer behåller ${what === 'Semester' ? 'semestern' : 'frånvaron'}. Arbetad tid ändras aldrig.`}
+						{`En dag du inte väljer behåller hela ${keeps} och får ingen sjuktid. Arbetad tid ändras aldrig.`}
 					</p>
 				</>
+			)}
+			{adjusted.length > 0 && (
+				<section className="sektion">
+					{conflicts.length > 0 && <span className="kh-text-caption dampad">RÄKNAS OM</span>}
+					<div className="radlista">
+						{adjusted.map((c) => (
+							<Row key={c.date} title={dayName(c.date)} subtitle={moves(c)} />
+						))}
+					</div>
+				</section>
 			)}
 			{locked && (
 				<>
 					<Notice
 						tone="ton-las"
 						icon={<WarningIcon />}
-						title={conflicts.length > 0 ? 'Tiden är skickad' : 'En dag ligger i en skickad rapport'}
+						title={
+							conflicts.length + adjusted.length > 0
+								? 'Tiden är skickad'
+								: 'En dag ligger i en skickad rapport'
+						}
 						detail="Ändringen skrivs i ändringsloggen med skälet. Flexen ändras, rapporten inte."
 					/>
 					<TextField label="Skäl" value={reason} onChange={setReason} />

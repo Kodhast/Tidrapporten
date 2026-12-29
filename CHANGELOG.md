@@ -3,6 +3,16 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 2.9.0
+
+- Semester resten av en delvis sjuk dag (issue 196): har dagen sjuktid från en sjukskrivning är Resten av
+  dagen förvald för semester och annan frånvaro, med tiden ifylld. Det går också för flera arbetsdagar,
+  där varje dag får sin egen tid. Hela dagen ersätter sjuktiden, som förut.
+- Ligger det redan semester där en delvis sjukskrivning läggs in kortas den till resten av dagen, i stället
+  för att tas bort. En dag du väljer bort behåller hela semestern.
+- Ändras sjuktiden följer semestern som fyllde dagen med, så att dagen fortfarande är full. Appen visar
+  dagarna innan du sparar.
+
 ## 2.8.0
 
 - Sjukskrivningar har en egen plats under Inställningar (issue 195): en lista över pågående, kommande

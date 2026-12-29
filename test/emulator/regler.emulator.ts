@@ -1046,9 +1046,12 @@ describe('the data layer’s writes pass the rules', () => {
 		};
 		await saveEntry(db, OWNER, null, vacation, []);
 		const first = sickLeave();
-		const write = (before: SickLeave | null, after: SickLeave | null, removed: Entry[] = []) =>
-			saveSickLeave(db, OWNER, { before, after, removed, reason: '' }, []);
-		await write(null, first, [vacation]);
+		const write = (
+			before: SickLeave | null,
+			after: SickLeave | null,
+			changes: [Entry, Entry | null][] = []
+		) => saveSickLeave(db, OWNER, { before, after, changes, reason: '' }, []);
+		await write(null, first, [[vacation, null]]);
 		expect((await getDocs(collection(db, 'users', OWNER, 'entries'))).size).toBe(0);
 		const ended = { ...first, to: '2027-01-20' };
 		await write(first, ended);
@@ -1058,6 +1061,50 @@ describe('the data layer’s writes pass the rules', () => {
 		const logs = await getDocs(collection(db, 'users', OWNER, 'changeLog'));
 		expect(logs.docs.map((d) => d.data().action).sort()).toEqual(['create', 'delete', 'update']);
 		expect(logs.docs.every((d) => d.data().path === `sickLeaves/${first.id}`)).toBe(true);
+	});
+
+	it('saveSickLeave shortens vacation in the same batch, logged with the reason when sent (ADR 0027)', async () => {
+		const db = owner();
+		const reports = [sent()];
+		const vacation = (id: string, date: string): Entry => ({
+			id,
+			assignmentId: 'a1',
+			subject: { kind: 'absence', absenceTypeId: 'semester' },
+			time: { kind: 'allDay', date },
+			note: ''
+		});
+		const inSent = vacation('ledig-1', '2026-11-25');
+		const open = vacation('ledig-2', '2026-12-01');
+		await saveEntry(db, OWNER, null, inSent, []);
+		await saveEntry(db, OWNER, null, open, []);
+		const shorter = (e: Entry, date: string): Entry => ({
+			...e,
+			time: { kind: 'duration', date, minutes: 360 }
+		});
+		await saveSickLeave(
+			db,
+			OWNER,
+			{
+				before: null,
+				after: sickLeave({ from: '2026-11-23' }),
+				changes: [
+					[inSent, shorter(inSent, '2026-11-25')],
+					[open, shorter(open, '2026-12-01')]
+				],
+				reason: 'Intyg i efterhand'
+			},
+			reports
+		);
+		const entries = await getDocs(collection(db, 'users', OWNER, 'entries'));
+		expect(entries.docs.map((d) => d.data().time)).toEqual([
+			{ kind: 'duration', date: '2026-11-25', minutes: 360 },
+			{ kind: 'duration', date: '2026-12-01', minutes: 360 }
+		]);
+		const logs = await getDocs(collection(db, 'users', OWNER, 'changeLog'));
+		expect(logs.docs.map((d) => [d.data().path, d.data().action, d.data().reason]).sort()).toEqual([
+			['entries/ledig-1', 'update', 'Intyg i efterhand'],
+			['sickLeaves/s1', 'create', 'Intyg i efterhand']
+		]);
 	});
 
 	it('addAbsenceDays writes five days in one batch and logs those in a sent week (issue 118)', async () => {

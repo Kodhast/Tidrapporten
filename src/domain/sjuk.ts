@@ -34,14 +34,10 @@ export const restOfDay = (
 	date: IsoDate,
 	freeDays: FreeDays
 ): Minutes => {
-	const left = assignments.reduce((sum, a) => {
-		const day = timeByDay(a, entries, freeDays, new Map()).get(date);
-		const taken = [...(day?.bySubject.values() ?? [])].reduce(
-			(s, time) => s + time.clocked + time.wholeDay,
-			0
-		);
-		return sum + normMinutes(a, date, freeDays) - taken;
-	}, 0);
+	const left = assignments.reduce(
+		(sum, a) => sum + normMinutes(a, date, freeDays) - timeOn(a, entries, date, freeDays),
+		0
+	);
 	return Math.max(0, left);
 };
 
@@ -71,7 +67,20 @@ export interface MinutesInput {
 	date: IsoDate;
 	freeDays: FreeDays;
 	newId: () => Id;
+	/** Shares by what each has left of its norm instead of by the norms, so that none goes over it. */
+	byRest?: boolean;
 }
+
+/** The time on the assignment's day, of every kind, also absence that counts nothing for flex. */
+export const timeOn = (
+	assignment: Assignment,
+	entries: readonly Entry[],
+	date: IsoDate,
+	freeDays: FreeDays
+): Minutes =>
+	[
+		...(timeByDay(assignment, entries, freeDays, new Map()).get(date)?.bySubject.values() ?? [])
+	].reduce((sum, time) => sum + time.clocked + time.wholeDay, 0);
 
 /**
  * The day's absence in minutes as entries, one per assignment that gets a part. An assignment whose
@@ -85,15 +94,22 @@ export const absenceInMinutes = ({
 	entries,
 	date,
 	freeDays,
-	newId
+	newId,
+	byRest = false
 }: MinutesInput): Entry[] => {
 	const all = absenceAssignments(assignments, chosen, date, freeDays);
 	const open = all.filter((a) => restOfDay([a], entries, date, freeDays) > 0);
 	const targets = open.length > 0 ? open : all;
-	const shares = shareByNorm(
-		minutes,
-		targets.map((a) => normMinutes(a, date, freeDays))
-	);
+	const rests = targets.map((a) => restOfDay([a], entries, date, freeDays));
+	const shares =
+		byRest && open.length > 0
+			? minutes === rests.reduce((sum, r) => sum + r, 0)
+				? rests
+				: shareByNorm(minutes, rests)
+			: shareByNorm(
+					minutes,
+					targets.map((a) => normMinutes(a, date, freeDays))
+				);
 	return targets.flatMap((a, i) =>
 		shares[i]! > 0
 			? [

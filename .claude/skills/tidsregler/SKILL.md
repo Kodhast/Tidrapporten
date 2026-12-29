@@ -74,6 +74,10 @@ skrivs räknas på de sparade (`storedOnly`).
   hela dagen. Ingen på lediga dagar, helger och `exceptDates`. En egen sjukpost ersätter den.
 - Graden är vad ägaren valt; schemat avgör tiden. 50 % av 8 h: 4 h varje dag, eller mån och tis hela
   och ons 4 h.
+- Annan frånvaro bredvid sjuktiden (`leaveEffects` i `sjukplats.ts`, beslut 0027) ändras lika mycket som
+  sjuktiden: heldag semester och ny sjuktid 2 h ger 6 h semester, en höjning till 4 h sjuk ger 4 h, och
+  utan sjukskrivning blir den heldag igen. Dagens tid är oförändrad. Ny frånvaro resten av dagen räknas
+  med `partSickOn` och `restOfDay` på poster där sjukskrivningen är med.
 - Arbete utöver schemat (`overSchedule`): sjuk 4 h och arbete 5 h av 8 h ger +1 h i flexen och en
   varning.
 - Dag 8 (intyg) räknas från sjukskrivningens första dag. Dag 14 (`lastSickPayDate`) räknar in tidigare
