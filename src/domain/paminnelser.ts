@@ -222,10 +222,15 @@ const dayBeforeEnd = (data: ReminderData, leave: SickLeave): IsoDate | undefined
 	);
 };
 
-/** The leave's last day with sick pay, or its first day when earlier periods have used them all. */
+/**
+ * The leave's last day with sick pay. When earlier periods have used every day, its second day:
+ * a leave is often put in after the first morning's run.
+ */
 const sickPayDay = (data: ReminderData, leave: SickLeave): { date: IsoDate; passed: boolean } => {
 	const last = lastSickPayDate(leave, data.sickLeaves, data.entries, data.assignments);
-	return last < leave.from ? { date: leave.from, passed: true } : { date: last, passed: false };
+	return last < leave.from
+		? { date: addDays(leave.from, 1), passed: true }
+		: { date: last, passed: false };
 };
 
 const goesPast = (leave: SickLeave, date: IsoDate) => leave.to === null || leave.to > date;
@@ -324,7 +329,7 @@ export function reminderNotice(
 		case 'sickPayEnd': {
 			const leave = data.sickLeaves.find((l) => {
 				const { date, passed } = sickPayDay(data, l);
-				return date === today && (passed || goesPast(l, date));
+				return date === today && (passed ? coversDate(l, date) : goesPast(l, date));
 			});
 			if (!leave) return null;
 			const title = sickPayDay(data, leave).passed ? 'Dag 14 har passerat' : 'I dag är dag 14';

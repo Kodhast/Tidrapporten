@@ -81,7 +81,7 @@ skrivs räknas på de sparade (`storedOnly`).
   Källorna är inte eniga om gränsdagen.
 - Påminnelserna (`paminnelser.ts`), sjuk från måndag 11 januari 2027: dagen före dag 8 är 17 januari,
   dag 14 är 24 januari. Bara om sjukskrivningen når dag 8 och går förbi dag 14. Är dagarna redan
-  förbrukade av tidigare perioder kommer dag 14-notisen första dagen. Slutdatumet: arbetsdagen före,
+  förbrukade av tidigare perioder kommer dag 14-notisen andra dagen. Slutdatumet: arbetsdagen före,
   så ett slut på en söndag ger fredagen. Texterna nämner aldrig sjukdom.
 
 En frånvarotyp som inte finns i listan räknas som `fillsNorm`. Hel dags frånvaro på en ledig

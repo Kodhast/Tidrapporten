@@ -89,7 +89,7 @@ describe('runReminders', () => {
 		expect(w.sends).toHaveLength(1);
 		expect(w.effects.info).toHaveBeenCalledWith('paminnelser: skickade', {
 			uid: 'u1',
-			kinds: ['noTimer'],
+			count: 1,
 			devices: 2,
 			removed: 0
 		});
@@ -186,6 +186,8 @@ describe('more work than a sick leave’s schedule (issue 187)', () => {
 		expect(await runReminders(at(monday, '12:15'), effects)).toBe(1);
 		expect(w.sends[0]!.notice.body).toBe('15 min över dagens schema.');
 		expect(await runReminders(at(monday, '12:30'), effects)).toBe(0);
+		// The log does not say that it is about a sick leave (ADR 0025).
+		expect(JSON.stringify(vi.mocked(w.effects.info).mock.calls)).not.toMatch(/schedule|sjuk|sick/i);
 		// Once sent, the timer is not read for it again that day.
 		expect(sickAtWork).toHaveBeenCalledTimes(2);
 	});

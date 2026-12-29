@@ -184,13 +184,14 @@ JSON-exporten (det är härlett och rensas efter 14 dagar).
 
 **Kostnad:** 96 körningar om dygnet. En körning läser bara inställningarna och det skickade per
 användare med enhet; hela datan läses bara när en påminnelse är på tur, högst fem gånger om
-dagen. Undantaget är en dag i en sjukskrivning när timern är igång: då läses den vid varje körning tills
+dagen. Undantaget är en dag med sjuktid i en sjukskrivning när timern är igång: då läses den vid varje körning tills
 notisen om mer arbete än schemat har skickats (issue 193). Övriga dagar kostar den frågan en läsning per
 körning när timern inte är igång, annars också sjukskrivningarna. Cloud Scheduler-jobbet är ett av tre fria per betalkonto, och Cloud Messaging är gratis.
 
-**Loggar:** `paminnelser: skickade` (info, med uid, vilka slags påminnelser och antal enheter),
+**Loggar:** `paminnelser: skickade` (info, med uid, antal påminnelser och antal enheter),
 `paminnelser: misslyckades` (error, uid), `provnotis: skickad` och `provnotis: misslyckades`.
-Aldrig vad påminnelserna säger.
+Aldrig vilka påminnelserna är eller vad de säger, eftersom några bara kommer under en sjukskrivning
+(beslut 0025).
 
 ## Notisen i Android-appen
 

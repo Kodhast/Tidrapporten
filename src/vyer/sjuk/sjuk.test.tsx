@@ -361,6 +361,12 @@ describe('a sick leave', () => {
 		expect(screen.getByText('Sjukskrivningen finns inte.')).toBeTruthy();
 	});
 
+	it('says nothing of what follows the sick pay when the leave ends with it', () => {
+		show({ id: 's1' });
+		feed({ leaves: [sickLeave({ to: '2027-01-24' })] });
+		expect(screen.getByText('Söndag 24 januari, dag 14.')).toBeTruthy();
+	});
+
 	it('says that sick pay counts an earlier period’s days', () => {
 		show({ id: 's1' });
 		feed({ leaves: [leave, sickLeave({ id: 's0', from: '2027-01-04', to: '2027-01-08' })] });

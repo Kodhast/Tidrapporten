@@ -256,6 +256,8 @@ export function PaminnelserVy({
 							{ flexWarning: 0 }
 						)}
 					</div>
+				</section>
+				<section className="sektion">
 					<h2 className="kh-text-section-title">Under en sjukskrivning</h2>
 					<div className="kh-card radlista">
 						{SICK_REMINDERS.map(({ field, title, subtitle }) => (

@@ -150,7 +150,9 @@ export function SjukVy(props: SjukVyProps) {
 									(props.lastSickPay === addDays(leave.from, 13)
 										? `${dayName(props.lastSickPay)}, dag 14.`
 										: `${dayName(props.lastSickPay)}, räknat med tidigare sjukdagar.`) +
-									' Sök sedan sjukpenning hos Försäkringskassan.'
+									(leave.to === props.lastSickPay
+										? ''
+										: ' Sök sedan sjukpenning hos Försäkringskassan.')
 								}
 								trailing={passed(props.lastSickPay)}
 							/>

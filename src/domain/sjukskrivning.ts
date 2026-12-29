@@ -60,6 +60,13 @@ export const coversDate = (leave: Pick<SickLeave, 'from' | 'to'>, date: IsoDate)
 export const stepOn = (leave: Pick<SickLeave, 'steps'>, date: IsoDate): SickLeaveStep | undefined =>
 	leave.steps.findLast((s) => s.from <= date);
 
+/** Whether the leave's schedule has sick time on the date, days off not counted. */
+export const hasSickTime = (leave: SickLeave, date: IsoDate): boolean => {
+	if (!coversDate(leave, date) || leave.exceptDates.includes(date)) return false;
+	const planned = stepOn(leave, date)?.weekdays[weekday(date) - 1];
+	return planned !== undefined && planned !== 0;
+};
+
 export interface SickLeaveContext {
 	assignments: readonly Assignment[];
 	freeDays: FreeDays;

@@ -2044,6 +2044,17 @@ describe('the reminders (issue 22)', () => {
 	it('saves the Android notice for the whole day, and settings from before it (issue 169)', async () => {
 		const older: DocumentData = settingsCodec.toData(DEFAULT_SETTINGS);
 		delete older.timerNotice;
+		// Nor did they have a sick leave's reminders (issue 193).
+		for (const field of Object.keys(older).filter((f) =>
+			[
+				'remindOverSchedule',
+				'remindCertificate',
+				'remindSickPayEnd',
+				'remindSickLeaveEnd'
+			].includes(f)
+		))
+			delete older[field];
+		expect(Object.keys(older)).toHaveLength(5);
 		await allowed(setDoc(at(owner(), 'state/settings'), { ...older, ...createMeta() }));
 		await allowed(saveSettings(owner(), OWNER, { ...DEFAULT_SETTINGS, timerNotice: 'allDay' }));
 		expect((await getDoc(at(owner(), 'state/settings'))).get('timerNotice')).toBe('allDay');

@@ -11,6 +11,7 @@ import {
 	leaveChangeIsLocked,
 	leaveConflicts,
 	leaveDay,
+	hasSickTime,
 	leaveHoldsEmployer,
 	overlappingLeave,
 	overSchedule,
@@ -181,6 +182,18 @@ describe('withSickLeaves', () => {
 			'12',
 			'14'
 		]);
+	});
+
+	it.each([
+		['a whole day', '2027-01-11', true],
+		['part of a day', '2027-01-13', true],
+		['a day without', '2027-01-14', false],
+		['the weekend', '2027-01-16', false],
+		['an excepted day', '2027-01-12', false],
+		['before the leave', '2027-01-08', false]
+	])('the schedule has sick time on %s: %s is %s', (_, date, has) => {
+		const leave = sickLeave({ steps: steps(HALF), exceptDates: ['2027-01-12'] });
+		expect(hasSickTime(leave, date)).toBe(has);
 	});
 
 	it('vacation added afterwards is not counted on top', () => {

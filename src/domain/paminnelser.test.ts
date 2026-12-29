@@ -464,10 +464,10 @@ describe('the reminders of a sick leave (issue 187)', () => {
 		expect(days('certificate', leaves)).toEqual(['2027-01-17', '2027-01-29']);
 	});
 
-	it('sick pay: on the first day when earlier periods have used every day', () => {
+	it('sick pay: on the second day when earlier periods have used every day', () => {
 		const leaves = [sickLeave({ to: '2027-01-26' }), sickLeave({ id: 's2', from: '2027-01-28' })];
-		expect(days('sickPayEnd', leaves)).toEqual(['2027-01-24', '2027-01-28']);
-		expect(notice('sickPayEnd', during('2027-01-28', leaves))?.title).toBe('Dag 14 har passerat');
+		expect(days('sickPayEnd', leaves)).toEqual(['2027-01-24', '2027-01-29']);
+		expect(notice('sickPayEnd', during('2027-01-29', leaves))?.title).toBe('Dag 14 har passerat');
 	});
 
 	it('end: the workday before the last day, not for one without an end or of one day', () => {
