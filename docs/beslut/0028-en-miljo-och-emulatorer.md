@@ -26,11 +26,13 @@ release som ägaren ber om.
 - **Betalstoppet tas bort**, eftersom det bara stängde av testprojektet. Budgeten på 100 kr,
   larmen och banderollen är kvar, och drift stoppas fortfarande aldrig.
 - **Återställningsprovet** återställer driftens backup till en egen databas i driftprojektet, som
-  sedan raderas. `(default)` har raderingsskydd.
+  sedan raderas. Raderingsskydd slås på för `(default)` före det första provet.
 - **Android-skalet** finns bara i varianten för drift.
 - **Verktygen** för riktig data kräver att drift anges uttryckligen.
+- **Provet av custom token** (`scripts/prova-custom-token.mjs`, 0017) tas bort, eftersom det bara
+  går mot testprojektet. Inloggningen kontrolleras i drift efter varje release.
 
-Beslutet ersätter det som gäller testmiljön i 0006, 0008, 0009, 0010, 0015, 0018 och 0023. Resten
+Beslutet ersätter det som gäller testmiljön i 0006, 0008, 0009, 0010, 0015, 0017, 0018 och 0023. Resten
 av dem gäller.
 
 ## Följder

@@ -1,6 +1,6 @@
 # 0010. Kostnadstak
 
-- **Status:** Beslutat, testmiljön ersatt av 0028
+- **Status:** Beslutat, stoppet borttaget av 0028
 - **Datum:** 2026-11-25
 
 ## Sammanhang
