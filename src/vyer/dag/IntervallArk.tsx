@@ -5,6 +5,7 @@
 import {
 	BottomSheet,
 	Button,
+	Chevron,
 	FilterChips,
 	Notice,
 	Row,
@@ -37,6 +38,7 @@ import { entryChange, type LockSource } from '../../domain/lasning.ts';
 import { clockOf, clockToMinutes, dateOf, minutesToClock } from '../../domain/tid.ts';
 import { PAUSE_NAMES, type CodeGroup, type PauseKind } from '../../domain/timer.ts';
 import { absenceInMinutes, restOfDay, SICK_TYPE_ID, employedTogether } from '../../domain/sjuk.ts';
+import { storedOnly } from '../../domain/sjukskrivning.ts';
 import type { AbsenceType, Assignment, Entry, Id, IsoDate } from '../../domain/types.ts';
 import { ErrandIcon, LunchIcon, OfflineIcon, WarningIcon } from '../ikoner';
 
@@ -85,6 +87,8 @@ export interface IntervallArkProps {
 	 * whole-day absence then goes on each of the employer's assignments with a norm that day.
 	 */
 	employment?: readonly Assignment[];
+	/** Goes to a new sick leave with a grade from the day (ADR 0025), offered for new sickness. */
+	onSickLeave?: () => void;
 	/**
 	 * Puts a lunch or an errand into the saved interval (issue 168); the sheet closes and the
 	 * pause's sheet opens. Without it, no pause is offered.
@@ -234,7 +238,7 @@ export function IntervallArk(props: IntervallArkProps) {
 			: absenceAssignments(employed, group.assignment, d, daysAhead.freeDays).filter(
 					(a) =>
 						a.id === group.assignment.id ||
-						!daysAhead.entries.some((e) => e.assignmentId === a.id && isOnDay(e, d))
+						!storedOnly(daysAhead.entries).some((e) => e.assignmentId === a.id && isOnDay(e, d))
 				);
 	// With one employer there is nothing to choose once the absence is shared.
 	const noChoice = sharing && groups.every((g) => g.assignment.employerId === employerId);
@@ -347,6 +351,14 @@ export function IntervallArk(props: IntervallArkProps) {
 					description={
 						sick && left > 0 ? `${minutesLabel(left)} återstår av dagens norm` : undefined
 					}
+				/>
+			)}
+			{props.onSickLeave && absence && subjectId === SICK_TYPE_ID && (
+				<Row
+					title="Sjukskrivning"
+					subtitle="Flera dagar, helt eller delvis"
+					trailing={<Chevron />}
+					onPress={props.onSickLeave}
 				/>
 			)}
 			{ahead && (

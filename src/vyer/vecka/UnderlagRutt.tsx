@@ -78,6 +78,7 @@ export function UnderlagRutt({ db, uid, week, online }: UnderlagRuttProps) {
 		codes: data.codes,
 		absenceTypes: data.absenceTypes,
 		entries: data.entries,
+		sickLeaves: data.sickLeaves ?? [],
 		reports: knownReports ?? [],
 		online,
 		write: (save) => {

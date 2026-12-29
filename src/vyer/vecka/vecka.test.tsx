@@ -16,7 +16,8 @@ import {
 	receiver,
 	work,
 	receiverReport,
-	scopedReceiver
+	scopedReceiver,
+	sickLeave
 } from '../../domain/testdata.ts';
 import type { ChangeLogEntry, Entry, LegacyReport } from '../../domain/types.ts';
 import { SammanfattningRutt } from './SammanfattningRutt';
@@ -89,10 +90,12 @@ vi.mock('../../data/periodrapporter.ts', () => ({
 	}
 }));
 
+const noLeaves = vi.hoisted((): unknown[] => []);
 vi.mock('../../data/installningar.ts', () => ({
 	assignmentsPath: 'assignments',
 	absenceTypesPath: 'absenceTypes',
 	freeDaysPath: 'freeDays',
+	sickLeavesPath: 'sickLeaves',
 	employersPath: 'employers',
 	codesPath: (id: string) => `assignments/${id}/codes`,
 	receiversPath: (id: string) => `assignments/${id}/receivers`,
@@ -104,6 +107,8 @@ vi.mock('../../data/installningar.ts', () => ({
 		on: (values: unknown[]) => void
 	) => {
 		feeds.collections.set(path, on);
+		// No sick leaves unless a test feeds them.
+		if (path === 'sickLeaves') on(noLeaves);
 		return () => {};
 	}
 }));
@@ -229,6 +234,21 @@ describe('VeckaRutt', () => {
 		);
 	});
 
+	it('counts a sick leave’s days in the week and its reports (ADR 0025)', () => {
+		render(<VeckaRutt db={{} as Firestore} uid="testperson-1" week={WEEK} />);
+		feed([sentToCustomer]);
+		// The whole Friday sick, 8 h on top of the 16.5 h worked.
+		const leave = sickLeave({
+			employerId: null,
+			assignmentId: 'a1',
+			from: '2026-11-16',
+			steps: [{ from: '2026-11-16', percent: 20, weekdays: [0, 0, 0, 0, null] }]
+		});
+		act(() => feeds.collections.get('sickLeaves')!([leave]));
+		expect(screen.getByText('24,5 h')).toBeTruthy();
+		expect(screen.getByText('−15,5 h')).toBeTruthy();
+	});
+
 	it('opens the week before on Monday while it has a report not sent (issue 141)', () => {
 		vi.spyOn(Date, 'now').mockReturnValue(at('2026-11-23', '08:00'));
 		render(<VeckaRutt db={{} as Firestore} uid="testperson-1" week={null} />);
@@ -262,6 +282,24 @@ describe('SammanfattningRutt', () => {
 			feeds.allReports(reports);
 		});
 	};
+
+	it('counts sick days after the week in the balance when their period is sent', () => {
+		render(summary());
+		feedAll([sentToCustomer]);
+		// Week 48 is whole sick days and already sent with its 40 h: it moves the balance by nothing.
+		const monday = '2026-11-23';
+		act(() => {
+			const a1 = { id: 'a1', name: 'Uppdrag A', startDate: '2026-11-02', employerId: 'g1' };
+			feeds.collections.get('assignments')!([assignment(a1)]);
+			feeds.collections.get('receivers')!([scopedReceiver()]);
+			feeds.collections.get('sickLeaves')!([
+				sickLeave({ from: monday, steps: [{ ...sickLeave().steps[0]!, from: monday }] })
+			]);
+		});
+		const sent = receiverReport(monday, '2026-11-29', 'sent', { byAssignment: { a1: 2400 } });
+		act(() => feeds.collections.get('periodReports')!([sent]));
+		expect(screen.getByText('−103,5 h')).toBeTruthy();
+	});
 
 	it('shows every receiver’s transcript, copies a row and sends one receiver', async () => {
 		const user = userEvent.setup();
@@ -485,6 +523,27 @@ describe('UnderlagRutt', () => {
 		const row = screen.getByText('Resten av dagen').closest('.kh-row')!;
 		expect(row.textContent).toContain('5 h');
 		expect(screen.getByRole('heading', { name: 'Onsdag 18 november · 8 h' })).toBeTruthy();
+	});
+
+	it('shows a sick leave’s day, which opens the leave (ADR 0025)', async () => {
+		render(<UnderlagRutt db={{} as Firestore} uid="testperson-1" week={WEEK} online />);
+		feed();
+		act(() => {
+			feeds.log([]);
+			feeds.reportsFrom!.on([]);
+			feeds.collections.get('sickLeaves')!([
+				sickLeave({
+					employerId: null,
+					assignmentId: 'a1',
+					from: '2026-11-16',
+					steps: [{ from: '2026-11-16', percent: 20, weekdays: [0, 0, 0, 0, null] }]
+				})
+			]);
+		});
+		const row = screen.getByRole('button', { name: /Sjukskrivning 20 %/ });
+		expect(row.textContent).toContain('Sjuk');
+		await userEvent.click(row);
+		expect(location.hash).toBe('#/sjuk/s1');
 	});
 
 	it('says that nothing is sent, not that there is no time, for a week without a sent period', () => {

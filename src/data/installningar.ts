@@ -68,6 +68,7 @@ export const absenceTypesPath = 'absenceTypes';
 export const employersPath = 'employers';
 export const customersPath = 'customers';
 export const freeDaysPath = 'freeDays';
+export const sickLeavesPath = 'sickLeaves';
 
 /**
  * Writes one document in the transaction: creates it, or updates it so that createdAt stays.

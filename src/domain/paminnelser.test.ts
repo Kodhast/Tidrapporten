@@ -10,6 +10,7 @@ import {
 	type Check,
 	type ReminderData
 } from './paminnelser.ts';
+import { withSickLeaves } from './sjukskrivning.ts';
 import {
 	absenceTypes,
 	absentAllDay,
@@ -20,6 +21,7 @@ import {
 	receiverReport,
 	report,
 	scopedReceiver,
+	sickLeave,
 	work
 } from './testdata.ts';
 import type { Settings } from './types.ts';
@@ -143,6 +145,21 @@ describe('reminderNotice', () => {
 			data({ assignments: [assignment({ startDate: '2026-12-01' })] })
 		];
 		for (const d of none) expect(reminderNotice(check('noTimer'), d, settings)).toBeNull();
+	});
+
+	it('no timer: on a workday in a part-time sick leave, not on a whole sick day (ADR 0025)', () => {
+		// 2026-11-26 is a Thursday.
+		const sick = (minutes: number | null) => {
+			const d = data({ assignments: [assignment({ employerId: 'g1' })] });
+			const weekdays = [0, 0, 0, minutes, 0];
+			const leave = sickLeave({
+				from: '2026-11-23',
+				steps: [{ from: '2026-11-23', percent: 50, weekdays }]
+			});
+			return { ...d, entries: withSickLeaves([], [leave], d, '2026-11-30') };
+		};
+		expect(reminderNotice(check('noTimer'), sick(240), settings)).not.toBeNull();
+		expect(reminderNotice(check('noTimer'), sick(null), settings)).toBeNull();
 	});
 
 	it('timer running: the start, with the day when it began another day', () => {

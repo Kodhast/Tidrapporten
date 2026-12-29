@@ -5,7 +5,7 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_ABSENCE_TYPES } from '../../domain/installningar.ts';
-import { assignment, code, customer, employer } from '../../domain/testdata.ts';
+import { assignment, code, customer, employer, sickLeave } from '../../domain/testdata.ts';
 import type { LegacyReceiver } from '../../domain/types.ts';
 import { useRoute } from '../rutter.ts';
 import { exportFile } from '../../data/exportformat.ts';
@@ -49,12 +49,30 @@ describe('UppdragVy', () => {
 		receivers: [],
 		employers: [employer()],
 		customers: [customer(), customer({ id: 'k2', name: 'Kund B', order: 1 })],
+		sickLeaves: [],
 		nextOrder: 2,
 		today: '2026-11-26',
 		online: true,
 		onDelete: vi.fn(),
 		onDeleteCode: vi.fn()
 	};
+
+	it('keeps the employer of an assignment with a sick leave (ADR 0025)', async () => {
+		const user = userEvent.setup();
+		const props = {
+			...base,
+			employers: [employer(), employer({ id: 'g2', name: 'Annat AB', order: 1 })],
+			assignment: assignment({ employerId: 'g1' }),
+			onSave: vi.fn()
+		};
+		const { rerender } = render(<UppdragVy {...props} sickLeaves={[sickLeave()]} />);
+		await user.click(screen.getByRole('button', { name: /^Arbetsgivare/ }));
+		await user.click(within(sheet()).getByRole('button', { name: 'Annat AB' }));
+		expect(screen.getByText(/Uppdraget har en sjukskrivning/)).toBeTruthy();
+		expect((spara() as HTMLButtonElement).disabled).toBe(true);
+		rerender(<UppdragVy {...props} sickLeaves={[]} />);
+		expect((spara() as HTMLButtonElement).disabled).toBe(false);
+	});
 
 	it('saves a new assignment with its codes, under the only employer, with both receivers', async () => {
 		const user = userEvent.setup();
@@ -1066,6 +1084,7 @@ describe('archiving and deleting what was added (#80)', () => {
 		receivers: [],
 		employers: [employer()],
 		customers: [customer()],
+		sickLeaves: [],
 		nextOrder: 2,
 		today: '2026-11-26',
 		online: true,

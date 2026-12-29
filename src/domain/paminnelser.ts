@@ -11,6 +11,7 @@ import { isWithinAssignment, normMinutes } from './norm.ts';
 import { flexLabel, overview, type OverviewInput } from './oversikt.ts';
 import { scopeAssignments } from './periodforslag.ts';
 import { openPeriods, periodDates } from './rapportperiod.ts';
+import { isDerived } from './sjukskrivning.ts';
 import { addDays, clockOf, clockToMinutes, dateOf, daysOfWeek, isoWeekOf, weekday } from './tid.ts';
 import type { Assignment, ClockTime, IsoDate, Minutes, Settings, UtcMillis } from './types.ts';
 
@@ -101,9 +102,15 @@ const activeOn = (assignments: readonly Assignment[], date: IsoDate) =>
 const isWorkday = (data: ReminderData, date: IsoDate, freeDays: FreeDays = data.freeDays) =>
 	activeOn(data.assignments, date).some((a) => normMinutes(a, date, freeDays) > 0);
 
-/** A day with an entry or a pause has been seen to. */
+/**
+ * A day with an entry or a pause has been seen to. A sick leave's part of a day has not: the rest
+ * of it is worked (ADR 0025), while a whole sick day needs nothing more.
+ */
 const hasTime = (data: ReminderData, date: IsoDate) =>
-	data.pauses.has(date) || data.entries.some((entry) => isOnDay(entry, date));
+	data.pauses.has(date) ||
+	data.entries.some(
+		(entry) => isOnDay(entry, date) && !(isDerived(entry) && entry.time.kind === 'duration')
+	);
 
 const DEFINITE_DAY = [
 	'Måndagen',

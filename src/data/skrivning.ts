@@ -39,10 +39,18 @@ import type {
 	PauseKind,
 	LegacyReport,
 	ReportStatus,
+	SickLeave,
 	Timer,
 	UtcMillis
 } from '../domain/types.ts';
-import { breakCodec, entryCodec, legacyReportCodec, timerCodec, type Codec } from './dokument.ts';
+import {
+	breakCodec,
+	entryCodec,
+	legacyReportCodec,
+	sickLeaveCodec,
+	timerCodec,
+	type Codec
+} from './dokument.ts';
 import { createMeta, updateMeta } from './kodning.ts';
 
 /** The document path below the user, as the log stores it: `reports/a1_r1_2026-W48`. */
@@ -268,6 +276,57 @@ export const savePauses = async (db: Firestore, uid: Id, change: PauseWrite): Pr
 	writePause(db, uid, batch, change);
 	await batch.commit();
 };
+
+const sickLeavesPath = 'sickLeaves';
+
+/** A sick leave's change: `before` null is a new one, `after` null a deleted one. */
+export interface SickLeaveWrite {
+	before: SickLeave | null;
+	after: SickLeave | null;
+	/** The absence the leave replaces, such as vacation: deleted in the same batch. */
+	removed: readonly Entry[];
+	reason: string;
+}
+
+/**
+ * Creates, changes or deletes a sick leave (ADR 0025), always with its log entry: the rules refuse
+ * a create or an update without one. A change that touches a sent day needs a reason
+ * (`leaveChangeIsLocked`), as for entries; the view saves only with the network.
+ */
+export const saveSickLeave = async (
+	db: Firestore,
+	uid: Id,
+	{ before, after, removed, reason }: SickLeaveWrite,
+	locks: LockSource
+): Promise<void> => {
+	const id = after?.id ?? before?.id;
+	if (!id) throw new Error('A sick leave change needs a sick leave');
+	const batch = writeBatch(db);
+	const path = userPath(sickLeavesPath, id);
+	const ref = userDoc(db, uid, path);
+	const logRef = doc(collection(db, 'users', uid, 'changeLog'));
+	const data = after && sickLeaveCodec.toData({ ...after, lastChangeId: logRef.id });
+	batch.set(
+		logRef,
+		logData({
+			path,
+			action: before === null ? 'create' : after === null ? 'delete' : 'update',
+			week: null,
+			before: before && sickLeaveCodec.toData(before),
+			after: data,
+			reason
+		})
+	);
+	if (!data) batch.delete(ref);
+	else if (before) batch.update(ref, { ...data, ...updateMeta() });
+	else batch.set(ref, { ...data, ...createMeta() });
+	for (const entry of removed) writeEntry(db, uid, batch, entry, null, locks, reason);
+	await batch.commit();
+};
+
+/** A new sick leave's id. */
+export const newSickLeaveId = (db: Firestore, uid: Id): Id =>
+	doc(collection(db, 'users', uid, sickLeavesPath)).id;
 
 /** What a batch and a transaction both do, so that a change can go into either. */
 interface Writes {

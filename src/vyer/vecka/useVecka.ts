@@ -23,11 +23,13 @@ import type {
 	IsoWeek,
 	LegacyReceiver,
 	LegacyReport,
+	SickLeave,
 	TimeCode,
 	UtcMillis
 } from '../../domain/types.ts';
 import { weekView, type WeekView } from '../../domain/vecka.ts';
-import { useCodes, useReceivers } from '../lyssnare.ts';
+import { withSickLeaves } from '../../domain/sjukskrivning.ts';
+import { useCodes, useReceivers, useSickLeaves } from '../lyssnare.ts';
 
 export interface Week {
 	/** Null until everything has come. */
@@ -36,8 +38,10 @@ export interface Week {
 	codes: Record<Id, TimeCode[]>;
 	/** Each assignment's receivers, by assignment id. */
 	receivers: Record<Id, LegacyReceiver[]>;
-	/** The entries in and around the week, once they have come. */
+	/** The entries in and around the week, once they have come, with the sick leaves' days in it. */
 	entries: Entry[];
+	/** The sick leaves (ADR 0025); null until they have come. */
+	sickLeaves: SickLeave[] | null;
 	absenceTypes: AbsenceType[];
 	freeDays: ReturnType<typeof freeDaysByDate>;
 	/** A listener failed: what is shown is the latest known. */
@@ -89,18 +93,25 @@ export function useVecka(db: Firestore, uid: Id, week: IsoWeek, now: UtcMillis):
 
 	const known = (assignments ?? []).every((a) => receivers[a.id] !== undefined);
 	const days = freeDaysByDate(freeDays ?? []);
+	const sickLeaves = useSickLeaves(db, uid, fail);
+	const dates = daysOfWeek(week);
+	const counted =
+		entries?.week === week && sickLeaves && assignments && freeDays
+			? withSickLeaves(
+					entries.value,
+					sickLeaves,
+					{ assignments, freeDays: days },
+					dates[6]!,
+					dates[0]
+				)
+			: null;
 	const view =
-		assignments &&
-		absenceTypes &&
-		freeDays &&
-		entries?.week === week &&
-		reports?.week === week &&
-		known
+		assignments && absenceTypes && freeDays && counted && reports?.week === week && known
 			? weekView({
 					week,
 					assignments,
 					receivers,
-					entries: entries.value,
+					entries: counted,
 					reports: reports.value,
 					freeDays: days,
 					countings: absenceCountings(absenceTypes),
@@ -112,7 +123,8 @@ export function useVecka(db: Firestore, uid: Id, week: IsoWeek, now: UtcMillis):
 		assignments: assignments ?? [],
 		codes,
 		receivers,
-		entries: entries?.week === week ? entries.value : [],
+		entries: counted ?? [],
+		sickLeaves,
 		absenceTypes: absenceTypes ?? [],
 		freeDays: days,
 		failed

@@ -19,6 +19,7 @@ export const USER_COLLECTIONS = [
 	'entries',
 	'pauses',
 	'breaks',
+	'sickLeaves',
 	'receivers',
 	'reports',
 	'changeLog',

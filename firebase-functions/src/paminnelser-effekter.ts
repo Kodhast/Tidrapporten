@@ -17,12 +17,14 @@ import {
 	receiverCodec,
 	reportCodec,
 	settingsCodec,
+	sickLeaveCodec,
 	timerCodec,
 	type Codec
 } from '../../src/data/dokument.ts';
 import { absenceCountings } from '../../src/domain/flex.ts';
 import { freeDaysByDate } from '../../src/domain/helgdagar.ts';
-import { dateOf } from '../../src/domain/tid.ts';
+import { SICK_LEAVE_AHEAD, withSickLeaves } from '../../src/domain/sjukskrivning.ts';
+import { addDays, dateOf } from '../../src/domain/tid.ts';
 import type { LegacyReceiver, LegacyReport, Report } from '../../src/domain/types.ts';
 import type { ReminderEffects } from './paminnelser.ts';
 
@@ -93,7 +95,8 @@ export const reminderEffects: ReminderEffects = {
 			timer,
 			employers,
 			scopedReceivers,
-			periodReports
+			periodReports,
+			sickLeaves
 		] = await Promise.all([
 			all(`${base}/assignments`, assignmentCodec),
 			all(`${base}/entries`, entryCodec),
@@ -105,7 +108,8 @@ export const reminderEffects: ReminderEffects = {
 			userDoc(uid, 'state/timer').get(),
 			all(`${base}/employers`, employerCodec),
 			all(`${base}/receivers`, receiverCodec),
-			periodReportsOf(uid)
+			periodReportsOf(uid),
+			all(`${base}/sickLeaves`, sickLeaveCodec)
 		]);
 		const receivers: Record<string, LegacyReceiver[]> = Object.fromEntries(
 			await Promise.all(
@@ -118,15 +122,22 @@ export const reminderEffects: ReminderEffects = {
 				)
 			)
 		);
+		const days = freeDaysByDate(freeDays);
 		return {
 			assignments,
 			employers,
 			receivers,
-			entries,
+			// A sick leave's days count as the entries they stand for (ADR 0025).
+			entries: withSickLeaves(
+				entries,
+				sickLeaves,
+				{ assignments, freeDays: days },
+				addDays(dateOf(now), SICK_LEAVE_AHEAD)
+			),
 			reports,
 			scopedReceivers,
 			periodReports,
-			freeDays: freeDaysByDate(freeDays),
+			freeDays: days,
 			countings: absenceCountings(absenceTypes),
 			timer: timer.exists ? timerCodec.fromData('timer', timer.data()!) : null,
 			now,

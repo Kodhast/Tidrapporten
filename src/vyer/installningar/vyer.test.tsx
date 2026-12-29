@@ -113,6 +113,7 @@ describe('UppdragVy', () => {
 		],
 		employers: [employer()],
 		customers: [customer()],
+		sickLeaves: [],
 		nextOrder: 1,
 		today: '2026-11-26',
 		online: true,

@@ -14,6 +14,7 @@ import {
 } from '../../domain/dag.ts';
 import type { Span } from '../../domain/intervall.ts';
 import { clockOf } from '../../domain/tid.ts';
+import { isDerived } from '../../domain/sjukskrivning.ts';
 import type { Entry, Id, UtcMillis } from '../../domain/types.ts';
 import { PauseIcon } from '../ikoner';
 import type { DeleteTarget } from './useRadera';
@@ -86,6 +87,25 @@ function DayRowView({
 	rows,
 	runningId = null
 }: { row: DayRow } & DagRaderProps) {
+	if ((row.kind === 'allDay' || row.kind === 'duration') && isDerived(row.entry)) {
+		// Which assignment the time is on is said only when the day has several.
+		const several =
+			rows.filter((r) => (r.kind === 'allDay' || r.kind === 'duration') && isDerived(r.entry))
+				.length > 1;
+		return (
+			<Row
+				title="Sjuk"
+				subtitle={several ? `${row.entry.note} · ${describe(row.entry)}` : row.entry.note}
+				accentClass={accent(row.entry)}
+				trailing={
+					<span className="kh-text-item-subtitle tabular">
+						{row.kind === 'allDay' ? 'Hela dagen' : minutesLabel(row.minutes)}
+					</span>
+				}
+				{...open(row.entry)}
+			/>
+		);
+	}
 	if (row.kind === 'allDay') {
 		return (
 			<Row

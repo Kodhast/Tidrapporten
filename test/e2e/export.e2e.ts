@@ -20,6 +20,7 @@ const COLLECTIONS = [
 	'entries',
 	'pauses',
 	'breaks',
+	'sickLeaves',
 	'receivers',
 	'reports',
 	'changeLog',
@@ -70,6 +71,16 @@ const seedEverything = async (request: APIRequestContext, user: string) => {
 		start: new Date('2026-11-16T11:00:00Z'),
 		end: new Date('2026-11-16T11:40:00Z'),
 		kind: 'lunch'
+	});
+	await seed(request, user, 'sickLeaves/s1', {
+		employerId: 'g1',
+		assignmentId: null,
+		absenceTypeId: 'sjukdom',
+		from: '2026-11-02',
+		to: '2026-11-06',
+		steps: [{ from: '2026-11-02', percent: 50, weekdays: [null, 240, 240, 240, 0] }],
+		exceptDates: ['2026-11-04'],
+		lastChangeId: null
 	});
 	await seed(request, user, 'changeLog/l1', {
 		path: 'reports/a1_r1_2026-W47',
@@ -166,6 +177,7 @@ test('the export holds every document the server has', async ({ page, request })
 			'employers/g1',
 			'pauses/2026-11-16',
 			'breaks/b1',
+			'sickLeaves/s1',
 			'receivers/m1',
 			'reports/a1_r1_2026-W47',
 			'reports/m1_2026-11-23',

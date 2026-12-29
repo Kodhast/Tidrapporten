@@ -7,7 +7,7 @@ import type { Firestore } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
 import { newBreakId, newEntryId, watchDaysAhead, type DaysAhead } from '../../data/dag.ts';
 import { saveEntries, saveEntry } from '../../data/skrivning.ts';
-import { spanLabel } from '../../domain/dag.ts';
+import { ABSENCE_DAYS_HORIZON, spanLabel } from '../../domain/dag.ts';
 import type { Span } from '../../domain/intervall.ts';
 import {
 	intervalPauseStart,
@@ -18,11 +18,21 @@ import {
 } from '../../domain/pausefterhand.ts';
 import { markedDay, overlappingBreak } from '../../domain/pauser.ts';
 import { timerCodeGroups, type CodeChoice, type PauseKind } from '../../domain/timer.ts';
-import { dateOf } from '../../domain/tid.ts';
-import type { AbsenceType, Assignment, Entry, Id, IsoDate, TimeCode } from '../../domain/types.ts';
+import { addDays, dateOf } from '../../domain/tid.ts';
+import { sickLeaveIdOf, storedOnly, withSickLeaves } from '../../domain/sjukskrivning.ts';
+import type {
+	AbsenceType,
+	Assignment,
+	Entry,
+	Id,
+	IsoDate,
+	SickLeave,
+	TimeCode
+} from '../../domain/types.ts';
 import { usesReceivers } from '../../domain/mottagare.ts';
 import { IntervallArk } from './IntervallArk';
 import { entryChange, withWeeks, type LockSource } from '../../domain/lasning.ts';
+import { href } from '../rutter.ts';
 import { lastLength, PausArk } from '../start/PausArk';
 import type { PauseDay } from './usePausEfterhand';
 
@@ -42,8 +52,10 @@ export interface IntervallArkInput {
 	assignments: readonly Assignment[];
 	codes: Readonly<Record<Id, readonly TimeCode[]>>;
 	absenceTypes: readonly AbsenceType[];
-	/** The entries around the day, for the overlap warning. */
+	/** The entries around the day, for the overlap warning; a sick leave's days are passed over. */
 	entries: readonly Entry[];
+	/** The sick leaves (ADR 0025), whose days absence on several workdays passes over. */
+	sickLeaves: readonly SickLeave[];
 	/** The reports of the weeks an entry can touch, for the reason and the log. */
 	reports: LockSource;
 	online: boolean;
@@ -87,7 +99,13 @@ export function useIntervallArk(input: IntervallArkInput) {
 		entry: Entry | null,
 		span: Span | null = null,
 		choice: CodeChoice | null = null
-	) =>
+	) => {
+		// A sick leave's time is changed in the leave (ADR 0025).
+		const leaveId = entry && sickLeaveIdOf(entry);
+		if (leaveId) {
+			location.hash = href({ view: 'sjuk', id: leaveId });
+			return;
+		}
 		setSheet({
 			date,
 			entry,
@@ -97,6 +115,7 @@ export function useIntervallArk(input: IntervallArkInput) {
 			splitId: newEntryId(db, uid),
 			key: Date.now()
 		});
+	};
 
 	const groups = (sheet: Sheet) => {
 		const offered = timerCodeGroups(assignments, codes, sheet.date);
@@ -110,6 +129,13 @@ export function useIntervallArk(input: IntervallArkInput) {
 	// The weeks ahead with the periods' locks, which hold every period (ADR 0024).
 	const ahead = weeksAhead && {
 		...weeksAhead,
+		entries: withSickLeaves(
+			weeksAhead.entries,
+			input.sickLeaves,
+			{ assignments, freeDays: weeksAhead.freeDays },
+			addDays(sheet!.date, ABSENCE_DAYS_HORIZON),
+			sheet!.date
+		),
 		reports: withWeeks(input.reports, weeksAhead.reports)
 	};
 
@@ -168,7 +194,7 @@ export function useIntervallArk(input: IntervallArkInput) {
 			choice={sheet.choice}
 			groups={groups(sheet)}
 			absenceTypes={input.absenceTypes.filter((t) => !t.archived).sort((a, b) => a.order - b.order)}
-			entries={input.entries}
+			entries={storedOnly(input.entries)}
 			reports={input.reports}
 			online={input.online}
 			splitId={sheet.splitId}
@@ -186,6 +212,13 @@ export function useIntervallArk(input: IntervallArkInput) {
 				pauseDay && sheet.entry && pausable(sheet.entry, input.runningId ?? null)
 					? (kind) => setPausing({ kind, entry: sheet.entry as IntervalEntry, key: Date.now() })
 					: undefined
+			}
+			onSickLeave={
+				sheet.entry
+					? undefined
+					: () => {
+							location.hash = href({ view: 'sjuk', id: null, date: sheet.date });
+						}
 			}
 			onSaveDays={(entries, reason) =>
 				input.write(() =>

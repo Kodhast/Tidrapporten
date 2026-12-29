@@ -47,6 +47,15 @@ import {
 } from '../../domain/intervall.ts';
 import { overview } from '../../domain/oversikt.ts';
 import { absenceInMinutes, restOfDay, SICK_TYPE_ID, employedTogether } from '../../domain/sjuk.ts';
+import {
+	coversDate,
+	inLeaveScope,
+	isDerived,
+	overSchedule,
+	SICK_LEAVE_AHEAD,
+	storedOnly,
+	withSickLeaves
+} from '../../domain/sjukskrivning.ts';
 import { addDays, clockOf, dateOf, startOfDay } from '../../domain/tid.ts';
 import {
 	choiceNames,
@@ -84,7 +93,7 @@ import type {
 	Timer,
 	UtcMillis
 } from '../../domain/types.ts';
-import { useCodes, useLocks, useNow, useReceivers } from '../lyssnare.ts';
+import { useCodes, useLocks, useNow, useReceivers, useSickLeaves } from '../lyssnare.ts';
 import { employmentOf, useIntervallArk } from '../dag/useIntervallArk';
 import { newPause, usePausEfterhand } from '../dag/usePausEfterhand';
 import { useRadera } from '../dag/useRadera';
@@ -92,6 +101,7 @@ import { markedDay, NO_PAUSES, timerBreak, type DayPauses } from '../../domain/p
 import { AndraPaus } from './AndraPaus';
 import type { HjulArc } from './Hjul';
 import type { PendingShortcut } from '../genvagar';
+import { href } from '../rutter.ts';
 import { PlayIcon, StopIcon } from '../ikoner';
 import { AndraStart } from './AndraStart';
 import { PausArk } from './PausArk';
@@ -188,6 +198,7 @@ export function useStart(
 		return () => document.removeEventListener('visibilitychange', shown);
 	}, []);
 
+	const leaves = useSickLeaves(db, uid, failed);
 	const assignmentIds = assignments.map((a) => a.id);
 	const codes = useCodes(db, uid, assignmentIds);
 	const receivers = useReceivers(db, uid, assignmentIds);
@@ -336,11 +347,19 @@ export function useStart(
 			: timer
 				? timer.start
 				: now;
-	const withTimer = [...(entries ?? []), ...(runningEntry ? [runningEntry] : [])];
+	// The sick leaves' days count as entries everywhere time is summed or shown (ADR 0025); what is
+	// written is worked out from the stored ones.
+	const sickContext = { assignments, freeDays: freeDaysByDate(freeDays ?? []) };
+	const counted =
+		leaves !== null && freeDays !== null
+			? withSickLeaves(entries ?? [], leaves, sickContext, addDays(today, SICK_LEAVE_AHEAD))
+			: (entries ?? []);
+	const withTimer = [...counted, ...(runningEntry ? [runningEntry] : [])];
 	const known =
 		!loading &&
 		absenceTypes !== null &&
 		freeDays !== null &&
+		leaves !== null &&
 		employers !== null &&
 		assignments.every((a) => receivers[a.id] !== undefined);
 	const summary =
@@ -349,7 +368,7 @@ export function useStart(
 			assignments,
 			employers,
 			receivers,
-			entries: entries ?? [],
+			entries: counted,
 			reports: weekReports ?? [],
 			scopedReceivers: periodData?.receivers,
 			periodReports: periodData?.reports,
@@ -365,6 +384,25 @@ export function useStart(
 			: null;
 	const colourOf = (entry: Pick<Entry, 'assignmentId' | 'subject'>) => codeColour(entry, codes);
 	const todays = withTimer.filter((e) => isOnDay(e, today));
+	const over = overSchedule(withTimer, leaves ?? [], sickContext, today);
+	// The way to today's sick leave when none of its rows leads there, and from a sick day to a new
+	// leave (issue 187).
+	const todaysLeave = (leaves ?? []).find((l) => coversDate(l, today));
+	const sickToday = storedOnly(todays).find(
+		(e) => e.subject.kind === 'absence' && e.subject.absenceTypeId === SICK_TYPE_ID
+	);
+	const sickAssignment = assignments.find((a) => a.id === sickToday?.assignmentId);
+	const covered =
+		sickAssignment !== undefined &&
+		(leaves ?? []).some((l) => coversDate(l, today) && inLeaveScope(l, sickAssignment));
+	const sickLink =
+		leaves === null
+			? null
+			: sickToday && !covered
+				? { text: 'Sjuk längre än idag?', href: href({ view: 'sjuk', id: null, date: today }) }
+				: todaysLeave && !todays.some(isDerived)
+					? { text: 'Visa sjukskrivningen', href: href({ view: 'sjuk', id: todaysLeave.id }) }
+					: null;
 	// Today's old mark, which goes when the timer writes the pause it is in on today (ADR 0022).
 	const pauseStart = timer?.pausedSince ?? currentBreak?.start ?? null;
 	const timerMark =
@@ -483,6 +521,7 @@ export function useStart(
 		assignments,
 		codes,
 		absenceTypes: absenceTypes ?? [],
+		sickLeaves: leaves ?? [],
 		entries: todays,
 		runningId: runningEntry?.id ?? null
 	});
@@ -547,6 +586,8 @@ export function useStart(
 				billing={billed}
 				day={day}
 				chipColour={chipColour}
+				over={over}
+				sickLink={sickLink}
 				onPause={(gap) => write(() => newPause(db, uid, gap, pauseDay))}
 				onFill={fill}
 				onAdd={

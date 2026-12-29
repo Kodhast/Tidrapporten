@@ -14,7 +14,8 @@ import {
 	employer,
 	receiverReport,
 	scopedReceiver,
-	work
+	work,
+	sickLeave
 } from '../../domain/testdata.ts';
 import type { Break, Entry, Report, Timer } from '../../domain/types.ts';
 import { VeckaRutt } from '../vecka/VeckaRutt';
@@ -81,10 +82,12 @@ vi.mock('../../data/periodrapporter.ts', () => ({
 	}
 }));
 
+const noLeaves = vi.hoisted((): unknown[] => []);
 vi.mock('../../data/installningar.ts', () => ({
 	assignmentsPath: 'assignments',
 	absenceTypesPath: 'absenceTypes',
 	freeDaysPath: 'freeDays',
+	sickLeavesPath: 'sickLeaves',
 	employersPath: 'employers',
 	customersPath: 'customers',
 	codesPath: (id: string) => `assignments/${id}/codes`,
@@ -97,6 +100,8 @@ vi.mock('../../data/installningar.ts', () => ({
 		on: (values: unknown[]) => void
 	) => {
 		feeds.collections.set(path, on);
+		// No sick leaves unless a test feeds them.
+		if (path === 'sickLeaves') on(noLeaves);
 		return () => {};
 	}
 }));
@@ -204,6 +209,23 @@ describe('VeckaRutt with receivers on the top level', () => {
 		expect(screen.getByText('Vecka 52 · 21–27 dec')).toBeTruthy();
 		expect(screen.getByText('Vecka 51 är slut och inte rapporterad')).toBeTruthy();
 		expect(screen.getByRole('link', { name: /Exempelkonsult AB/ }).textContent).toContain('pågår');
+	});
+
+	it('counts a sick leave’s day as time in the week (ADR 0025)', () => {
+		render(<VeckaRutt db={db} uid="testperson-1" week="2026-W51" />);
+		feed();
+		act(() =>
+			feeds.collections.get('sickLeaves')!([
+				sickLeave({
+					employerId: a1.employerId,
+					assignmentId: a1.employerId === null ? a1.id : null,
+					from: '2026-12-18'
+				})
+			])
+		);
+		// 34 h worked and the Friday without time sick.
+		expect(screen.getByText('42 h')).toBeTruthy();
+		expect(screen.queryByText(/Ingen tid, normen är 8 h/)).toBeNull();
 	});
 
 	it('has nothing to report when the period is sent', () => {
@@ -316,6 +338,22 @@ describe('RapporteraRutt', () => {
 		// Back goes to the first step, not out of the guide.
 		await user.click(screen.getByRole('button', { name: 'Tillbaka' }));
 		expect(screen.getByRole('button', { name: 'Fortsätt till Exempelkonsult AB' })).toBeTruthy();
+	});
+
+	it('suggests a sick leave’s time in the report (ADR 0025)', () => {
+		render(<RapporteraRutt db={db} uid="testperson-1" receiverId="m1" from="2026-12-14" online />);
+		feed();
+		expect(screen.getByText(/Fre 18 dec/).closest('a')!.textContent).toContain('Se över');
+		act(() =>
+			feeds.collections.get('sickLeaves')!([
+				sickLeave({
+					employerId: a1.employerId,
+					assignmentId: a1.employerId === null ? a1.id : null,
+					from: '2026-12-18'
+				})
+			])
+		);
+		expect(screen.getByText(/Fre 18 dec/).closest('a')!.textContent).not.toContain('Se över');
 	});
 
 	it('shows the draft’s changed figure and sends the report with it', async () => {

@@ -26,6 +26,7 @@ import {
 	absenceTypeCodec,
 	assignmentCodec,
 	breakCodec,
+	sickLeaveCodec,
 	codeCodec,
 	customerCodec,
 	deviceCodec,
@@ -57,6 +58,7 @@ import {
 	saveEntries,
 	saveEntry,
 	saveReport,
+	saveSickLeave,
 	pauseTimer,
 	startTimer,
 	stopPausedTimer,
@@ -83,6 +85,7 @@ import {
 	receiverReport,
 	report,
 	scopedReceiver,
+	sickLeave,
 	work
 } from '../../src/domain/testdata.ts';
 import {
@@ -96,7 +99,7 @@ import {
 	unlockPeriodReport
 } from '../../src/data/periodrapporter.ts';
 import { removeDevice, saveDevice, saveSettings } from '../../src/data/paminnelser.ts';
-import type { Break, Entry, LegacyReport, Report } from '../../src/domain/types.ts';
+import type { Break, Entry, LegacyReport, Report, SickLeave } from '../../src/domain/types.ts';
 import { EMULATOR_HOST, EMULATOR_PORTS, EMULATOR_PROJECT_ID } from '../../src/firebase/config.ts';
 
 // Made-up users and data only.
@@ -190,8 +193,8 @@ const logged = (
 	return batch.commit();
 };
 
-/** Receivers and free days are logged when they are created (ADR 0016). */
-const loggedOnCreate = (path: string) => /receivers|freeDays/.test(path);
+/** Receivers, free days and sick leaves are logged when they are created (ADR 0016, 0025). */
+const loggedOnCreate = (path: string) => /receivers|freeDays|sickLeaves/.test(path);
 
 /** Creates any valid document, with a log entry where the rules need one. */
 const createAny = (db: Firestore, path: string, data: DocumentData) =>
@@ -233,6 +236,7 @@ const valid: [string, DocumentData][] = [
 	['entries/e1', entryCodec.toData(work('2026-11-25', '08:00', '17:00'))],
 	['pauses/2026-11-25', {}],
 	['breaks/b1', breakCodec.toData(lunchBreak)],
+	['sickLeaves/s1', sickLeaveCodec.toData(sickLeave())],
 	[
 		'reports/a1_r1_2026-W48',
 		legacyReportCodec.toData(report('2026-W48', 'draft', [60, 0, 0, 0, 0, 0, 0]))
@@ -259,9 +263,9 @@ describe('only the owner', () => {
 	it.each(valid)('can create, read and update %s', async (path, data) => {
 		await allowed(createAny(owner(), path, data));
 		await expect(assertSucceeds(getDoc(at(owner(), path)))).resolves.toBeDefined();
-		// A free day is logged on every write; the others keep the fields that need a log.
+		// A free day and a sick leave are logged on every write; the others keep the fields that need a log.
 		await allowed(
-			path.startsWith('freeDays')
+			/^(freeDays|sickLeaves)/.test(path)
 				? logged(owner(), path, data, true)
 				: updateDoc(at(owner(), path), { ...data, ...updateMeta() })
 		);
@@ -944,6 +948,28 @@ describe('changes that alter the flex (ADR 0016)', () => {
 		await allowed(deleteDoc(at(owner(), 'freeDays/2026-12-24')));
 	});
 
+	it('needs a log entry for a new and a changed sick leave, but not to delete one (ADR 0025)', async () => {
+		const path = 'sickLeaves/s1';
+		await denied(create(owner(), path, validAt(path)));
+		await allowed(logged(owner(), path, validAt(path)));
+		await denied(updateDoc(at(owner(), path), { to: '2027-01-20', ...updateMeta() }));
+		await allowed(logged(owner(), path, { ...validAt(path), to: '2027-01-20' }, true));
+		await allowed(deleteDoc(at(owner(), path)));
+	});
+
+	it.each([
+		['both an employer and an assignment', { assignmentId: 'a1' }],
+		['neither', { employerId: null }],
+		['no absence type', { absenceTypeId: '' }],
+		['an end before the start', { to: '2027-01-10' }],
+		['a malformed start', { from: 'igår' }],
+		['no steps', { steps: [] }],
+		['an unknown field', { diagnos: 'x' }]
+	])('refuses a sick leave with %s', async (_name, change) => {
+		const data = { ...validAt('sickLeaves/s1'), ...change };
+		await denied(logged(owner(), 'sickLeaves/s1', data));
+	});
+
 	it('lets a new assignment and a new absence type be created without a log entry', async () => {
 		await allowed(create(owner(), 'assignments/a1', assignmentCodec.toData(assignment())));
 		await allowed(create(owner(), 'absenceTypes/semester', validAt('absenceTypes/semester')));
@@ -1002,6 +1028,31 @@ describe('the data layer’s writes pass the rules', () => {
 		const logs = await getDocs(collection(db, 'users', OWNER, 'changeLog'));
 		expect(logs.docs.map((d) => d.data().action).sort()).toEqual(['create', 'delete', 'update']);
 		expect(logs.docs.every((d) => d.data().path === 'entries/e-sent')).toBe(true);
+	});
+
+	it('saveSickLeave creates, changes and deletes, each logged, and takes the vacation it replaces', async () => {
+		const db = owner();
+		const vacation = {
+			id: 'ledig-1',
+			assignmentId: 'a1',
+			subject: { kind: 'absence' as const, absenceTypeId: 'semester' },
+			time: { kind: 'allDay' as const, date: '2027-01-12' },
+			note: ''
+		};
+		await saveEntry(db, OWNER, null, vacation, []);
+		const first = sickLeave();
+		const write = (before: SickLeave | null, after: SickLeave | null, removed: Entry[] = []) =>
+			saveSickLeave(db, OWNER, { before, after, removed, reason: '' }, []);
+		await write(null, first, [vacation]);
+		expect((await getDocs(collection(db, 'users', OWNER, 'entries'))).size).toBe(0);
+		const ended = { ...first, to: '2027-01-20' };
+		await write(first, ended);
+		const stored = await getDoc(at(db, `sickLeaves/${first.id}`));
+		expect(stored.data()).toMatchObject({ to: '2027-01-20' });
+		await write(ended, null);
+		const logs = await getDocs(collection(db, 'users', OWNER, 'changeLog'));
+		expect(logs.docs.map((d) => d.data().action).sort()).toEqual(['create', 'delete', 'update']);
+		expect(logs.docs.every((d) => d.data().path === `sickLeaves/${first.id}`)).toBe(true);
 	});
 
 	it('addAbsenceDays writes five days in one batch and logs those in a sent week (issue 118)', async () => {

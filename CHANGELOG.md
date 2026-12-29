@@ -3,6 +3,18 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 2.6.0
+
+- Sjukskrivning (issue 191): en sjukskrivning kan gälla flera dagar, helt eller delvis, med eller utan
+  slutdatum. Graden fyller i sjuktiden för måndag till fredag, och varje veckodag går att ändra. Den
+  räknas i flexen, veckan, rapporten och underlaget. Välj Sjukdom i ett nytt intervall och sedan
+  Sjukskrivning, eller Sjuk längre än idag? på Idag efter att du gått hem sjuk.
+- Byt grad lägger till ett steg i samma sjukskrivning, och Jag är frisk avslutar den. Vyn visar också
+  dag 8 (läkarintyg) och sjuklönens sista dag.
+- Ligger det redan semester i perioden frågar appen vilka dagar som blir sjukdagar.
+- Jobbar du mer än schemat en deltidssjuk dag säger Idag det. Flexen ökar med tiden.
+- Frånvaro som är inlagd på kommande dagar i veckan ökar inte längre flexen i förväg.
+
 ## 2.5.0
 
 - Gå hem sjuk (issue 187): när timern går finns en ny knapp under Lägg till intervall och Visa dagen.

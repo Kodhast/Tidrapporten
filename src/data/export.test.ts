@@ -61,6 +61,8 @@ const collectionOf: Record<string, string> = {
 	'paused timer': 'state',
 	pause: 'pauses',
 	break: 'breaks',
+	'sick leave': 'sickLeaves',
+	'sick leave of an assignment': 'sickLeaves',
 	'draft report': 'reports',
 	'sent report': 'reports',
 	'scoped receiver': 'receivers',

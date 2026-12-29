@@ -36,7 +36,8 @@ import {
 	workedIn
 } from '../../domain/rapportera.ts';
 import { isClosed, openPeriods, periodDates, periodLabel } from '../../domain/rapportperiod.ts';
-import { dateOf, isoWeekOf } from '../../domain/tid.ts';
+import { SICK_LEAVE_AHEAD, withSickLeaves } from '../../domain/sjukskrivning.ts';
+import { addDays, dateOf, isoWeekOf } from '../../domain/tid.ts';
 import type {
 	Employer,
 	Entry,
@@ -99,7 +100,12 @@ function useBalance(
 		assignments: data.assignments,
 		employers,
 		receivers,
-		entries,
+		entries: withSickLeaves(
+			entries,
+			data.sickLeaves,
+			{ assignments: data.assignments, freeDays: data.freeDays },
+			addDays(dateOf(now), SICK_LEAVE_AHEAD)
+		),
 		reports,
 		freeDays: data.freeDays,
 		countings: absenceCountings(data.absenceTypes),

@@ -55,6 +55,7 @@ const seed = async (uid: string) => {
 	await put(uid, 'entries/e1', { assignmentId: 'a1' });
 	await put(uid, 'entries/e2', { assignmentId: 'a2' });
 	await put(uid, 'reports/a1_r1_2026-W48', { assignmentId: 'a1', status: 'draft' });
+	await put(uid, 'sickLeaves/s1', { assignmentId: null, employerId: 'g1' });
 	await put(uid, 'changeLog/l1', { path: 'entries/e1' });
 	await put(uid, 'state/timer', { assignmentId: 'a1' });
 	await put(uid, 'state/settings', { flexWarning: 1200 });
@@ -65,9 +66,9 @@ describe('emptyAccount', () => {
 	it("deletes everything of the user's, the changeLog too, and can run again", async () => {
 		await seed(ME);
 		await seed(OTHER);
-		expect(await emptyAccount(ME)).toBe(11);
+		expect(await emptyAccount(ME)).toBe(12);
 		expect(await paths(ME)).toEqual([]);
-		expect(await paths(OTHER)).toHaveLength(11);
+		expect(await paths(OTHER)).toHaveLength(12);
 		expect(await emptyAccount(ME)).toBe(0);
 	});
 });
@@ -80,6 +81,7 @@ describe('deleteAssignment', () => {
 		expect(left.filter((p) => !p.startsWith('changeLog/'))).toEqual([
 			'assignments/a2',
 			'entries/e2',
+			'sickLeaves/s1',
 			'state/reminders',
 			'state/settings'
 		]);
@@ -106,6 +108,14 @@ describe('deleteAssignment', () => {
 		await expect(deleteAssignment(ME, 'a1')).rejects.toThrow(RefusedDelete);
 		await expect(deleteAssignment(ME, 'saknas')).rejects.toThrow(RefusedDelete);
 		expect(await paths(ME)).toContain('assignments/a1/codes/c1');
+	});
+
+	it('refuses an assignment with a sick leave of its own (ADR 0025)', async () => {
+		await seed(ME);
+		await put(ME, 'sickLeaves/s2', { assignmentId: 'a1', employerId: null });
+		await expect(deleteAssignment(ME, 'a1')).rejects.toThrow(
+			'Uppdraget har en sjukskrivning. Arkivera det i stället.'
+		);
 	});
 
 	it('refuses an assignment in a sent report per period or with a receiver of its own (ADR 0024)', async () => {
@@ -257,6 +267,17 @@ describe('deletePart (issue 80)', () => {
 		await put(ME, 'customers/k9', { name: 'Kund B' });
 		await expect(deletePart(ME, { kind: 'customer', id: 'k9' })).rejects.toThrow(
 			'Kunden har uppdrag. Arkivera i stället.'
+		);
+	});
+
+	it('refuses an employer and an absence type that a sick leave points at (ADR 0025)', async () => {
+		await parts();
+		await put(ME, 'sickLeaves/s1', { employerId: 'g2', absenceTypeId: 'egen' });
+		await expect(deletePart(ME, { kind: 'employer', id: 'g2' })).rejects.toThrow(
+			'Arbetsgivaren har en sjukskrivning. Arkivera i stället.'
+		);
+		await expect(deletePart(ME, { kind: 'absenceType', id: 'egen' })).rejects.toThrow(
+			'Frånvarotypen används. Arkivera i stället.'
 		);
 	});
 

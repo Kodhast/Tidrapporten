@@ -25,6 +25,7 @@ import {
 	workedIn
 } from '../../domain/rapportera.ts';
 import type { Span } from '../../domain/rapportperiod.ts';
+import { withSickLeaves } from '../../domain/sjukskrivning.ts';
 import { addDays, dateOf, daysOfWeek, isoWeekOf } from '../../domain/tid.ts';
 import type {
 	Break,
@@ -110,7 +111,19 @@ export function VeckaRutt({ db, uid, week }: VeckaRuttProps) {
 	const dates = daysOfWeek(shown);
 	const span = { from: dates[0]!, to: dates[6]! };
 	// Which periods have time, and so wait for a report; null until the entries have come.
-	const worked = extras.openEntries && workedIn(data.assignments, extras.openEntries);
+	const worked =
+		extras.openEntries &&
+		data.sickLeaves &&
+		workedIn(
+			data.assignments,
+			withSickLeaves(
+				extras.openEntries,
+				data.sickLeaves,
+				{ assignments: data.assignments, freeDays: data.freeDays },
+				today,
+				since ?? today
+			)
+		);
 	const pending = worked && pendingPeriod(periods.receivers, periods.reports, today, worked);
 	const stored = (period: Span & { receiver: Receiver }) =>
 		periods.reports.find(
