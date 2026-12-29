@@ -11,8 +11,6 @@ import { WarningIcon } from '../ikoner';
 
 export interface BekraftaArkProps {
 	conflicts: readonly LeaveConflict[];
-	/** The days ticked from the start. */
-	replaced: readonly IsoDate[];
 	absenceTypes: readonly AbsenceType[];
 	/** Whether the change moves time on a sent day, with these days replaced. */
 	isLocked: (replaced: readonly IsoDate[]) => boolean;
@@ -25,7 +23,7 @@ const days = (n: number) => plural(n, 'dag', 'dagar');
 
 export function BekraftaArk(props: BekraftaArkProps) {
 	const { conflicts } = props;
-	const [chosen, setChosen] = useState(props.replaced);
+	const [chosen, setChosen] = useState<readonly IsoDate[]>(() => conflicts.map((c) => c.date));
 	const [reason, setReason] = useState('');
 	const locked = props.isLocked(chosen);
 	const names = (c: LeaveConflict) => [

@@ -17,7 +17,7 @@ import {
 	transcriptDays
 } from '../../domain/sammanfattning.ts';
 import { SICK_LEAVE_AHEAD, withSickLeaves } from '../../domain/sjukskrivning.ts';
-import { addDays, dateOf } from '../../domain/tid.ts';
+import { addDays, dateOf, daysOfWeek } from '../../domain/tid.ts';
 import type { Employer, Entry, Id, IsoWeek, LegacyReport } from '../../domain/types.ts';
 import {
 	codeName,
@@ -78,7 +78,7 @@ export function SammanfattningRutt({ db, uid, week, online }: SammanfattningRutt
 						data.sickLeaves,
 						{ assignments: data.assignments, freeDays: data.freeDays },
 						// The balance takes off every sent period, also one after the week.
-						addDays(dateOf(now), SICK_LEAVE_AHEAD)
+						[addDays(dateOf(now), SICK_LEAVE_AHEAD), daysOfWeek(week)[6]!].sort()[1]!
 					),
 					reports,
 					freeDays: data.freeDays,

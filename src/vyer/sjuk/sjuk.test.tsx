@@ -302,18 +302,28 @@ describe('a sick leave', () => {
 		expect(save.disabled).toBe(false);
 	});
 
-	it('never ticks vacation put in after the leave, and asks about it once', async () => {
+	it('leaves a day with vacation put in after the leave as it is', async () => {
 		show({ id: 's1' });
-		const vacation = absentAllDay('2027-01-13', 'semester');
-		feed({ leaves: [leave], entries: [vacation] });
+		feed({ leaves: [leave], entries: [absentAllDay('2027-01-13', 'semester')] });
 		await press('Jag är frisk');
 		await press('Avsluta');
-		const sheet = screen.getByRole('dialog', { name: 'Semester i perioden' });
-		await userEvent.click(within(sheet).getByRole('button', { name: 'Spara' }));
 		expect(written()).toMatchObject({
-			after: { to: '2027-01-25', exceptDates: ['2027-01-13'] },
+			after: { to: '2027-01-25', exceptDates: [] },
 			removed: []
 		});
+	});
+
+	it('asks about vacation on a day that the change makes a sick day', async () => {
+		show({ id: 's1' });
+		// Thursday has no sick time in the step from 25 January.
+		const vacation = absentAllDay('2027-01-28', 'semester');
+		feed({ leaves: [leave], entries: [vacation] });
+		await press('Byt grad');
+		const sheet = screen.getByRole('dialog', { name: 'Byt grad' });
+		await userEvent.click(within(sheet).getByText('100 %'));
+		await userEvent.click(within(sheet).getByRole('button', { name: 'Spara' }));
+		await press('Byt ut 1 dag');
+		expect(written()).toMatchObject({ removed: [vacation] });
 	});
 
 	it('is neither ended nor deleted when the connection goes with a sheet open', async () => {
@@ -322,6 +332,12 @@ describe('a sick leave', () => {
 		await press('Jag är frisk');
 		rerender(<SjukRutt db={{} as Firestore} uid="testperson-1" id="s1" online={false} />);
 		expect(button('Avsluta').disabled).toBe(true);
+		await userEvent.keyboard('{Escape}');
+		rerender(<SjukRutt db={{} as Firestore} uid="testperson-1" id="s1" online />);
+		await press('Ta bort sjukskrivningen');
+		rerender(<SjukRutt db={{} as Firestore} uid="testperson-1" id="s1" online={false} />);
+		await press('Ta bort');
+		expect(writes.saveSickLeave).not.toHaveBeenCalled();
 	});
 
 	it('loses a step, but not its first', async () => {

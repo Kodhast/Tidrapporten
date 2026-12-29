@@ -91,6 +91,9 @@ export interface UppdragVyProps {
 	onDeleteCode: (id: Id) => Promise<string | null>;
 }
 
+/** The first and last day the periods give the assignment. */
+const assignmentSpan = ({ terms, endDate }: Periods) => ({ startDate: terms[0]!.from, endDate });
+
 const sameForm = (a: AssignmentForm, b: AssignmentForm) =>
 	(Object.keys(a) as (keyof AssignmentForm)[]).every((k) => a[k] === b[k]);
 
@@ -210,7 +213,11 @@ export function UppdragVy({
 	// A pause left outside its pass when the pass changed is put right before saving (issue 104).
 	const slotsValid = slotProblems(slots).every((p) => p === null);
 	const employerHeld =
-		assignment !== null && leaveHoldsEmployer(assignment, form.employerId || null, sickLeaves);
+		assignment !== null &&
+		// The days as saved, and as they become when the periods change too.
+		[assignment, { ...assignment, ...assignmentSpan(periods) }].some((a) =>
+			leaveHoldsEmployer(a, form.employerId || null, sickLeaves)
+		);
 	const canSave =
 		online && !employerHeld && read.values !== null && dirty && slotsValid && !save.pending;
 	const set = (field: keyof AssignmentForm) => (value: string) =>
