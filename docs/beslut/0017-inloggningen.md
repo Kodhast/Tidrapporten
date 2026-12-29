@@ -1,6 +1,6 @@
 # 0017. Inloggningen: Access-JWT till Firebase custom token
 
-- **Status:** Beslutat
+- **Status:** Beslutat, testmiljön ersatt av 0028
 - **Datum:** 2026-11-25 (namn och bild 2026-11-27)
 
 ## Sammanhang
