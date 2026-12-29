@@ -13,14 +13,19 @@ const readJson = (file: string) =>
 
 describe('environmentFor', () => {
 	it.each([
-		['production', false, 'test'],
-		['development', false, 'test'],
 		['production', true, 'emulator'],
 		['development', true, 'emulator'],
 		['drift', false, 'drift']
 	] as const)('mode %s with emulator %s gives %s', (mode, emulator, expected) => {
 		expect(environmentFor(mode, emulator)).toBe(expected);
 	});
+
+	it.each(['production', 'development', 'test', 'staging'])(
+		'refuses mode %s without the emulator instead of reaching drift',
+		(mode) => {
+			expect(() => environmentFor(mode, false)).toThrow('--mode drift');
+		}
+	);
 
 	it('refuses the emulator in a drift build', () => {
 		expect(() => environmentFor('drift', true)).toThrow();
@@ -30,8 +35,8 @@ describe('environmentFor', () => {
 describe('firebaseOptions', () => {
 	const aliases = readJson('.firebaserc').projects;
 
-	it.each(['test', 'drift'] as const)('%s matches its alias in .firebaserc', (environment) => {
-		expect(firebaseOptions(environment).projectId).toBe(aliases[environment]);
+	it('matches the only alias in .firebaserc', () => {
+		expect(aliases).toEqual({ drift: firebaseOptions('drift').projectId });
 	});
 
 	it('keeps the emulator on a demo project', () => {

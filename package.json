@@ -1,14 +1,14 @@
 {
 	"name": "tidrapporten",
 	"private": true,
-	"version": "2.9.0",
+	"version": "2.9.1",
 	"description": "Tidrapportering för en IT-konsult: faktisk tid, veckorapporter och flex",
 	"type": "module",
 	"engines": {
 		"node": ">=24.12"
 	},
 	"scripts": {
-		"dev": "vite",
+		"dev": "VITE_FIREBASE_EMULATOR=true vite",
 		"build": "vite build",
 		"preview": "vite preview",
 		"check": "tsc -b",
@@ -38,7 +38,6 @@
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
 		"@firebase/rules-unit-testing": "^6.0.0",
-		"@google-cloud/billing": "^6.2.0",
 		"@playwright/test": "^1.65.1",
 		"@testing-library/react": "^16.3.3",
 		"@testing-library/user-event": "^14.6.13",

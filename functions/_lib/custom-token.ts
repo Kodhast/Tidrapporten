@@ -1,6 +1,5 @@
 // Signs a Firebase custom token locally with WebCrypto (decision 0017): RS256 with the service
-// account's private key, no call to Google. The same code runs in the Pages Function and in
-// scripts/prova-custom-token.mjs.
+// account's private key, no call to Google.
 import { CUSTOM_TOKEN_AUDIENCE, decodeBytes, RS256, signJwt, type Key } from './jwt.ts';
 
 const LIFETIME_S = 3600;

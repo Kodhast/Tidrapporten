@@ -3,6 +3,11 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 2.9.1
+
+- Testmiljön utgår (issue 197, beslut 0028): appen publiceras bara på tid.kodhast.com, vid en release. Inget
+  ändras i hur appen fungerar.
+
 ## 2.9.0
 
 - Semester resten av en delvis sjuk dag (issue 196): har dagen sjuktid från en sjukskrivning är Resten av

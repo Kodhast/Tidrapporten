@@ -10,7 +10,7 @@ describe('shownOf', () => {
 			url: '/?gor=starta',
 			action: 'Starta timern'
 		};
-		expect(shownOf({ data, from: '946140173051' })).toEqual({
+		expect(shownOf({ data, from: '324013256111' })).toEqual({
 			title: 'Ingen timer igång',
 			options: {
 				body: 'Klockan är 09:30.',

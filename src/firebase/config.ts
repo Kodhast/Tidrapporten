@@ -1,9 +1,9 @@
 import type { FirebaseOptions } from 'firebase/app';
 
 // The web config is not a secret (decision 0007): it only names the project, and the Firestore
-// rules decide what anyone may do. The project ids are reused projects (issue 10), so they do not
-// say "tidrapporten"; the aliases in .firebaserc do.
-export type Environment = 'test' | 'drift' | 'emulator';
+// rules decide what anyone may do. The project is a reused one (issue 10), so its id does not say
+// "tidrapporten"; the alias in .firebaserc does.
+export type Environment = 'drift' | 'emulator';
 
 /** The demo- prefix makes the SDK and the emulators refuse to reach any real project. */
 export const EMULATOR_PROJECT_ID = 'demo-tidrapporten';
@@ -16,14 +16,6 @@ export const EMULATOR_PORTS = { auth: 9099, firestore: 8080, functions: 5001 } a
 export const FUNCTIONS_REGION = 'europe-west1';
 
 const options: Record<Environment, FirebaseOptions> = {
-	test: {
-		apiKey: 'AIzaSyDie-FtsbeqFTPwZlI5wMI_qoOsiYcVqIs',
-		authDomain: 'dagboken-497114.firebaseapp.com',
-		projectId: 'dagboken-497114',
-		storageBucket: 'dagboken-497114.firebasestorage.app',
-		messagingSenderId: '946140173051',
-		appId: '1:946140173051:web:368be82f87416b9b64d65e'
-	},
 	drift: {
 		apiKey: 'AIzaSyCxOCeKIEB2h1B2-1A7s3eeVS2IBi7TGU4',
 		authDomain: 'device-streaming-5b35f7b8.firebaseapp.com',
@@ -41,15 +33,19 @@ const options: Record<Environment, FirebaseOptions> = {
 };
 
 /**
- * Which project a build talks to. `vite build --mode drift` is the release build; every other
- * build, previews included, uses the test project. The emulator is never allowed in drift.
+ * Which project a build talks to. `vite build --mode drift` is the release build and the only one
+ * that may reach real data (decision 0028); any other build needs the emulators, and without them
+ * it is refused here and by vite.config.ts instead of falling back on drift.
  */
 export function environmentFor(mode: string, useEmulator: boolean): Environment {
 	if (mode === 'drift') {
 		if (useEmulator) throw new Error('The emulator cannot be used in a drift build');
 		return 'drift';
 	}
-	return useEmulator ? 'emulator' : 'test';
+	if (!useEmulator) {
+		throw new Error('Only --mode drift reaches a project; set VITE_FIREBASE_EMULATOR=true');
+	}
+	return 'emulator';
 }
 
 export function firebaseOptions(environment: Environment): FirebaseOptions {
@@ -57,12 +53,11 @@ export function firebaseOptions(environment: Environment): FirebaseOptions {
 }
 
 /**
- * The public half of each project's Web Push key pair (Firebase console → Project settings →
+ * The public half of the project's Web Push key pair (Firebase console → Project settings →
  * Cloud Messaging → Web Push certificates). Not a secret: browsers get it to subscribe. Null until
  * the owner has made the pair; the reminder settings then say that notifications are not set up.
  */
 const vapidKeys: Record<Environment, string | null> = {
-	test: 'BC9MCspw8IPIv0v2z1p9JOW4WlBkGgpZ-A5qliXyQdXT3f_lYvJTgYb9CO2QC7PQfxI5H8kxvA19ap_-SvpXrdU',
 	drift: 'BDLWhrJq7ckC5Ue5djNEXy098B-fBgDj3sGNo0J3X-uZvnQ0IQvL4tFsyBjBke_YKK5zIH95SBNZDkomvQT16Zc',
 	emulator: null
 };

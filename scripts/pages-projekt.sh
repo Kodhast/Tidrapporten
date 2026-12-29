@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Creates the Pages project the first time (issue 12). The production branch is "produktion",
-# which only release.yml publishes to; main and the PRs are preview branches.
+# which only release.yml publishes to; nothing else publishes (decision 0028).
 # Needs CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID and WRANGLER (an exact wrangler version).
 set -euo pipefail
 status=$(curl -s -o /dev/null -w '%{http_code}' \
