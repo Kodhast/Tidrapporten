@@ -31,7 +31,9 @@ Annan frånvaro ändras lika mycket som sjuktiden, så att dagens tid och flexen
 - **Flera uppdrag:** platsen räknas först för varje uppdrag mot dess egen norm och egen del av sjuktiden.
   Är dagen ändå för lång, som när ett annat uppdrag är fullt av arbete, kortas frånvaron där den finns.
 - **Långt fram:** blir dagarna hela sjukdagar i en sjukskrivning utan slutdatum tas frånvaro som fyllde
-  dagen inte bort mer än 14 dagar fram. Den blir heldag och går före sjuktiden, tills den ändras.
+  dagen inte bort mer än 14 dagar fram. Den blir heldag och går före sjuktiden, tills den ändras. Har
+  dagen två sorters frånvaro blir den första heldag och den andra tas bort; appen visar det före spara.
+  Komptid drar då hela dagen från flexen.
 - **Loggen:** tidposterna skrivs i samma batch som sjukskrivningen. Är dagen skickad krävs skäl och
   varje ändrad tidpost loggas (0012, 0024).
 
