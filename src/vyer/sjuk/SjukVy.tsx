@@ -26,6 +26,7 @@ import {
 	withoutStep,
 	withStep
 } from '../../domain/sjukskrivning.ts';
+import { spanText } from '../../domain/sjuklista.ts';
 import { addDays } from '../../domain/tid.ts';
 import type { IsoDate, Minutes, SickLeave } from '../../domain/types.ts';
 import { StegFalt, WHOLE, type Schedule } from './StegFalt';
@@ -52,14 +53,6 @@ type Open =
 	{ kind: 'step'; index: number | null } | { kind: 'end' } | { kind: 'well' } | { kind: 'delete' };
 
 const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
-
-/** "11–24 januari", "25 januari – 5 februari". */
-const spanText = (from: IsoDate, to: IsoDate): string => {
-	if (from === to) return datesLabel([from]);
-	return from.slice(0, 7) === to.slice(0, 7)
-		? `${Number(from.slice(8))}–${datesLabel([to])}`
-		: `${datesLabel([from])} – ${datesLabel([to])}`;
-};
 
 export function SjukVy(props: SjukVyProps) {
 	const { leave, today } = props;

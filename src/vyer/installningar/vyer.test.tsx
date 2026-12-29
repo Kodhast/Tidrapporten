@@ -46,6 +46,7 @@ describe('InstallningarVy', () => {
 		customers: [customer(), customer({ id: 'k2', name: 'Kund B', order: 1 })],
 		absenceTypes: 6,
 		freeDays: 1,
+		sickLeaves: 'Pågår, 50 % sedan 11 januari',
 		scopeToday: { a1: 80, a2: 20 },
 		online: true,
 		onExport: noSave,
@@ -84,6 +85,8 @@ describe('InstallningarVy', () => {
 		expect(markup).toContain('href="#/installningar/uppdrag/a1"');
 		expect(markup).toContain('href="#/installningar/uppdrag/ny"');
 		expect(markup).toContain('6 frånvarotyper · 1 egen ledig dag');
+		expect(markup).toContain('href="#/installningar/sjukskrivningar"');
+		expect(markup).toContain('Pågår, 50 % sedan 11 januari');
 		expect(markup).not.toContain('Ingen anslutning');
 		expect(markup).not.toContain('style=');
 	});

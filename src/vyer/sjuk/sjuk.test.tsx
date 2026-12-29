@@ -222,6 +222,68 @@ describe('a new sick leave', () => {
 		expect(written().after).toMatchObject({ employerId: null, assignmentId: 'b1' });
 	});
 
+	it('offers an employer whose assignment has ended when the date is moved to when it ran', async () => {
+		show({ id: null });
+		feed({
+			assignments: [
+				a1,
+				assignment({ id: 'b1', name: 'Eget uppdrag', order: 1, endDate: '2026-12-31' })
+			]
+		});
+		expect(screen.queryByText('Eget uppdrag')).toBeNull();
+		await type('Från och med', '2026-12-14');
+		await type('Till och med', '2026-12-18');
+		await userEvent.click(screen.getByText('Eget uppdrag'));
+		await userEvent.click(screen.getByText('50 %'));
+		await press('Spara');
+		expect(written().after).toMatchObject({
+			employerId: null,
+			assignmentId: 'b1',
+			from: '2026-12-14',
+			to: '2026-12-18',
+			steps: [{ percent: 50, weekdays: [240, 240, 240, 240, 240] }]
+		});
+	});
+
+	it('keeps the grade but not the hours when the date is moved to when the days were shorter', async () => {
+		show({ id: null, date: MONDAY });
+		feed({
+			assignments: [
+				{
+					...a1,
+					startDate: '2026-01-01',
+					terms: [
+						{ from: '2026-01-01', scopePercent: 50, workdayMinutes: 480 },
+						{ from: '2027-01-01', scopePercent: 100, workdayMinutes: 480 }
+					]
+				}
+			]
+		});
+		await userEvent.click(screen.getByText('50 %'));
+		await type('Från och med', '2026-12-14');
+		await type('Till och med', '2026-12-18');
+		await press('Spara');
+		expect(written().after.steps).toEqual([
+			{ from: '2026-12-14', percent: 50, weekdays: [120, 120, 120, 120, 120] }
+		]);
+	});
+
+	it('starts over with whole days at the first employer when the chosen one did not run then', async () => {
+		show({ id: null, date: '2026-12-14' });
+		feed({
+			assignments: [
+				a1,
+				assignment({ id: 'b1', name: 'Eget uppdrag', order: 1, endDate: '2026-12-31' })
+			]
+		});
+		await userEvent.click(screen.getByText('Eget uppdrag'));
+		await userEvent.click(screen.getByText('50 %'));
+		await type('Från och med', MONDAY);
+		expect(screen.getAllByText('Hel dag sjuk')).toHaveLength(5);
+		await press('Spara');
+		expect(written().after).toEqual(sickLeave({ id: 'ny-1' }));
+	});
+
 	it('cannot be saved offline, after a failed read or without a norm, and says a failed save', async () => {
 		const { rerender } = show({ id: null, date: MONDAY, online: false });
 		feed({});

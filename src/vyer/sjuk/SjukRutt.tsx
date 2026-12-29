@@ -25,13 +25,11 @@ import {
 	lastSickPayDate,
 	leaveChangeIsLocked,
 	leaveConflicts,
-	sameScope,
 	SICK_LEAVE_AHEAD,
-	scopeOf,
 	workdayNorm,
-	type LeaveConflict,
-	type SickLeaveScope
+	type LeaveConflict
 } from '../../domain/sjukskrivning.ts';
+import { hasSeveralScopes, scopeNameOf, scopesOn } from '../../domain/sjuklista.ts';
 import { addDays, dateOf } from '../../domain/tid.ts';
 import type {
 	AbsenceType,
@@ -69,7 +67,7 @@ interface Asking {
 	key: number;
 }
 
-const back = () => goBackToOpener(['idag', 'dag', 'underlag']);
+const back = () => goBackToOpener(['idag', 'dag', 'underlag', 'sjukskrivningar']);
 
 export function SjukRutt({ db, uid, id, date, online }: SjukRuttProps) {
 	const today = dateOf(useNow());
@@ -216,20 +214,12 @@ export function SjukRutt({ db, uid, id, date, online }: SjukRuttProps) {
 		/>
 	);
 
-	const scopeName = (scope: SickLeaveScope) =>
-		(scope.employerId === null
-			? assignments.find((a) => a.id === scope.assignmentId)
-			: employers.find((e) => e.id === scope.employerId)
-		)?.name ?? '';
-	const scopes = assignments
-		.filter((a) => !a.archived && (a.endDate === null || a.endDate >= (date ?? today)))
-		.sort((a, b) => a.order - b.order)
-		.reduce<ScopeChoice[]>((known, a) => {
-			const scope = scopeOf(a);
-			return known.some((k) => sameScope(k.scope, scope))
-				? known
-				: [...known, { key: a.id, name: scopeName(scope), scope }];
-		}, []);
+	const scopes = (day: IsoDate): ScopeChoice[] =>
+		scopesOn(assignments, day).map(({ scope }) => ({
+			key: scope.employerId ?? scope.assignmentId!,
+			name: scopeNameOf(scope, assignments, employers),
+			scope
+		}));
 
 	if (!leave) {
 		return (
@@ -259,7 +249,11 @@ export function SjukRutt({ db, uid, id, date, online }: SjukRuttProps) {
 			leave={leave}
 			leaves={leaves}
 			today={today}
-			scopeName={scopes.length > 1 ? scopeName(leave) : null}
+			scopeName={
+				hasSeveralScopes([leave], assignments, today)
+					? scopeNameOf(leave, assignments, employers)
+					: null
+			}
 			lastSickPay={lastSickPayDate(leave, leaves, entries, assignments)}
 			dayNorm={(day) => workdayNorm(leave, assignments, day)}
 			canSave={canSave}

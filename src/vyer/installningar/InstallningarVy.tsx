@@ -18,6 +18,8 @@ export interface InstallningarVyProps {
 	customers: readonly Customer[];
 	absenceTypes: number;
 	freeDays: number;
+	/** What the row to the sick leaves says (`leavesSummary`). */
+	sickLeaves: string;
 	scopeToday: Readonly<Record<Id, number>>;
 	online: boolean;
 	onExport: () => Promise<void>;
@@ -37,6 +39,7 @@ export function InstallningarVy({
 	customers,
 	absenceTypes,
 	freeDays,
+	sickLeaves,
 	scopeToday,
 	online,
 	onExport,
@@ -157,6 +160,12 @@ export function InstallningarVy({
 				<section className="sektion">
 					<h2 className="kh-text-section-title">Tid</h2>
 					<div className="kh-card radlista">
+						<Row
+							href={href({ view: 'sjukskrivningar' })}
+							title="Sjukskrivningar"
+							subtitle={sickLeaves}
+							navigates
+						/>
 						<Row
 							href={href({ view: 'franvaro' })}
 							title="Frånvaro och lediga dagar"

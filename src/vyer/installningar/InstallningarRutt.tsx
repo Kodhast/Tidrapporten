@@ -57,8 +57,10 @@ import { mondayOf } from '../../domain/rapportperiod.ts';
 import { dateOf } from '../../domain/tid.ts';
 import { scopeAssignments } from '../../domain/periodforslag.ts';
 import type { Employer, Id, Receiver, ReceiverScope } from '../../domain/types.ts';
+import { hasSeveralScopes, leavesSummary, scopeNameOf } from '../../domain/sjuklista.ts';
 import { useCodes, useSickLeaves } from '../lyssnare.ts';
 import { replaceRoute, type Route } from '../rutter.ts';
+import { SjukskrivningarVy } from '../sjuk/SjukskrivningarVy';
 import { FranvaroVy } from './FranvaroVy';
 import { InstallningarVy } from './InstallningarVy';
 import { MottagareVy } from './MottagareVy';
@@ -68,7 +70,14 @@ import { UppdragVy } from './UppdragVy';
 type SettingsRoute = Extract<
 	Route,
 	{
-		view: 'installningar' | 'uppdrag' | 'mottagare' | 'franvaro' | 'arbetsgivare' | 'kund';
+		view:
+			| 'installningar'
+			| 'uppdrag'
+			| 'mottagare'
+			| 'franvaro'
+			| 'sjukskrivningar'
+			| 'arbetsgivare'
+			| 'kund';
 	}
 >;
 
@@ -143,7 +152,8 @@ export function InstallningarRutt({ db, functions, uid, route, online }: Install
 		assignmentId ?? undefined
 	);
 	const employers = useCollection(db, uid, employersPath, employerCodec);
-	const sickLeaves = useSickLeaves(db, uid);
+	const [sickLeavesFailed, setSickLeavesFailed] = useState(false);
+	const sickLeaves = useSickLeaves(db, uid, () => setSickLeavesFailed(true));
 	const customers = useCollection(db, uid, customersPath, customerCodec);
 	// The receivers on the top level (ADR 0024). An account that has them gets its report settings
 	// per receiver; one that has none keeps the receivers per assignment.
@@ -209,6 +219,13 @@ export function InstallningarRutt({ db, functions, uid, route, online }: Install
 					customers={customers}
 					absenceTypes={absenceTypes.filter((t) => !t.archived).length}
 					freeDays={freeDays.filter((d) => d.free).length}
+					sickLeaves={
+						sickLeavesFailed
+							? 'Gick inte att läsa'
+							: sickLeaves
+								? leavesSummary(sickLeaves, today)
+								: 'Hämtar …'
+					}
 					scopeToday={Object.fromEntries(
 						assignments.map((a) => [a.id, (termsOn(a, today) ?? a.terms[0])?.scopePercent ?? 100])
 					)}
@@ -233,6 +250,19 @@ export function InstallningarRutt({ db, functions, uid, route, online }: Install
 					}}
 				/>
 			);
+		case 'sjukskrivningar': {
+			if (!sickLeaves) return <Loading />;
+			const several = hasSeveralScopes(sickLeaves, assignments, today);
+			return (
+				<SjukskrivningarVy
+					leaves={sickLeaves}
+					failed={sickLeavesFailed}
+					today={today}
+					scopeName={(leave) => (several ? scopeNameOf(leave, assignments, employers) : null)}
+					online={online}
+				/>
+			);
+		}
 		case 'franvaro':
 			return (
 				<FranvaroVy
