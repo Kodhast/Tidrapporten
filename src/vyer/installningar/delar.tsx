@@ -42,7 +42,9 @@ export const useSave = () => {
 			setPending(false);
 		}
 	};
-	return { pending, failed, run };
+	/** Forgets a failed save, for a sheet that opens for something else. */
+	const clear = () => setFailed(false);
+	return { pending, failed, run, clear };
 };
 
 export interface ChoiceRowProps {

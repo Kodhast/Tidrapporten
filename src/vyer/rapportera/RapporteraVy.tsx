@@ -4,7 +4,6 @@
 import {
 	Button,
 	buttonClass,
-	Chevron,
 	ConfirmDialog,
 	Notice,
 	Pill,
@@ -17,19 +16,14 @@ import {
 import { useState, type ReactNode } from 'react';
 import { genitive } from '../../domain/installningar.ts';
 import { flexLabel } from '../../domain/oversikt.ts';
-import {
-	listedDays,
-	reconcileText,
-	restText,
-	shortDay,
-	type ReconcileDay
-} from '../../domain/rapportera.ts';
+import type { ReconcileDay } from '../../domain/rapportera.ts';
 import type { IsoDate, Minutes, SuggestionMode, UtcMillis } from '../../domain/types.ts';
 import { hoursLabel, sentLabel } from '../../domain/vecka.ts';
 import { LockIcon, WarningIcon } from '../ikoner';
 import { Snackbar } from '../konto';
-import { href } from '../rutter.ts';
+import { DagLista } from './DagLista';
 import { PeriodTabell, type PeriodTabellProps } from './PeriodTabell';
+import { SaknadeRader, type SaknadeRaderProps } from './SaknadeRader';
 
 export type GuideStep = 0 | 1 | 2;
 
@@ -46,8 +40,8 @@ export interface RapporteraVyProps {
 	onLeave: () => void;
 	/** Null while the period loads. */
 	days: readonly ReconcileDay[] | null;
-	/** Time codes and absence types with time but no row at the receiver. */
-	unmapped: readonly string[];
+	/** What has time but no row at the receiver, and how it gets one; null while the period loads. */
+	missing: SaknadeRaderProps | null;
 	/** Actual and reported time; flex only for the employer, whose report it counts against. */
 	figures: { actual: Minutes; reported: Minutes; flex: Minutes | null } | null;
 	mode: SuggestionMode;
@@ -111,47 +105,19 @@ export function RapporteraVy(props: RapporteraVyProps) {
 	const steps = ['Stäm av', receiverName, 'Klart'];
 	const [unlocking, setUnlocking] = useState(false);
 	const [reason, setReason] = useState('');
+	const missingRows = props.missing && <SaknadeRader {...props.missing} />;
 	let body: ReactNode;
 	if (step === 0) {
-		const listed = days ? listedDays(days) : [];
-		const rest = days ? restText(days) : null;
 		const flagged = days ? issueCount(days) : 0;
 		body = (
 			<>
 				<p className="kh-text-body">
 					Gå igenom dagarna innan tiden skrivs i rapporten. Tryck på en dag för att öppna den.
 				</p>
-				{days && (
-					<div className="kh-card radlista">
-						{listed.map((day) => (
-							<Row
-								key={day.date}
-								title={shortDay(day.date)}
-								subtitle={reconcileText(day)}
-								trailing={
-									day.issues.length > 0 ? <Pill tone="ton-varning">Se över</Pill> : <Chevron />
-								}
-								href={href({ view: 'dag', date: day.date })}
-							/>
-						))}
-					</div>
-				)}
-				{days && listed.length === 0 && (
-					<p className="kh-text-body dampad">Perioden har ingen tid och ingen norm.</p>
-				)}
-				{props.unmapped.length > 0 ? (
-					<Notice
-						tone="ton-varning"
-						icon={<WarningIcon />}
-						title={`Tid utan rad hos ${receiverName}`}
-						detail={`${props.unmapped.join(', ')} kommer inte med. Ge dem en rad under Inställningar.`}
-					/>
-				) : (
-					days && (
-						<p className="kh-text-item-subtitle dampad">
-							{[rest, `All tid har en rad hos ${receiverName}.`].filter(Boolean).join(' ')}
-						</p>
-					)
+				{days && <DagLista days={days} />}
+				{missingRows}
+				{days && props.missing?.missing.length === 0 && (
+					<p className="kh-text-item-subtitle dampad">{`All tid har en rad hos ${receiverName}.`}</p>
 				)}
 				<div className="guide-fot">
 					<Button variant="primary" block isDisabled={!days} onPress={() => props.onStep(1)}>
@@ -187,14 +153,7 @@ export function RapporteraVy(props: RapporteraVyProps) {
 					) : (
 						<PeriodTabell {...props.table} />
 					))}
-				{props.unmapped.length > 0 && (
-					<Notice
-						tone="ton-varning"
-						icon={<WarningIcon />}
-						title={`Tid utan rad hos ${receiverName}`}
-						detail={`${props.unmapped.join(', ')} kommer inte med. Ge dem en rad under Inställningar.`}
-					/>
-				)}
+				{missingRows}
 				{props.ongoingUntil && (
 					<Notice
 						tone="ton-varning"

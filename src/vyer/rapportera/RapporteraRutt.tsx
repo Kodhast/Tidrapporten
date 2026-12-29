@@ -9,13 +9,14 @@ import { employersPath, watchCollection } from '../../data/installningar.ts';
 import {
 	PeriodTakenError,
 	saveDraft,
+	saveScopedReceiver,
 	sendPeriodReport,
 	unlockPeriodReport
 } from '../../data/periodrapporter.ts';
 import { watchEntries, watchReports } from '../../data/timer.ts';
 import { absenceCountings, timeByDay } from '../../domain/flex.ts';
 import { flexLabel, overview } from '../../domain/oversikt.ts';
-import { rowSources } from '../../domain/mottagare.ts';
+import { rowSources, sourceLabel } from '../../domain/mottagare.ts';
 import {
 	draftReport,
 	periodReport,
@@ -241,7 +242,7 @@ export function RapporteraRutt({ db, uid, receiverId, from, online }: Rapportera
 				onStep={() => {}}
 				onLeave={leave}
 				days={null}
-				unmapped={[]}
+				missing={null}
 				figures={null}
 				mode="fillNorm"
 				onMode={() => {}}
@@ -293,9 +294,14 @@ export function RapporteraRutt({ db, uid, receiverId, from, online }: Rapportera
 	const groups = tableGroups(receiver, report, sources, groupTitle, stored?.snapshot?.rowNames);
 	const allCodes = Object.values(known.codes).flat();
 	// What has time in the period but no row in the receiver's report.
-	const unmapped = closed
+	const missing = closed
 		? []
-		: suggestion.unmapped.map((id) => subjectName(id, allCodes, known.absenceTypes));
+		: suggestion.unmapped.map((id) => {
+				const name = subjectName(id, allCodes, known.absenceTypes);
+				// An archived code is not among the sources, but its time needs a row all the same.
+				const source = sources.find((s) => s.id === id);
+				return { id, name, label: source ? sourceLabel(source) : name };
+			});
 	const draft = (next: { mode?: SuggestionMode; overrides?: readonly ReportOverride[] }) => {
 		setProblem(null);
 		if (unlocked) {
@@ -382,7 +388,13 @@ export function RapporteraRutt({ db, uid, receiverId, from, online }: Rapportera
 					timerStart: known.timer?.start ?? null,
 					today
 				})}
-				unmapped={unmapped}
+				missing={{
+					receiver,
+					missing,
+					changedRows: new Set(overrides.map((o) => o.rowId)),
+					online,
+					onSave: (after) => saveScopedReceiver(db, uid, receiver, after)
+				}}
 				figures={{ actual, reported, flex: isEmployer ? actual - reported : null }}
 				mode={mode}
 				onMode={(next) => draft({ mode: next })}

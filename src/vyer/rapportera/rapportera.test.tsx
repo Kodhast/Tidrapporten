@@ -68,6 +68,7 @@ const writes = vi.hoisted(() => {
 	class PeriodTakenError extends Error {}
 	return {
 		saveDraft: vi.fn(),
+		saveScopedReceiver: vi.fn(),
 		sendPeriodReport: vi.fn(),
 		unlockPeriodReport: vi.fn(),
 		PeriodTakenError
@@ -124,6 +125,7 @@ const TODAY = '2026-12-21';
 beforeEach(() => {
 	vi.spyOn(Date, 'now').mockReturnValue(NOW);
 	writes.saveDraft.mockReset().mockResolvedValue(undefined);
+	writes.saveScopedReceiver.mockReset().mockResolvedValue(undefined);
 	writes.sendPeriodReport.mockReset().mockResolvedValue(undefined);
 	writes.unlockPeriodReport.mockReset().mockResolvedValue(undefined);
 	feeds.collections.clear();
@@ -148,7 +150,11 @@ const before = receiverReport('2026-12-07', '2026-12-13', 'sent');
 // 8 h 30 min Monday to Thursday; Friday has no time.
 const entries = ['14', '15', '16', '17'].map((d) => work(`2026-12-${d}`, '08:00', '16:30'));
 
-const feed = (reports: Report[] = [before], receivers = [m1]) => {
+const feed = (
+	reports: Report[] = [before],
+	receivers = [m1],
+	codes = [code('c1', { name: 'Utveckling' })]
+) => {
 	act(() => {
 		feeds.collections.get('assignments')?.([a1]);
 		feeds.collections.get('customers')?.([customer()]);
@@ -161,7 +167,7 @@ const feed = (reports: Report[] = [before], receivers = [m1]) => {
 	// The reports, the codes and the days are followed once the receivers and assignments are known.
 	act(() => {
 		feeds.collections.get('periodReports')?.(reports);
-		feeds.collections.get('assignments/a1/codes')?.([code('c1', { name: 'Utveckling' })]);
+		feeds.collections.get('assignments/a1/codes')?.(codes);
 		feeds.collections.get('assignments/a1/receivers')?.([]);
 	});
 	act(() => {
@@ -198,7 +204,9 @@ describe('VeckaRutt with receivers on the top level', () => {
 			'Tis 15 dec8,5 h av 8 h · 08:00–16:30',
 			'Ons 16 dec8,5 h av 8 h · 08:00–16:30',
 			'Tors 17 dec8,5 h av 8 h · 08:00–16:30',
-			'Fre 18 decIngen tid, normen är 8 hSe över'
+			'Fre 18 decIngen tid, normen är 8 hSe över',
+			'Lör 19 decLedig · Helg',
+			'Sön 20 decLedig · Helg'
 		]);
 		expect(days[4]!.getAttribute('href')).toBe('#/dag/2026-12-18');
 	});
@@ -310,7 +318,8 @@ describe('RapporteraRutt', () => {
 		expect(screen.getByRole('heading', { level: 1, name: 'Rapportera vecka 51' })).toBeTruthy();
 		expect(screen.getByText('14–20 dec')).toBeTruthy();
 		expect(screen.getByRole('link', { name: /Fre 18 dec/ }).textContent).toContain('Se över');
-		expect(screen.getByText(/Lördag och söndag har ingen tid. All tid har en rad/)).toBeTruthy();
+		expect(screen.getByRole('link', { name: /Lör 19 dec/ }).textContent).toContain('Ledig · Helg');
+		expect(screen.getByText('All tid har en rad hos Exempelkonsult AB.')).toBeTruthy();
 		expect(screen.getByText('Går att fortsätta ändå. En dag behöver ses över.')).toBeTruthy();
 
 		await user.click(screen.getByRole('button', { name: 'Fortsätt till Exempelkonsult AB' }));
@@ -546,11 +555,124 @@ describe('RapporteraRutt', () => {
 		expect(screen.getByText(/Den går till och med sön 27 dec/)).toBeTruthy();
 	});
 
-	it('warns of time without a row at the receiver', () => {
+	const unmapped = { ...m1, mapping: {} };
+	const addRow = { name: 'Lägg till rad för Uppdrag A · Utveckling' };
+
+	it('gives time without a row a new row, with the name filled in', async () => {
+		const user = userEvent.setup();
 		render(guide());
-		feed([before], [{ ...m1, mapping: {} }]);
+		feed([before], [unmapped]);
 		expect(screen.getByText('Tid utan rad hos Exempelkonsult AB')).toBeTruthy();
-		expect(screen.getByText(/Utveckling kommer inte med/)).toBeTruthy();
+		// The days off are listed with the warning too.
+		expect(screen.getByRole('link', { name: /Sön 20 dec/ })).toBeTruthy();
+		await user.click(screen.getByRole('button', addRow));
+		const sheet = screen.getByRole('dialog', { name: 'Rad för Utveckling' });
+		const name = within(sheet).getByLabelText<HTMLInputElement>('Kod och namn');
+		expect(name.value).toBe('Utveckling');
+		const add = within(sheet).getByRole('button', { name: 'Lägg till raden' });
+		await user.clear(name);
+		expect(add.hasAttribute('disabled')).toBe(true);
+		await user.type(name, '100 Utveckling');
+		await user.click(add);
+		const [, , was, after] = writes.saveScopedReceiver.mock.calls[0]!;
+		expect(was).toBe(unmapped);
+		expect(after.rows).toEqual([
+			{ id: 'R-arbete', name: 'Arbete' },
+			{ id: expect.any(String), name: '100 Utveckling' }
+		]);
+		expect(after.mapping).toEqual({ c1: after.rows[1].id });
+
+		// The saved receiver comes back: the warning goes and the time is in the report.
+		feed([before], [after]);
+		expect(screen.queryByText('Tid utan rad hos Exempelkonsult AB')).toBeNull();
+		await user.click(screen.getByRole('button', { name: 'Fortsätt till Exempelkonsult AB' }));
+		expect(screen.getByRole('button', { name: /^100 Utveckling mån 14 dec/ }).textContent).toBe(
+			'8,5'
+		);
+	});
+
+	it('puts time without a row on a row the receiver has, from the report’s step', async () => {
+		const user = userEvent.setup();
+		render(guide());
+		feed([before], [unmapped]);
+		await user.click(screen.getByRole('button', { name: 'Fortsätt till Exempelkonsult AB' }));
+		await user.click(screen.getByRole('button', addRow));
+		await user.click(screen.getByRole('button', { name: /^Rad hos Exempelkonsult AB/ }));
+		await user.click(screen.getByRole('button', { name: 'Arbete' }));
+		expect(screen.queryByLabelText('Kod och namn')).toBeNull();
+		await user.click(screen.getByRole('button', { name: 'Spara' }));
+		expect(writes.saveScopedReceiver.mock.calls[0]![3]).toEqual({
+			...unmapped,
+			mapping: { c1: 'R-arbete' }
+		});
+	});
+
+	it('offers only a new row at a receiver without rows, also for an archived code', async () => {
+		const user = userEvent.setup();
+		render(guide());
+		feed(
+			[before],
+			[{ ...unmapped, rows: [] }],
+			[code('c1', { name: 'Utveckling', archived: true })]
+		);
+		await user.click(screen.getByRole('button', { name: 'Lägg till rad för Utveckling' }));
+		expect(screen.queryByRole('button', { name: /^Rad hos/ })).toBeNull();
+		expect(screen.getByLabelText('Kod och namn')).toBeTruthy();
+	});
+
+	it('says in the sheet when the row could not be saved, and keeps what was typed', async () => {
+		const user = userEvent.setup();
+		// Offline, or the receiver was changed on another device meanwhile.
+		writes.saveScopedReceiver.mockRejectedValueOnce(new Error('changed'));
+		render(guide());
+		feed([before], [unmapped]);
+		await user.click(screen.getByRole('button', addRow));
+		const sheet = screen.getByRole('dialog', { name: 'Rad för Utveckling' });
+		await user.type(within(sheet).getByLabelText('Kod och namn'), ' 2');
+		await user.click(within(sheet).getByRole('button', { name: 'Lägg till raden' }));
+		expect(await within(sheet).findByText('Det gick inte att spara')).toBeTruthy();
+		expect(within(sheet).getByLabelText<HTMLInputElement>('Kod och namn').value).toBe(
+			'Utveckling 2'
+		);
+		// Opened again, the sheet has forgotten the failed try.
+		await user.keyboard('{Escape}');
+		await user.click(screen.getByRole('button', addRow));
+		expect(screen.queryByText('Det gick inte att spara')).toBeNull();
+	});
+
+	it('does not add a row offline', () => {
+		render(guide(false));
+		feed([before], [unmapped]);
+		expect(screen.getByRole('button', addRow).hasAttribute('disabled')).toBe(true);
+	});
+
+	it('keeps the changes to an unlocked report when a row is added, and says that they stay', async () => {
+		const user = userEvent.setup();
+		render(guide());
+		// Monday is changed by hand to 6 h, which no suggestion gives: 8 h to the norm, 8,5 h actual.
+		const report = {
+			...sentWeek('unlocked'),
+			overrides: [{ rowId: 'R-arbete', date: '2026-12-14', minutes: 360 }]
+		};
+		feed([before, report], [unmapped]);
+		await user.click(screen.getByRole('radio', { name: 'Fyll mot normen' }));
+		await user.click(screen.getByRole('button', addRow));
+		await user.click(screen.getByRole('button', { name: /^Rad hos Exempelkonsult AB/ }));
+		await user.click(screen.getByRole('button', { name: 'Arbete' }));
+		expect(screen.getByText('Raden har timmar du ändrat för hand')).toBeTruthy();
+		await user.click(screen.getByRole('button', { name: 'Spara' }));
+		feed([before, report], [writes.saveScopedReceiver.mock.calls[0]![3]]);
+		expect(screen.queryByText('Tid utan rad hos Exempelkonsult AB')).toBeNull();
+		expect(screen.getByRole('radio', { name: 'Fyll mot normen' }).ariaChecked).toBe('true');
+		expect(screen.getByRole('button', { name: /^Arbete mån 14 dec/ }).textContent).toBe('6');
+		expect(writes.saveDraft).not.toHaveBeenCalled();
+	});
+
+	it('lists every day of a period of 14 days', () => {
+		render(guide());
+		feed([before, receiverReport('2026-12-14', '2026-12-27', 'draft')]);
+		expect(screen.getAllByRole('link', { name: / dec/ })).toHaveLength(14);
+		expect(screen.getByRole('link', { name: /Tors 24 dec/ }).textContent).toContain('Julafton');
 	});
 
 	it('says that a period that is not the receiver’s does not exist', () => {

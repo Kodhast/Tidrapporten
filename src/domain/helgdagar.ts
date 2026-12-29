@@ -93,3 +93,11 @@ export const isDayOff = (date: IsoDate, freeDays: FreeDays): boolean => {
 	if (dayOff?.kind === 'eve' && exception?.free === false) return false;
 	return dayOff !== undefined || exception?.free === true;
 };
+
+/** Why the date is a day off, as the owner reads it: `Nyårsafton`, `Klämdag`, `Helg`. Null on a workday. */
+export const dayOffName = (date: IsoDate, freeDays: FreeDays): string | null => {
+	if (!isDayOff(date, freeDays)) return null;
+	const exception = freeDays.get(date);
+	const own = exception?.free ? exception.name.trim() : '';
+	return dayOffOn(date)?.name ?? (own || (isWeekend(date) ? 'Helg' : 'Egen ledig dag'));
+};

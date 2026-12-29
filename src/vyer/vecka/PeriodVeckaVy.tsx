@@ -13,17 +13,12 @@ import {
 } from '@kodhast/web-ui-react';
 import type { ReactNode } from 'react';
 import { plural } from '../../domain/installningar.ts';
-import {
-	listedDays,
-	reconcileText,
-	shortDay,
-	type ReceiverPeriod,
-	type ReconcileDay
-} from '../../domain/rapportera.ts';
+import type { ReceiverPeriod, ReconcileDay } from '../../domain/rapportera.ts';
 import type { Minutes } from '../../domain/types.ts';
 import { hoursLabel } from '../../domain/vecka.ts';
 import { LockIcon, WarningIcon } from '../ikoner';
 import { Sidhuvud } from '../konto';
+import { DagLista } from '../rapportera/DagLista';
 import { href } from '../rutter.ts';
 
 export interface PeriodRow {
@@ -72,7 +67,6 @@ const STATE = {
 
 export function PeriodVeckaVy(props: PeriodVeckaVyProps) {
 	const { figures, pending, periods, days } = props;
-	const listed = days ? listedDays(days) : [];
 	return (
 		<>
 			<Sidhuvud
@@ -151,22 +145,10 @@ export function PeriodVeckaVy(props: PeriodVeckaVyProps) {
 						)}
 					</section>
 				)}
-				{days && listed.length > 0 && (
+				{days && (
 					<section className="sektion">
 						<h2 className="kh-text-section-title">Dagar</h2>
-						<div className="kh-card radlista">
-							{listed.map((day) => (
-								<Row
-									key={day.date}
-									title={shortDay(day.date)}
-									subtitle={reconcileText(day)}
-									trailing={
-										day.issues.length > 0 ? <Pill tone="ton-varning">Se över</Pill> : <Chevron />
-									}
-									href={href({ view: 'dag', date: day.date })}
-								/>
-							))}
-						</div>
+						<DagLista days={days} />
 					</section>
 				)}
 			</div>

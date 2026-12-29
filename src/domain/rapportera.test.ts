@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { absenceCountings } from './flex.ts';
-import { freeDaysByDate } from './helgdagar.ts';
+import { freeDaysByDate, type FreeDays } from './helgdagar.ts';
 import {
 	columnLabel,
 	endChoices,
 	endedCount,
+	isIdleDay,
 	isWholeWeek,
-	listedDays,
 	nextPeriod,
 	openSince,
 	pendingPeriod,
@@ -16,9 +16,7 @@ import {
 	reconcileDays,
 	reconcileText,
 	reportTitle,
-	restText,
 	rowClipboard,
-	shortDay,
 	tableGroups,
 	tableWeeks,
 	workedIn
@@ -52,14 +50,20 @@ const lunch = (date: IsoDate): Break => ({
 
 const reconcile = (
 	entries: Entry[],
-	options: { breaks?: Break[]; dates?: IsoDate[]; today?: IsoDate; timerStart?: number } = {}
+	options: {
+		breaks?: Break[];
+		dates?: IsoDate[];
+		today?: IsoDate;
+		timerStart?: number;
+		freeDays?: FreeDays;
+	} = {}
 ) =>
 	reconcileDays({
 		dates: options.dates ?? WEEK,
 		assignments: [a1],
 		entries,
 		breaks: options.breaks ?? [],
-		freeDays: none,
+		freeDays: options.freeDays ?? none,
 		countings,
 		timerStart: options.timerStart ?? null,
 		today: options.today ?? TODAY
@@ -115,7 +119,7 @@ describe('reconcileDays', () => {
 		});
 		const friday = days[4]!;
 		expect(friday).toMatchObject({ date: '2026-12-25', norm: 0, issues: [] });
-		expect(listedDays(days).map((d) => d.date)).not.toContain('2026-12-25');
+		expect(reconcileText(friday)).toBe('Ledig · Juldagen');
 	});
 
 	it('counts whole-day absence as time on the day, so it is not empty', () => {
@@ -157,23 +161,43 @@ describe('reconcileDays', () => {
 		expect(days[3]!.issues).toEqual([]);
 	});
 
-	it('lists the days with a norm or time and names the rest once', () => {
-		const days = reconcile([work('2026-12-19', '10:00', '11:00')]);
-		expect(listedDays(days).map((d) => shortDay(d.date))).toEqual([
-			'Mån 14 dec',
-			'Tis 15 dec',
-			'Ons 16 dec',
-			'Tors 17 dec',
-			'Fre 18 dec',
-			'Lör 19 dec'
+	it('says why a day is off: an eve, the weekend and a day off of the owner’s', () => {
+		const freeDays = freeDaysByDate([{ date: '2026-12-30', free: true, name: 'Klämdag' }]);
+		const days = reconcile([], {
+			dates: periodDates('2026-12-28', '2027-01-03'),
+			today: '2027-01-04',
+			freeDays
+		});
+		expect(days.map(reconcileText)).toEqual([
+			'Ingen tid, normen är 8 h',
+			'Ingen tid, normen är 8 h',
+			'Ledig · Klämdag',
+			'Ledig · Nyårsafton',
+			'Ledig · Nyårsdagen',
+			'Ledig · Helg',
+			'Ledig · Helg'
 		]);
-		expect(restText(days)).toBe('Söndag har ingen tid.');
-		expect(restText(reconcile([]))).toBe('Lördag och söndag har ingen tid.');
-		// Two weeks name each day once; Christmas Eve and Christmas Day have no norm.
-		expect(restText(reconcile([], { dates: periodDates('2026-12-14', '2026-12-27') }))).toBe(
-			'Torsdag, fredag, lördag och söndag har ingen tid.'
-		);
-		expect(restText(reconcile([], { dates: ['2026-12-14'] }))).toBeNull();
+		expect(days.map(isIdleDay)).toEqual([false, false, true, true, true, true, true]);
+	});
+
+	it('does not call an eve that is worked a day off', () => {
+		const [eve] = reconcile([], {
+			dates: ['2026-12-31'],
+			today: '2027-01-04',
+			freeDays: freeDaysByDate([{ date: '2026-12-31', free: false, name: 'Nyårsafton' }])
+		});
+		expect(reconcileText(eve!)).toBe('Ingen tid, normen är 8 h');
+	});
+
+	it('shows the time on a day off, and that it is one', () => {
+		const days = reconcile([work('2026-12-19', '10:00', '11:00')]);
+		expect(reconcileText(days[5]!)).toBe('1 h · Ledig · Helg · 10:00–11:00');
+		expect(isIdleDay(days[5]!)).toBe(false);
+	});
+
+	it('has no working time on a weekday outside the assignment', () => {
+		const [day] = reconcile([], { dates: ['2025-12-15'] });
+		expect(reconcileText(day!)).toBe('Ingen arbetstid');
 	});
 });
 
