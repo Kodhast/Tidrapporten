@@ -148,3 +148,35 @@ test('Idag warns when the work passes the sick leave’s schedule', async ({ pag
 	await page.getByRole('button', { name: 'Tillbaka' }).click();
 	await expect(page.getByText('1 h mer än schemat')).toBeVisible();
 });
+
+test('a sick leave in the past is added from Inställningar and leads back to the list', async ({
+	page,
+	request
+}) => {
+	await setUp(page, request, 'sjuk-lista');
+	await page.goto('/#/installningar');
+	await page.getByRole('link', { name: /^Sjukskrivningar/ }).click();
+	await expect(page.getByText('Inga sjukskrivningar än')).toBeVisible();
+	await page.getByRole('button', { name: 'Lägg till sjukskrivning' }).click();
+	await page.getByLabel('Från och med').fill('2026-11-16');
+	await page.getByLabel('Till och med').fill('2026-11-18');
+	await page.getByRole('button', { name: 'Spara' }).click();
+	await expect(page.getByText('AVSLUTAD')).toBeVisible();
+	await page.getByRole('button', { name: 'Tillbaka' }).click();
+	const row = page.getByRole('link', { name: /16–18 november/ });
+	await expect(row).toContainText('3 dagar');
+	await expect(page.getByRole('heading', { name: 'AVSLUTADE' })).toBeVisible();
+
+	await row.click();
+	await page.getByRole('button', { name: 'Ta bort sjukskrivningen' }).click();
+	await page.getByRole('button', { name: 'Ta bort', exact: true }).click();
+	await expect(page.getByText('Inga sjukskrivningar än')).toBeVisible();
+	await page.getByRole('button', { name: 'Tillbaka' }).click();
+	await expect(page.getByRole('heading', { name: 'Inställningar' })).toBeVisible();
+
+	await page.goto('/#/sjuk/ny/2026-11-17');
+	await page.getByRole('button', { name: 'Spara' }).click();
+	await expect(page.getByText('100 % sjuk', { exact: true })).toBeVisible();
+	await page.goto('/#/dag/2026-11-17');
+	await expect(page.getByRole('button', { name: /Sjukskrivning 100 %/ })).toBeVisible();
+});

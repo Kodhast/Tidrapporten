@@ -24,6 +24,7 @@ describe('the routes', () => {
 		['#/installningar/arbetsgivare/g1', { view: 'arbetsgivare', id: 'g1' }],
 		['#/installningar/kund/ny', { view: 'kund', id: null }],
 		['#/installningar/kund/k-2', { view: 'kund', id: 'k-2' }],
+		['#/installningar/sjukskrivningar', { view: 'sjukskrivningar' }],
 		['#/sjuk/ny', { view: 'sjuk', id: null }],
 		['#/sjuk/ny/2027-01-11', { view: 'sjuk', id: null, date: '2027-01-11' }],
 		['#/sjuk/s-1', { view: 'sjuk', id: 's-1' }],

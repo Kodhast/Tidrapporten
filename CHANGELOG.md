@@ -3,6 +3,12 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 2.8.0
+
+- Sjukskrivningar har en egen plats under Inställningar (issue 195): en lista över pågående, kommande
+  och avslutade, och en knapp för att lägga till en ny, också bakåt i tiden.
+- En sjukskrivning bakåt i tiden kan läggas på ett uppdrag som har slutat, om det gällde då.
+
 ## 2.7.0
 
 - Fyra nya påminnelser under en sjukskrivning (issue 193): när du jobbat mer än dagens schema, dagen

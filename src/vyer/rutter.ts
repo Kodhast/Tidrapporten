@@ -13,6 +13,7 @@ export type Route =
 	| { view: 'uppdrag'; id: Id | null } // null: a new assignment
 	| { view: 'mottagare'; assignmentId: Id; id: Id | null } // null: a new receiver
 	| { view: 'franvaro' }
+	| { view: 'sjukskrivningar' } // every sick leave (issue 195)
 	| { view: 'paminnelser' } // the reminders and this device's notifications (issue 22)
 	| { view: 'arbetsgivare'; id: Id | null } // null: a new employer
 	| { view: 'kund'; id: Id | null } // null: a new customer
@@ -51,6 +52,7 @@ export const parseRoute = (hash: string): Route => {
 	if (path === '/kom-igang') return { view: 'kom-igang' };
 	if (path === '/om') return { view: 'om' };
 	if (path === '/installningar/franvaro') return { view: 'franvaro' };
+	if (path === '/installningar/sjukskrivningar') return { view: 'sjukskrivningar' };
 	if (path === '/installningar/paminnelser') return { view: 'paminnelser' };
 	const day = /^\/dag\/(\d{4}-\d{2}-\d{2})$/.exec(path);
 	if (day && isValidDate(day[1]!)) return { view: 'dag', date: day[1]! };
@@ -101,6 +103,8 @@ export const href = (route: Route): string => {
 			return '#/om';
 		case 'franvaro':
 			return '#/installningar/franvaro';
+		case 'sjukskrivningar':
+			return '#/installningar/sjukskrivningar';
 		case 'paminnelser':
 			return '#/installningar/paminnelser';
 		case 'uppdrag':
@@ -178,8 +182,8 @@ export const goBackOrHome = () => {
 };
 
 /**
- * The back arrow of a view that opens from several others (a sick leave: from Idag, a day or the
- * basis for a week): back to the one it was opened from, otherwise Idag without a new entry.
+ * The back arrow of a view that opens from several others (a sick leave: from Idag, a day, the
+ * basis for a week or the list in Inställningar): back to the one it was opened from, otherwise Idag without a new entry.
  */
 export const goBackToOpener = (openers: readonly Route['view'][]) => {
 	const previous = previousRoute();

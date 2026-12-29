@@ -4,7 +4,7 @@ import { Button, SegmentedChoice, TextField, TopBar } from '@kodhast/web-ui-reac
 import { useState, type ReactNode } from 'react';
 import { spanProblem, type SickLeaveScope } from '../../domain/sjukskrivning.ts';
 import type { IsoDate, Minutes, SickLeave } from '../../domain/types.ts';
-import { StegFalt, WHOLE } from './StegFalt';
+import { StegFalt, WHOLE, type Schedule } from './StegFalt';
 
 /** An employer's assignments together, or an assignment without an employer. */
 export interface ScopeChoice {
@@ -15,7 +15,8 @@ export interface ScopeChoice {
 
 export interface NySjukVyProps {
 	from: IsoDate;
-	scopes: readonly ScopeChoice[];
+	/** Those that can be chosen for a leave from the day. */
+	scopes: (from: IsoDate) => readonly ScopeChoice[];
 	/** An ordinary workday's norm over the scope's assignments on the date. */
 	dayNorm: (scope: SickLeaveScope, date: IsoDate) => Minutes;
 	/** The other leaves, which may not share a day with this one. */
@@ -29,12 +30,15 @@ export interface NySjukVyProps {
 }
 
 export function NySjukVy(props: NySjukVyProps) {
-	const { scopes } = props;
-	const [scopeKey, setScopeKey] = useState(scopes[0]?.key ?? '');
 	const [from, setFrom] = useState<string>(props.from);
 	const [to, setTo] = useState('');
-	const [schedule, setSchedule] = useState(WHOLE);
+	const [scopeKey, setScopeKey] = useState<string | null>(null);
+	const scopes = props.scopes(from || props.from);
 	const choice = scopes.find((s) => s.key === scopeKey) ?? scopes[0];
+	// Another employer's days have another length, so a schedule holds only for the one it was made
+	// for. A date typed halfway may have no employer at all, and then nothing is lost.
+	const [made, setMade] = useState<{ key: string; schedule: Schedule } | null>(null);
+	const schedule = made && made.key === choice?.key ? made.schedule : WHOLE;
 	const dayNorm = choice && from ? props.dayNorm(choice.scope, from) : 0;
 	const leave = choice && {
 		...choice.scope,
@@ -76,16 +80,16 @@ export function NySjukVy(props: NySjukVyProps) {
 							aria-labelledby="arbetsgivare-rubrik"
 							options={scopes.map((s) => ({ value: s.key, label: s.name }))}
 							value={choice!.key}
-							onChange={(key) => {
-								setScopeKey(key);
-								// The other employer's days have another length.
-								setSchedule(WHOLE);
-							}}
+							onChange={setScopeKey}
 						/>
 					</section>
 				)}
-				{dayNorm > 0 ? (
-					<StegFalt value={schedule} dayNorm={dayNorm} onChange={setSchedule} />
+				{choice && dayNorm > 0 ? (
+					<StegFalt
+						value={schedule}
+						dayNorm={dayNorm}
+						onChange={(value) => setMade({ key: choice.key, schedule: value })}
+					/>
 				) : (
 					<p className="kh-text-body">
 						{from
