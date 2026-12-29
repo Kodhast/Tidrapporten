@@ -79,7 +79,9 @@ skrivs räknas på de sparade (`storedOnly`).
   utan sjukskrivning blir den heldag igen. Dagens tid är oförändrad. Ny frånvaro resten av dagen räknas
   med `partSickOn` och `restOfDay` på poster där sjukskrivningen är med.
 - Arbete utöver schemat (`overSchedule`): sjuk 4 h och arbete 5 h av 8 h ger +1 h i flexen och en
-  varning.
+  varning. Annan frånvaro räknas också bort: sjuk 2 h, semester 6 h och arbete 1 h ger 1 h.
+- Arbetstiden på Idag (`sickDay` i `sjukdag.ts`): normen minus all frånvaro. 8 h med 2 h sjuk ger 6 h; efter
+  3 h arbete klockan 11 är 3 h kvar och sjuktiden börjar cirka 14. Klockslaget är bara för visning.
 - Dag 8 (intyg) räknas från sjukskrivningens första dag. Dag 14 (`lastSickPayDate`) räknar in tidigare
   sjukperioder med högst fem dagar emellan: sjuk till 19:e och igen 24:e fortsätter, 25:e börjar om.
   Källorna är inte eniga om gränsdagen.

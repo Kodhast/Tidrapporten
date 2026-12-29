@@ -334,13 +334,13 @@ export const leaveChangeIsLocked = (
 /** Work beyond the schedule on a day in a leave (issue 187): the flex grows, and the app says so. */
 export interface OverSchedule {
 	worked: Minutes;
-	/** What the leave leaves of the day's norm. */
+	/** What the leave and other absence leave of the day's norm. */
 	expected: Minutes;
 	extra: Minutes;
 }
 
 /**
- * The day's work over what the leaves leave of the norm, or null when there is none. Two employers
+ * The day's work over what the leaves and other absence leave of the norm, or null when there is none. Two employers
  * can each have a leave on the day; those worked beyond are added up. `entries` are with the leaves'
  * days and the running timer. Sick time registered for the day itself counts instead of the
  * leave's, as everywhere.
@@ -383,6 +383,10 @@ const overScheduleOf = (
 		),
 		{ assignments, freeDays }
 	);
+	const absent = lengthOf(
+		own.filter((e) => e.subject.kind === 'absence'),
+		{ assignments, freeDays }
+	);
 	const worked = Math.floor(
 		lengthOf(
 			own.filter((e) => e.subject.kind === 'code'),
@@ -390,7 +394,7 @@ const overScheduleOf = (
 		)
 	);
 	if (sick === 0) return null;
-	const expected = Math.max(0, norm - sick);
+	const expected = Math.max(0, norm - absent);
 	return worked > expected ? { worked, expected, extra: worked - expected } : null;
 };
 
