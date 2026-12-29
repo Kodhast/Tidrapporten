@@ -31,8 +31,8 @@ Agenten `tidrapporten-granskare` kontrollerar höjningen.
 
 ## Hur en release går till
 
-- **Kör bara när ägaren ber om en release.** Main går till testmiljön; bara en release går till
-  drift, med tagg och version.
+- **Kör bara när ägaren ber om en release.** Main publiceras ingenstans; bara en release går
+  till drift, med tagg och version (beslut 0028).
 - **Ingen fråga om versionsnumret.** Releasen använder versionen som PR:erna redan satt på `main`.
 - **Starta först när CI på `main` är grönt** för HEAD.
 - **Taggar pushas aldrig från en Claude-session.** Release-workflowen skapar taggen själv.
@@ -47,7 +47,9 @@ Agenten `tidrapporten-granskare` kontrollerar höjningen.
 3. Grönt → kör igen utan Provkör. Workflowen driftsätter regler och index till driftprojektet,
    publicerar Pages på produktionsgrenen `produktion` (`tid.kodhast.com`), skapar taggen
    `vX.Y.Z` och en GitHub Release med raderna ur `CHANGELOG.md`.
-4. Svara med länken till releasen och `https://tid.kodhast.com`.
+4. Kontrollera `https://tid.kodhast.com/version.json`, och svara med länken till releasen,
+   `https://tid.kodhast.com` och det ägaren kontrollerar själv: logga ut och in, starta och stoppa
+   timern ([docs/drift.md](../../../docs/drift.md) → Efter en release).
 
 Jobbet kör i GitHub-miljön `drift`, som bara får köras från `main` och har driftprojektets
 nyckel (`FIREBASE_DEPLOY_DRIFT`). Uppsättningen: [docs/drift.md](../../../docs/drift.md).

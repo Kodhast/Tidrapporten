@@ -1,26 +1,27 @@
-# Drift och miljöer
+# Drift
 
-Varför det ser ut så här: [beslut 0009](beslut/0009-repo-ci-och-miljoer.md),
+Varför det ser ut så här: beslut [0028](beslut/0028-en-miljo-och-emulatorer.md) (en miljö),
+[0009](beslut/0009-repo-ci-och-miljoer.md),
 [0010](beslut/0010-kostnadstak.md), [0014](beslut/0014-functions-koden.md) och
 [0015](beslut/0015-firebase-projekt-och-region.md).
 
-## Firebase-projekten
+## Firebase-projektet
 
-| Alias   | Projekt-id                  | Visningsnamn       | Används av                                |
-| ------- | --------------------------- | ------------------ | ----------------------------------------- |
-| `test`  | `dagboken-497114`           | Tidrapporten test  | `main`, förhandsvisningar och lokala bygg |
-| `drift` | `device-streaming-5b35f7b8` | Tidrapporten drift | Releaser (`vite build --mode drift`)      |
+Drift är den enda miljön (beslut 0028). Allt annat körs mot emulatorerna.
+
+| Alias   | Projekt-id                  | Visningsnamn       | Används av                           |
+| ------- | --------------------------- | ------------------ | ------------------------------------ |
+| `drift` | `device-streaming-5b35f7b8` | Tidrapporten drift | Releaser (`vite build --mode drift`) |
 
 - Firestore (Standard) i **europe-west1**, startad i produktionsläge: allt nekas tills reglerna i
   `firestore.rules` driftsätts.
-- En webbapp per projekt, "Tidrapporten webb". Webbkonfigurationen står i
+- En webbapp, "Tidrapporten webb". Webbkonfigurationen står i
   `src/firebase/config.ts`; den är ingen hemlighet.
-- Planen är **Blaze** i båda projekten, med budgeten 100 kr i månaden (beslut 0010).
-- Ange alltid aliaset, aldrig id:t: `npx firebase deploy --only firestore:rules --project test`.
-  Id:t `dagboken-497114` liknar Dagbokens riktiga projekt.
+- Planen är **Blaze**, med budgeten 100 kr i månaden (beslut 0010).
+- Ange alltid aliaset, aldrig id:t: `npx firebase deploy --only firestore:rules --project drift`.
+- Bara `--mode drift` når projektet. Ett bygge utan det och utan emulatorerna stoppar.
 
-Konsolen: [test](https://console.firebase.google.com/project/dagboken-497114/overview) ·
-[drift](https://console.firebase.google.com/project/device-streaming-5b35f7b8/overview).
+[Konsolen](https://console.firebase.google.com/project/device-streaming-5b35f7b8/overview).
 
 ## Emulatorerna
 
@@ -30,7 +31,7 @@ SDK:n eller emulatorerna når något riktigt projekt. Emulatorerna kräver Java 
     npm run test:rules        # startar emulatorerna, kör test/emulator/ och stänger dem
     npx firebase emulators:start --only auth,firestore --project demo-tidrapporten
 
-Appen mot emulatorerna: `VITE_FIREBASE_EMULATOR=true npm run dev`. Då finns
+`npm run dev` kör appen mot emulatorerna, som startas först med raden ovan. Då finns
 `window.testSignIn(uid)`, som loggar in med en osignerad custom token som bara Auth-emulatorn
 godtar. Ingenting av det finns i ett bygge utan variabeln, och `test/drift-bygge.spec.ts`
 kontrollerar att driftbygget saknar det.
@@ -38,7 +39,7 @@ kontrollerar att driftbygget saknar det.
 ## Inloggningen
 
 `/inloggning` är en Pages Function (`functions/inloggning.ts`, beslut 0017) bakom Cloudflare
-Access. Den behöver tre hemligheter per Pages-miljö (Preview och Production):
+Access. Den behöver tre hemligheter i Pages-miljön Production:
 
 | Hemlighet         | Innehåll                                                                            |
 | ----------------- | ----------------------------------------------------------------------------------- |
@@ -46,31 +47,18 @@ Access. Den behöver tre hemligheter per Pages-miljö (Preview och Production):
 | `ANVANDARE`       | JSON, e-postadress till uid; uid står kvar om adressen byts                         |
 | `FIREBASE_SIGNER` | JSON-nyckeln för `tidrapporten-inloggning` (inga roller) i miljöns Firebase-projekt |
 
-Alla adresser ligger bakom samma Access-applikation, så båda miljöerna har samma tagg. Listan
-finns för att en andra applikation ska kunna läggas till utan kodändring.
-
-Provet mot testprojektet, med nyckeln i miljövariabeln `FIREBASE_SIGNER_TEST`:
-
-    node scripts/prova-custom-token.mjs
+Taggarna är en lista för att en andra applikation ska kunna läggas till utan kodändring.
 
 ## Pages och Access
 
-Pages-projektet heter `tidrapporten` och publiceras bara från Actions (Direct Upload, ingen
-Git-integration). `scripts/pages-projekt.sh` skapar det första gången.
-
-| Adress                          | Pages-gren          | Firebase | Publiceras av                      |
-| ------------------------------- | ------------------- | -------- | ---------------------------------- |
-| `tid.kodhast.com`               | `produktion`        | drift    | `release.yml`                      |
-| `test.tid.kodhast.com`          | `main` (förhand)    | test     | `ci.yml` på main                   |
-| `<gren>.tidrapporten.pages.dev` | PR-grenen (förhand) | test     | `ci.yml` på en PR, utom Dependabot |
-
-`test.tid.kodhast.com` är en egen domän på aliaset `main.tidrapporten.pages.dev`.
+Pages-projektet heter `tidrapporten` och publiceras bara av `release.yml` (Direct Upload, ingen
+Git-integration): grenen `produktion` på `tid.kodhast.com`, mot drift. `main` och PR:er publiceras
+ingenstans (beslut 0028). `scripts/pages-projekt.sh` skapar det första gången.
 
 **Access** (team `kodhast`, Google, _Instant authentication_):
 
-- `Tidrapporten inloggning`, self-hosted: `tid.kodhast.com/inloggning`,
-  `test.tid.kodhast.com/inloggning` och `*.tidrapporten.pages.dev/inloggning`. Resten av
-  adresserna är öppna. Pages-projektet måste finnas innan `tidrapporten.pages.dev` går att
+- `Tidrapporten inloggning`, self-hosted: `tid.kodhast.com/inloggning`. Resten av adressen är
+  öppen. Pages-projektet måste finnas innan `tidrapporten.pages.dev` går att
   välja som domän i Access.
 
 Vem som får logga in avgör `ANVANDARE`, inte Access.
@@ -82,15 +70,11 @@ Identity providers → Google → _OIDC Claims_ → lägg till `picture` (gjort 
 en utloggning på `https://kodhast.cloudflareaccess.com/cdn-cgi/access/logout` för en ny token. Saknas
 den visar avataren initialerna. Driftloggens `inloggning` säger `"bild": true` eller `false`, aldrig adressen.
 
-**Webbnyckeln** i testprojektet tillåter `https://*.tidrapporten.pages.dev/*` utöver
-`*.kodhast.com` och localhost.
-
 ## Hemligheter i GitHub
 
 | Hemlighet                 | Var            | Innehåll                                                  |
 | ------------------------- | -------------- | --------------------------------------------------------- |
 | `CLOUDFLARE_API_TOKEN`    | repot          | token `Tidrapporten Pages`: bara _Cloudflare Pages: Edit_ |
-| `FIREBASE_DEPLOY_TEST`    | repot          | nyckel för `tidrapporten-deploy` i testprojektet          |
 | `FIREBASE_DEPLOY_DRIFT`   | miljön `drift` | nyckel för `tidrapporten-deploy` i driftprojektet         |
 | `SIGNING_KEYSTORE_BASE64` | repot          | Android-skalets nyckelfil i base64 (se Android-appen)     |
 | `SIGNING_STORE_PASSWORD`  | repot          | nyckelfilens lösenord                                     |
@@ -106,6 +90,16 @@ standardkontot `device-streaming-5b35f7b8@appspot.gserviceaccount.com` och stand
 Compute `324013256111-compute@developer.gserviceaccount.com` (Firebase CLI kräver dem även när
 funktionerna har egna konton). Miljön `drift` får bara köras från `main`. Kontots id står i
 workflowen; det är ingen hemlighet.
+
+## Efter en release
+
+Det finns ingen miljö att prova i före drift (beslut 0028). Efter varje release kontrolleras:
+
+1. `https://tid.kodhast.com/version.json` visar den nya versionen.
+2. Ägaren loggar ut och in igen.
+3. Ägaren startar och stoppar timern, och intervallet syns på Idag.
+
+Går något fel: backa enligt skill `release` → Backa en release.
 
 ## Funktionerna
 
@@ -134,17 +128,14 @@ funktionen som det skapas av projektets ägare före första releasen med funkti
 En anropbar funktion ska kunna anropas av alla (den kontrollerar själv inloggningen). Om
 `tidrapporten-deploy` får sätta det på Cloud Run-tjänsten är inte provat, och en körning med
 _dry_run_ prövar inte rättigheterna. Fallerar första driftsättningen på anroparen behöver kontot
-rollen Cloud Run Admin. I testmiljön finns funktionen inte, så återställningen ger där "Det gick inte
-att återställa".
+rollen Cloud Run Admin.
 
 ## Påminnelserna
 
 Issue 22. **`paminnelser`** körs var 15:e minut (Cloud Scheduler, svensk tid) och skickar de
 påminnelser som är på tur till användarens enheter med Cloud Messaging; **`provnotis`** är den
 anropbara funktionen bakom "Skicka en provnotis". Båda körs som **`tidrapporten-paminnelser`**
-med rollerna Cloud Datastore User och Firebase Cloud Messaging API Admin i drift, och finns bara
-i drift som de andra funktionerna. I testmiljön kommer alltså inga påminnelser, och provnotisen
-svarar "Provnotisen gick inte att skicka".
+med rollerna Cloud Datastore User och Firebase Cloud Messaging API Admin i drift.
 
 Vad som är skickat står i `users/{uid}/state/reminders` (`handled`: nyckel per påminnelse och dag
 eller vecka, med tiden). Det skrivs bara av funktionen, före sändningen, så att en påminnelse
@@ -153,7 +144,7 @@ JSON-exporten (det är härlett och rensas efter 14 dagar).
 
 **Före första releasen med påminnelserna** gör projektets ägare detta en gång:
 
-1. Web Push-nycklar i båda projekten: Firebase-konsolen → Project settings → Cloud Messaging →
+1. Web Push-nycklar: Firebase-konsolen → Project settings → Cloud Messaging →
    Web Push certificates → _Generate key pair_. Den publika nyckeln läggs i
    `src/firebase/config.ts` (`vapidKeys`); den är ingen hemlighet.
 2. Kontot och rättigheterna i Cloud Shell:
@@ -199,7 +190,7 @@ Issue 169. **`timerlage`** körs vid varje ändring av `users/{uid}/state/timer`
 av valet `timerNotice` i `state/settings`, och skickar timerns läge som ett datameddelande till
 kontots Android-skal (`devices` med `kind: 'android'`). Skalet ritar notisen och låter telefonen
 räkna tiden, så inget skickas medan tiden går. Funktionen körs som **`tidrapporten-paminnelser`**
-(samma roller som påminnelserna) och finns bara i drift; i testmiljön kommer alltså ingen notis.
+(samma roller som påminnelserna).
 Påminnelser och provnotis går som förut bara till webbläsare.
 
 Det är den första funktionen med en Firestore-utlösare (Eventarc). Utlösaren tar emot händelserna
@@ -227,8 +218,7 @@ post i ändringsloggen före raderingen. Ett uppdrag med en skickad eller upplå
 upplåsning. **`raderaDel`** (issue 80) raderar en arbetsgivare, kund, tidkod, frånvarotyp eller
 mottagare som inget använder, tar bort den ur mottagarnas mappningar och skriver en post i
 ändringsloggen i samma skrivning; det som används raderas inte (funktionen svarar att det ska
-arkiveras). Alla tre körs som **`tidrapporten-radering`** med rollen Cloud Datastore User, och finns
-bara i drift som de andra funktionerna; i testmiljön svarar knapparna att det inte gick.
+arkiveras). Alla tre körs som **`tidrapporten-radering`** med rollen Cloud Datastore User.
 
 **Före första releasen med tömningen** i Cloud Shell:
 
@@ -249,10 +239,10 @@ bara i drift som de andra funktionerna; i testmiljön svarar knapparna att det i
 **Ångra:** tömningen ångras med filen som laddades ner (Inställningar → Återställ från fil), eller
 med Firestores backup och PITR (avsnittet Backup).
 
-## Budgeten och stoppet i test
+## Budgeten
 
-Beslut 0010 och issue 28. Budgeten **Tidrapporten 100 kr** gäller hela betalkontot, alltså båda
-projekten, med e-postlarm vid 50, 90, 100 och 150 % av faktisk kostnad.
+Beslut 0010 och 0028. Budgeten **Tidrapporten 100 kr** gäller hela betalkontot, med
+e-postlarm vid 50, 90, 100 och 150 % av faktisk kostnad.
 
 ```
 Cloud Billing ──(var 20–30 min)──▶ Pub/Sub-ämnet budget (drift)
@@ -260,31 +250,18 @@ Cloud Billing ──(var 20–30 min)──▶ Pub/Sub-ämnet budget (drift)
                                         ▼
                          funktionen budget (drift, europe-west1)
                          körs som tidrapporten-budget
-                          ├─ från 90 %: skriver system/budget i driftens Firestore
-                          │             → banderollen överst i appen
-                          └─ från 100 %: stänger av betalningen i testprojektet
+                          └─ från 90 %: skriver system/budget i Firestore
+                                        → banderollen överst i appen
 ```
 
-- **Drift stoppas aldrig.** Testprojektets id är det enda funktionen accepterar
-  (`TEST_PROJECT` i `firebase-functions/src/budget.ts`), och `tidrapporten-budget` har ingen
-  betalroll i drift. Provet `test/budget.spec.ts` läser id:na ur `.firebaserc`.
-- **`tidrapporten-budget`** finns bara i driftprojektet och har två roller: Cloud Datastore User
-  i drift och Project Billing Manager i testprojektet. Funktionen pekar ut kontot med
-  `tidrapporten-budget@`, så en driftsättning till test misslyckas.
-- **Fördröjning:** budgetdatan kommer flera timmar sent (Google: ibland över ett dygn), så stoppet
-  är inget exakt tak.
-- **En kostnad i drift kan stoppa test.** Budgeten är gemensam, och det är avsiktligt (beslut 0010).
+- **Inget stoppas automatiskt**, vad det än kostar. Larmen och banderollen är hela skyddet.
+- **`tidrapporten-budget`** har bara rollen Cloud Datastore User.
+- **Fördröjning:** budgetdatan kommer flera timmar sent (Google: ibland över ett dygn).
 - Banderollen visas från 90 % så länge `month` i dokumentet är innevarande månad i svensk tid.
   Funktionen skriver inget under 90 %, så ett gammalt dokument blir liggande men syns inte.
 
-**Slå på betalningen i test igen** när orsaken är åtgärdad eller en ny månad börjat:
-[Billing → Account management](https://console.cloud.google.com/billing)
-→ _Link a project_ → `dagboken-497114`. Funktionen slår aldrig på den själv.
-
-**Loggar** (beslut 0008): funktionen loggar `budget: betalningen avstängd` (info) när den
-stänger av, och `budget: avstängningen misslyckades`, `budget: vägrar stänga av betalningen`,
-`budget: statusen kunde inte skrivas` eller `budget: okänt meddelande` (error). Meddelanden
-under 90 % och upprepade meddelanden efter stoppet loggas inte.
+**Loggar** (beslut 0008): `budget: statusen kunde inte skrivas` och `budget: okänt meddelande`
+(error). Meddelanden under 90 % loggas inte.
 
 **API:er i drift** (påslagna 2026-11-25): Cloud Functions, Cloud Build, Artifact Registry,
 Cloud Run, Eventarc och Cloud Billing.
@@ -302,15 +279,14 @@ inget av detta; den skarpa körningen skriver ut vad som saknas.
 **Authentication** måste vara startat i projektet (Firebase-konsolen → Authentication → Get
 started), annars nekar Firebase varje inloggning med `CONFIGURATION_NOT_FOUND` och appen säger
 "Inloggningen gick inte". Ingen inloggningsmetod behöver slås på; appen loggar in med custom
-token. Startat i test 2026-11-25 och i drift 2026-11-26.
+token. Startat 2026-11-26.
 
 ## Backup
 
-**Daglig backup** (beslut 0018): Firestores schemalagda backuper i test och drift, en om dagen
-med 30 dagars lagringstid, och point-in-time recovery (7 dagar) i drift. Sätts upp en gång per
-projekt i Cloud Shell av projektets ägare:
+**Daglig backup** (beslut 0018): Firestores schemalagda backuper, en om dagen med 30 dagars
+lagringstid, point-in-time recovery (7 dagar) och raderingsskydd på databasen. Sätts upp en gång i
+Cloud Shell av projektets ägare; raden går att köra igen:
 
-    bash scripts/backup.sh test
     bash scripts/backup.sh drift
 
 **De senaste backuperna** (kontrolleras vid varje release; det finns inget larm):
@@ -326,8 +302,11 @@ provat.
       --source-backup=projects/<projekt>/locations/europe-west1/backups/<id> \
       --destination-database=<nytt-namn>
 
-**Provet** återställer den senaste backupen i test, jämför antalet dokument per samling och
-raderar den återställda databasen:
+**Provet** återställer den senaste backupen till en egen databas i drift, jämför antalet dokument
+per samling och raderar den återställda databasen (beslut 0028). Skriptet raderar bara databaser vars
+namn börjar på `aterstallning-prov-`, och startar inte om `(default)` saknar raderingsskydd.
+Mobil- och webbklienter når inte den nya databasen, eftersom en ny databas saknar regler och då
+[nekar allt](https://firebase.google.com/docs/firestore/manage-databases).
 
     bash scripts/backup.sh prova
 
@@ -352,9 +331,9 @@ Nycklarna i `documents` är dokumentens sökvägar under användaren. Tider skri
 och läses tillbaka exakt med `fromJson` i `src/data/export.ts`.
 
 **Återställa en JSON-export** till en tom användare, i Cloud Shell med projektets ägare
-inloggad. Drift kräver dessutom `--drift` och ägarens uttryckliga ok (beslut 0009):
+inloggad, med ägarens uttryckliga ok (beslut 0009):
 
-    node scripts/aterstall.mjs tidrapporten-<datum>.json <uid> test
+    node scripts/aterstall.mjs tidrapporten-<datum>.json <uid> --drift
 
 Skriptet vägrar en användare som redan har data. I appen gör knappen **Återställ från fil** samma
 sak för den inloggade, men lägger bara tillbaka det som saknas och skriver aldrig över
@@ -365,17 +344,14 @@ skill `datasakerhet`.
 ## Claudes tjänstekonto
 
 Claude läser och rättar riktig data med `tools/db/db.ts` (issue 27, beslut 0009, skill `db-access`).
-Kontot `tidrapporten-claude` bor i driftprojektet och har bara **Cloud Datastore User** i båda
-projekten, så att Claude-miljön har en nyckel. Det är skilt från inloggningens, backupens och
-funktionernas konton. Skapas en gång i Cloud Shell av projektens ägare:
+Kontot `tidrapporten-claude` bor i driftprojektet och har bara **Cloud Datastore User**. Det är
+skilt från inloggningens, backupens och funktionernas konton. Skapas en gång i Cloud Shell av projektets ägare:
 
     SA=tidrapporten-claude@device-streaming-5b35f7b8.iam.gserviceaccount.com
     gcloud iam service-accounts create tidrapporten-claude --project=device-streaming-5b35f7b8 \
       --display-name="Claude läser och rättar data"
-    for p in dagboken-497114 device-streaming-5b35f7b8; do
-      gcloud projects add-iam-policy-binding $p --member=serviceAccount:$SA \
-        --role=roles/datastore.user --condition=None
-    done
+    gcloud projects add-iam-policy-binding device-streaming-5b35f7b8 \
+      --member=serviceAccount:$SA --role=roles/datastore.user --condition=None
     gcloud iam service-accounts keys create tidrapporten-claude.json --iam-account=$SA
     base64 -w0 tidrapporten-claude.json; echo
 
@@ -383,9 +359,9 @@ Lägg den långa raden som miljövariabeln `TIDRAPPORTEN_CLAUDE_KEY` i Claude-mi
 (rå JSON går också), och ta sedan bort filen: `shred -u tidrapporten-claude.json`. Nyckeln
 klistras aldrig in i en chatt.
 
-Prova i en ny session: `node tools/db/db.ts stats` (test) ska lista användaren och antalen.
+Prova i en ny session: `node tools/db/db.ts stats --miljo drift` ska lista användaren och antalen.
 
-Nyckeln ger läsning och skrivning av all data i båda projekten. Läcker den: radera den
+Nyckeln ger läsning och skrivning av all data. Läcker den: radera den
 (`gcloud iam service-accounts keys list --iam-account=$SA` och `… keys delete <id>`) och gör en
 ny. Varje rättning står i ändringsloggen med `by: 'claude'`, och verktyget tar en JSON-backup
 före varje skrivning.

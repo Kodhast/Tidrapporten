@@ -13,7 +13,7 @@ En PWA byggd med React, Vite och TypeScript, med Firebase och Cloudflare Pages.
 Kräver Node 24.12 eller senare (`.nvmrc`); Cloud Functions kör Node 24.
 
     npm ci
-    npm run dev        # http://localhost:5173
+    npm run dev        # http://localhost:5173, mot emulatorerna (docs/drift.md)
     npm run verify     # typkontroll, lint och enhetstester med täckning
     npm run test:e2e   # Playwright mot emulatorerna (Java 25; första gången: npx playwright install chromium)
     cd android && ./gradlew assembleProvDebug assembleDriftDebug   # Android-skalet (docs/drift.md → Android-appen)

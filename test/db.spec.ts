@@ -23,30 +23,33 @@ const key = {
 };
 
 describe('parseArgs', () => {
-	it('reads the command, options and flags, with test as the default target', () => {
-		expect(parseArgs(['fix', 'a.json', '--skal', 'Fel tid', '--skriv'])).toMatchObject({
+	it('reads the command, options and flags', () => {
+		expect(
+			parseArgs(['fix', 'a.json', '--skal', 'Fel tid', '--miljo', 'drift', '--skriv'])
+		).toMatchObject({
 			command: 'fix',
 			rest: ['a.json'],
-			options: { skal: 'Fel tid' },
-			target: 'test'
+			options: { skal: 'Fel tid', miljo: 'drift' }
 		});
-		expect(parseArgs(['stats', '--miljo', 'drift']).target).toBe('drift');
 	});
 
-	it('refuses an unknown argument, an option without a value and an unknown target', () => {
+	it('refuses an unknown argument, and an option without a value', () => {
 		expect(() => parseArgs(['stats', '--force'])).toThrow('--force');
 		expect(() => parseArgs(['fix', '--skal'])).toThrow('--skal');
-		expect(() => parseArgs(['stats', '--miljo', 'prod'])).toThrow('test eller drift');
+	});
+
+	it('never reads real data without drift being named', () => {
+		expect(() => parseArgs(['stats'])).toThrow('--miljo drift');
+		expect(() => parseArgs(['stats', '--miljo', 'test'])).toThrow('--miljo drift');
 	});
 });
 
 describe('writeAllowed', () => {
-	it('writes only with --skriv, and in drift only with --drift too', () => {
-		expect(writeAllowed('test', new Set())).toBe(false);
-		expect(writeAllowed('test', new Set(['skriv']))).toBe(true);
-		expect(() => writeAllowed('drift', new Set(['skriv']))).toThrow('--drift');
-		expect(writeAllowed('drift', new Set(['skriv', 'drift']))).toBe(true);
-		expect(writeAllowed('drift', new Set(['drift']))).toBe(false);
+	it('writes only with both --skriv and --drift', () => {
+		expect(writeAllowed(new Set())).toBe(false);
+		expect(() => writeAllowed(new Set(['skriv']))).toThrow('--drift');
+		expect(writeAllowed(new Set(['skriv', 'drift']))).toBe(true);
+		expect(writeAllowed(new Set(['drift']))).toBe(false);
 	});
 });
 
@@ -80,7 +83,7 @@ describe('parseKey', () => {
 	});
 
 	it('is needed for a real project', () => {
-		expect(() => openDatabase('test', {})).toThrow(`${KEY_NAME} saknas`);
+		expect(() => openDatabase({})).toThrow(`${KEY_NAME} saknas`);
 	});
 });
 

@@ -5,8 +5,6 @@ import type { UtcMillis } from './types.ts';
 
 /** From here the app warns and the function writes the status. */
 export const WARNING_PERCENT = 90;
-/** From here the function turns billing off in the test project. Drift is never stopped. */
-export const STOP_PERCENT = 100;
 
 /** `system/budget` in the drift project, as the function writes it. */
 export interface BudgetStatus {

@@ -12,8 +12,8 @@ Huvudsessionen har Mats ok för frågan när den skickar dig.
 ## Regler
 
 - **Bara läsning:** `stats`, `query` och `export`. Kör aldrig `fix`, aldrig `--skriv` och aldrig
-  något annat som skriver, i någon miljö.
-- `--miljo test` om inget annat sagts; `--miljo drift` bara när frågan gäller drift.
+  något annat som skriver.
+- Ange `--miljo drift` i varje kommando; det är den enda miljön (beslut 0028).
 - Skriv aldrig data till repot. En export du behöver läsa lägger du i `/tmp`, och du tar bort den
   när du är klar.
 - Skriv aldrig ut nyckeln eller miljövariabeln `TIDRAPPORTEN_CLAUDE_KEY`.

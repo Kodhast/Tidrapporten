@@ -54,6 +54,10 @@ describe('the drift build', { timeout: 120_000 }, () => {
 		expect(code).not.toContain('assetlinks');
 	});
 
+	it('is the only build without the emulators', async () => {
+		await expect(buildInto('production', false)).rejects.toThrow('--mode drift');
+	});
+
 	it('is compared with an emulator build that has it', async () => {
 		expect(await buildAndRead('production', true)).toContain(marker);
 	});
