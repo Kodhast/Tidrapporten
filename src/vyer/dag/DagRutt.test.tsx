@@ -14,6 +14,7 @@ import {
 	receiverReport,
 	report,
 	scopedReceiver,
+	sickLeave,
 	work
 } from '../../domain/testdata.ts';
 import type { DayPauses } from '../../domain/pauser.ts';
@@ -66,10 +67,12 @@ vi.mock('../../data/periodrapporter.ts', () => ({
 	}
 }));
 
+const noLeaves = vi.hoisted((): unknown[] => []);
 vi.mock('../../data/installningar.ts', () => ({
 	assignmentsPath: 'assignments',
 	absenceTypesPath: 'absenceTypes',
 	freeDaysPath: 'freeDays',
+	sickLeavesPath: 'sickLeaves',
 	codesPath: (id: string) => `assignments/${id}/codes`,
 	watchCollection: (
 		_db: unknown,
@@ -79,6 +82,8 @@ vi.mock('../../data/installningar.ts', () => ({
 		on: (values: unknown[]) => void
 	) => {
 		feeds.collections.set(path, on);
+		// No sick leaves unless a test feeds them.
+		if (path === 'sickLeaves') on(noLeaves);
 		return () => {};
 	}
 }));
@@ -142,6 +147,25 @@ const harness = (online = true) =>
 	render(<DagRutt db={{} as Firestore} uid="testperson-1" date={DAY} online={online} />);
 
 describe('DagRutt', () => {
+	it('shows a sick leave’s time, sums it, and opens the leave from it (issue 187)', async () => {
+		harness();
+		feed([work(DAY, '08:00', '12:00')]);
+		act(() =>
+			feeds.collections.get('sickLeaves')!([
+				sickLeave({
+					employerId: null,
+					assignmentId: 'a1',
+					from: DAY,
+					steps: [{ from: DAY, percent: 50, weekdays: [240, 240, 240, 240, 240] }]
+				})
+			])
+		);
+		expect(screen.getByText('Sjukskrivning 50 %')).toBeTruthy();
+		expect(document.querySelector('.summa')!.textContent).toContain('8 h');
+		await userEvent.click(screen.getByRole('button', { name: /Sjukskrivning 50 %/ }));
+		expect(location.hash).toBe('#/sjuk/s1');
+	});
+
 	it('offers the rest of the standard day on a begun day and adds it (issue 117)', async () => {
 		harness();
 		feed(

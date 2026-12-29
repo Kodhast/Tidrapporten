@@ -1,8 +1,19 @@
 // Listeners the views share: the codes and the receivers of every assignment, and the time.
 import type { Firestore } from 'firebase/firestore';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { codeCodec, legacyReceiverCodec, receiverCodec, type Codec } from '../data/dokument.ts';
-import { codesPath, receiversPath, watchCollection } from '../data/installningar.ts';
+import {
+	codeCodec,
+	legacyReceiverCodec,
+	receiverCodec,
+	sickLeaveCodec,
+	type Codec
+} from '../data/dokument.ts';
+import {
+	codesPath,
+	receiversPath,
+	sickLeavesPath,
+	watchCollection
+} from '../data/installningar.ts';
 import { scopedReceiversPath, watchPeriodReports } from '../data/periodrapporter.ts';
 import type { LockSource } from '../domain/lasning.ts';
 import type {
@@ -12,6 +23,7 @@ import type {
 	LegacyReport,
 	Receiver,
 	Report,
+	SickLeave,
 	TimeCode,
 	UtcMillis
 } from '../domain/types.ts';
@@ -54,6 +66,28 @@ export const useCodes = (db: Firestore, uid: Id, assignmentIds: readonly Id[]) =
 /** The receivers of every assignment, by assignment id. */
 export const useReceivers = (db: Firestore, uid: Id, assignmentIds: readonly Id[]) =>
 	usePerAssignment<LegacyReceiver>(db, uid, assignmentIds, receiversPath, legacyReceiverCodec);
+
+/**
+ * The sick leaves (ADR 0025), whose days every view that counts time adds with `withSickLeaves`;
+ * null until they have come. A failed read gives none rather than a view that waits, and `onError`
+ * says that something is missing.
+ */
+export const useSickLeaves = (db: Firestore, uid: Id, onError?: () => void): SickLeave[] | null => {
+	const [leaves, setLeaves] = useState<SickLeave[] | null>(null);
+	const failed = useRef(onError);
+	useEffect(() => {
+		failed.current = onError;
+	});
+	useEffect(
+		() =>
+			watchCollection(db, uid, sickLeavesPath, sickLeaveCodec, setLeaves, undefined, () => {
+				setLeaves((known) => known ?? []);
+				failed.current?.();
+			}),
+		[db, uid]
+	);
+	return leaves;
+};
 
 /** The receivers on the top level and their reports per period (ADR 0024). */
 export interface PeriodData {

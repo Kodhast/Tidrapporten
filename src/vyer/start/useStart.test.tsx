@@ -9,6 +9,7 @@ import type { Firestore } from 'firebase/firestore';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	absenceTypes,
+	absentAllDay,
 	assignment,
 	at,
 	code,
@@ -16,6 +17,7 @@ import {
 	receiverReport,
 	report,
 	scopedReceiver,
+	sickLeave,
 	work
 } from '../../domain/testdata.ts';
 import { NO_PAUSES, type DayPauses } from '../../domain/pauser.ts';
@@ -77,10 +79,12 @@ vi.mock('../../data/periodrapporter.ts', () => ({
 	}
 }));
 
+const noLeaves = vi.hoisted((): unknown[] => []);
 vi.mock('../../data/installningar.ts', () => ({
 	assignmentsPath: 'assignments',
 	absenceTypesPath: 'absenceTypes',
 	freeDaysPath: 'freeDays',
+	sickLeavesPath: 'sickLeaves',
 	employersPath: 'employers',
 	codesPath: (id: string) => `assignments/${id}/codes`,
 	receiversPath: (id: string) => `assignments/${id}/receivers`,
@@ -92,6 +96,8 @@ vi.mock('../../data/installningar.ts', () => ({
 		on: (values: unknown[]) => void
 	) => {
 		listeners.collections.set(path, on);
+		// No sick leaves unless a test feeds them.
+		if (path === 'sickLeaves') on(noLeaves);
 		return () => {};
 	}
 }));
@@ -142,6 +148,9 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
+/** The same in every render, as in the app: another one starts the listeners again. */
+const db = {} as Firestore;
+
 function Harness({
 	online = true,
 	shortcut = null
@@ -149,7 +158,7 @@ function Harness({
 	online?: boolean;
 	shortcut?: PendingShortcut | null;
 }) {
-	const start = useStart({} as Firestore, 'testperson-1', online, null, shortcut);
+	const start = useStart(db, 'testperson-1', online, null, shortcut);
 	return (
 		<>
 			{start.view}
@@ -1178,6 +1187,59 @@ describe('the overview', () => {
 		await u.click(screen.getByRole('button', { name: 'Flex +1,0 h' }));
 		const sheet = screen.getByRole('dialog', { name: 'Flex' });
 		expect(sheet.textContent).toContain('Veckan 18 h 42 min av 40 h, +1,0 h');
+	});
+
+	describe('in a sick leave (issue 187)', () => {
+		// Wednesday 2026-11-25: half the day sick.
+		const leave = sickLeave({
+			employerId: null,
+			assignmentId: 'a1',
+			from: '2026-11-25',
+			steps: [{ from: '2026-11-25', percent: 50, weekdays: [240, 240, 240, 240, 240] }]
+		});
+		const feedLeave = (values: Parameters<typeof feed>[0], leaves = [leave]) => {
+			feed({ assignments: [weekly], ...values });
+			act(() => listeners.collections.get('sickLeaves')!(leaves));
+		};
+
+		it('counts the sick time and shows it as a row that opens the leave', async () => {
+			render(<Harness />);
+			feedLeave({ timer: running(at('2026-11-25', '08:47')) });
+			expect(screen.getByText('5 h av 8 h idag')).toBeTruthy();
+			expect(screen.getByText('Sjukskrivning 50 %')).toBeTruthy();
+			expect(screen.queryByText(/mer än schemat/)).toBeNull();
+			await user().click(screen.getByRole('button', { name: /Sjukskrivning 50 %/ }));
+			expect(location.hash).toBe('#/sjuk/s1');
+		});
+
+		it('warns when the work passes the schedule', () => {
+			render(<Harness />);
+			feedLeave({ entries: [work('2026-11-25', '04:30', '09:30')] });
+			expect(screen.getByText('1 h mer än schemat')).toBeTruthy();
+			expect(
+				screen.getByText(
+					'Du har jobbat 5 h, och sjukskrivningen räknar med 4 h idag. Flexen ökar med 1 h.'
+				)
+			).toBeTruthy();
+		});
+
+		it('leads from a sick day to a new leave, and to the leave on a day without sick time', () => {
+			render(<Harness />);
+			const sick = { ...absentAllDay('2026-11-25', 'sjukdom'), assignmentId: 'a1' };
+			feedLeave({ entries: [sick] }, []);
+			expect(screen.getByRole('link', { name: 'Sjuk längre än idag?' }).getAttribute('href')).toBe(
+				'#/sjuk/ny/2026-11-25'
+			);
+			const off = {
+				...leave,
+				steps: [{ ...leave.steps[0]!, weekdays: [null, null, 0, null, null] }]
+			};
+			feedLeave({ entries: [] }, [off]);
+			expect(screen.queryByText('Sjuk längre än idag?')).toBeNull();
+			expect(screen.getByRole('link', { name: 'Visa sjukskrivningen' }).getAttribute('href')).toBe(
+				'#/sjuk/s1'
+			);
+		});
 	});
 
 	it('marks today’s gap as a pause', async () => {

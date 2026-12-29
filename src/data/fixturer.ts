@@ -10,6 +10,7 @@ import {
 	receiverReport,
 	report,
 	scopedReceiver,
+	sickLeave,
 	work
 } from '../domain/testdata.ts';
 import type { ChangeLogEntry, Settings, Timer } from '../domain/types.ts';
@@ -31,6 +32,7 @@ import {
 	receiverCodec,
 	reportCodec,
 	settingsCodec,
+	sickLeaveCodec,
 	timerCodec
 } from './dokument.ts';
 
@@ -212,6 +214,26 @@ export const roundTrips: [string, Codec<never>, unknown, string, string?][] = [
 			kind: 'lunch'
 		},
 		'timer-1795604400000'
+	],
+	[
+		'sick leave',
+		sickLeaveCodec as Codec<never>,
+		sickLeave({
+			to: '2027-02-28',
+			steps: [
+				{ from: '2027-01-11', percent: 100, weekdays: [null, null, null, null, null] },
+				{ from: '2027-01-25', percent: 50, weekdays: [null, null, 240, 0, 0] }
+			],
+			exceptDates: ['2027-02-01'],
+			lastChangeId: 'logg-3'
+		}),
+		's1'
+	],
+	[
+		'sick leave of an assignment',
+		sickLeaveCodec as Codec<never>,
+		sickLeave({ id: 's2', employerId: null, assignmentId: 'a1' }),
+		's2'
 	],
 	[
 		'draft report',

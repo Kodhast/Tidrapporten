@@ -20,6 +20,7 @@ import { watchTimer } from '../../data/timer.ts';
 import { freeDaysByDate } from '../../domain/helgdagar.ts';
 import { periodReportId } from '../../domain/periodforslag.ts';
 import { periodProblem, suggestedEnd } from '../../domain/rapportperiod.ts';
+import { withSickLeaves } from '../../domain/sjukskrivning.ts';
 import { addDays } from '../../domain/tid.ts';
 import type {
 	AbsenceType,
@@ -32,10 +33,11 @@ import type {
 	IsoDate,
 	Receiver,
 	Report,
+	SickLeave,
 	TimeCode,
 	Timer
 } from '../../domain/types.ts';
-import { useCodes, usePeriodData } from '../lyssnare.ts';
+import { useCodes, usePeriodData, useSickLeaves } from '../lyssnare.ts';
 
 export interface PeriodData {
 	receiver: Receiver;
@@ -50,7 +52,9 @@ export interface PeriodData {
 	customers: Customer[];
 	absenceTypes: AbsenceType[];
 	freeDays: ReturnType<typeof freeDaysByDate>;
+	/** The period's entries, with the sick leaves' days in it. */
 	entries: Entry[];
+	sickLeaves: SickLeave[];
 	breaks: Break[];
 	timer: Timer | null;
 }
@@ -91,6 +95,7 @@ export function useRapportera(db: Firestore, uid: Id, receiverId: Id, from: IsoD
 	useEffect(() => watchCollection(db, uid, freeDaysPath, freeDayCodec, setFreeDays), [db, uid]);
 	useEffect(() => watchTimer(db, uid, setTimer, () => setTimer(null)), [db, uid]);
 	const periods = usePeriodData(db, uid, fail);
+	const sickLeaves = useSickLeaves(db, uid, fail);
 	const codes = useCodes(
 		db,
 		uid,
@@ -127,12 +132,14 @@ export function useRapportera(db: Firestore, uid: Id, receiverId: Id, from: IsoD
 		!customers ||
 		!absenceTypes ||
 		!freeDays ||
+		!sickLeaves ||
 		timer === undefined ||
 		entries?.key !== key ||
 		breaks?.key !== key ||
 		!known
 	)
 		return { data: null, failed };
+	const days = freeDaysByDate(freeDays);
 	return {
 		data: {
 			receiver,
@@ -144,8 +151,9 @@ export function useRapportera(db: Firestore, uid: Id, receiverId: Id, from: IsoD
 			codes,
 			customers,
 			absenceTypes,
-			freeDays: freeDaysByDate(freeDays),
-			entries: entries.value,
+			freeDays: days,
+			entries: withSickLeaves(entries.value, sickLeaves, { assignments, freeDays: days }, to, from),
+			sickLeaves,
 			breaks: breaks.value,
 			timer
 		},

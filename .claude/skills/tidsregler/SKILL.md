@@ -66,6 +66,20 @@ ett uppdrag vars norm redan är fylld den dagen får ingen. Går timern över mi
 startade.
 Exempel: arbete 08:00–11:00 av 8 h ger 5 h sjuk; 4:53 över två uppdrag på 50 % ger 2:38 och 2:15.
 
+**Sjukskrivning** (`sjukskrivning.ts`, beslut 0025): `withSickLeaves` gör dokumentet till poster för
+de dagar som visas. **Allt som läser tidposter och räknar eller visar tid går genom den**; det som
+skrivs räknas på de sparade (`storedOnly`).
+
+- Dagens sjuktid = schemats tid för veckodagen, högst dagens norm, delad med `shareByNorm`. `null` är
+  hela dagen. Ingen på lediga dagar, helger och `exceptDates`. En egen sjukpost ersätter den.
+- Graden är vad ägaren valt; schemat avgör tiden. 50 % av 8 h: 4 h varje dag, eller mån och tis hela
+  och ons 4 h.
+- Arbete utöver schemat (`overSchedule`): sjuk 4 h och arbete 5 h av 8 h ger +1 h i flexen och en
+  varning.
+- Dag 8 (intyg) räknas från sjukskrivningens första dag. Dag 14 (`lastSickPayDate`) räknar in tidigare
+  sjukperioder med högst fem dagar emellan: sjuk till 19:e och igen 24:e fortsätter, 25:e börjar om.
+  Källorna är inte eniga om gränsdagen.
+
 En frånvarotyp som inte finns i listan räknas som `fillsNorm`. Hel dags frånvaro på en ledig
 dag ger 0.
 
@@ -78,8 +92,8 @@ uppdraget arbetsgivare, läggs frånvaron på det valda uppdraget.
 
 - **Öppen vecka** (första mottagarens rapport saknas eller är `draft`): faktisk tid minus normen
   hittills. Dagar före i dag har hela sin norm; i dag har normen bara upp till den faktiska
-  tiden (`min(norm, faktisk)`), så i dag kan ge plus men inte minus. Dagar efter i dag har ingen
-  norm.
+  tiden (`min(norm, faktisk)`), så i dag kan ge plus men inte minus. Dagar efter i dag räknas inte
+  alls, varken norm eller tid: inlagd semester eller sjuktid är inget plus i förväg.
 - **Skickad vecka** (första mottagarens rapport `sent` eller `unlocked`): faktisk tid minus
   rapporterad tid.
 - **Första mottagaren** = mottagaren med lägst `position`, även om den är arkiverad, så att en

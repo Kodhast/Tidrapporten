@@ -16,6 +16,7 @@ import type {
 	Receiver,
 	Report,
 	ReportStatus,
+	SickLeave,
 	TimeCode,
 	UtcMillis
 } from './types.ts';
@@ -112,6 +113,23 @@ export const absentFor = (date: IsoDate, minutes: number, absenceTypeId: Id): En
 	...absentAllDay(date, absenceTypeId),
 	time: { kind: 'duration', date, minutes }
 });
+
+/** A sick leave at the employer (ADR 0025), whole days from Monday 2027-01-11 until further notice. */
+export const sickLeave = (overrides: Partial<SickLeave> = {}): SickLeave => {
+	const from = overrides.from ?? '2027-01-11';
+	return {
+		id: 's1',
+		employerId: 'g1',
+		assignmentId: null,
+		absenceTypeId: 'sjukdom',
+		from,
+		to: null,
+		steps: [{ from, percent: 100, weekdays: [null, null, null, null, null] }],
+		exceptDates: [],
+		lastChangeId: null,
+		...overrides
+	};
+};
 
 export const receiver = (overrides: Partial<LegacyReceiver> = {}): LegacyReceiver => ({
 	id: 'r1',

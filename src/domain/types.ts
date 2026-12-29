@@ -125,6 +125,26 @@ export interface Entry {
 	note: string; // at most 500 characters
 }
 
+/** A step of a sick leave (ADR 0025): the grade from a day on, and the sick time per weekday. */
+export interface SickLeaveStep {
+	from: IsoDate; // the first step starts on the leave's `from`
+	percent: number; // 1–100, as chosen; the weekdays decide the time
+	weekdays: (Minutes | null)[]; // Monday to Friday, null = the whole day
+}
+
+/** A sick leave (ADR 0025). Its days are no entries of their own: `withSickLeaves` works them out. */
+export interface SickLeave {
+	id: Id;
+	employerId: Id | null;
+	assignmentId: Id | null; // set only when employerId is null
+	absenceTypeId: Id;
+	from: IsoDate;
+	to: IsoDate | null; // null = until further notice
+	steps: SickLeaveStep[]; // sorted by `from`, edge to edge
+	exceptDates: IsoDate[]; // days that keep their other absence
+	lastChangeId: Id | null;
+}
+
 /** A pause on the timer (issue 95): what the owner pressed. */
 export type PauseKind = 'lunch' | 'errand';
 

@@ -17,6 +17,7 @@ export type Route =
 	| { view: 'arbetsgivare'; id: Id | null } // null: a new employer
 	| { view: 'kund'; id: Id | null } // null: a new customer
 	| { view: 'dag'; date: IsoDate }
+	| { view: 'sjuk'; id: Id | null; date?: IsoDate } // a sick leave (ADR 0025); null: a new one, from the date
 	| { view: 'vecka'; week: IsoWeek | null } // null: the current week
 	| { view: 'underlag'; week: IsoWeek } // the basis for a week, for printing (issue 25)
 	| { view: 'rapportera'; receiverId: Id; from: IsoDate } // the guide for a period (ADR 0024)
@@ -53,6 +54,8 @@ export const parseRoute = (hash: string): Route => {
 	if (path === '/installningar/paminnelser') return { view: 'paminnelser' };
 	const day = /^\/dag\/(\d{4}-\d{2}-\d{2})$/.exec(path);
 	if (day && isValidDate(day[1]!)) return { view: 'dag', date: day[1]! };
+	const sick = /^\/sjuk\/ny\/(\d{4}-\d{2}-\d{2})$/.exec(path);
+	if (sick && isValidDate(sick[1]!)) return { view: 'sjuk', id: null, date: sick[1]! };
 	if (path === '/vecka') return { view: 'vecka', week: null };
 	let m = new RegExp(`^/vecka/${WEEK}/sammanfattning$`).exec(path);
 	if (m && isValidWeek(`${m[1]}-W${m[2]}`)) {
@@ -70,6 +73,8 @@ export const parseRoute = (hash: string): Route => {
 			transcript: m[5] !== undefined
 		};
 	}
+	m = new RegExp(`^/sjuk/${ID}$`).exec(path);
+	if (m) return { view: 'sjuk', id: m[1] === 'ny' ? null : m[1]! };
 	m = new RegExp(`^/rapportera/${ID}/(\\d{4}-\\d{2}-\\d{2})$`).exec(path);
 	if (m && isValidDate(m[2]!)) return { view: 'rapportera', receiverId: m[1]!, from: m[2]! };
 	m = new RegExp(`^/underlag/${WEEK}$`).exec(path);
@@ -105,6 +110,8 @@ export const href = (route: Route): string => {
 			return `#/installningar/${route.view}/${route.id ?? 'ny'}`;
 		case 'dag':
 			return `#/dag/${route.date}`;
+		case 'sjuk':
+			return `#/sjuk/${route.id ?? 'ny'}${route.id === null && route.date ? `/${route.date}` : ''}`;
 		case 'vecka':
 			return route.week ? `#/vecka/${route.week}` : '#/vecka';
 		case 'underlag':
@@ -167,6 +174,16 @@ export const goBackTo = (parent: Route) => {
 export const goBackOrHome = () => {
 	const previous = previousRoute();
 	if (previous && isTab(previous)) history.back();
+	else location.replace(href({ view: 'idag' }));
+};
+
+/**
+ * The back arrow of a view that opens from several others (a sick leave: from Idag, a day or the
+ * basis for a week): back to the one it was opened from, otherwise Idag without a new entry.
+ */
+export const goBackToOpener = (openers: readonly Route['view'][]) => {
+	const previous = previousRoute();
+	if (previous && openers.includes(previous.view)) history.back();
 	else location.replace(href({ view: 'idag' }));
 };
 

@@ -130,7 +130,8 @@ export interface WeekFlexInput {
 /**
  * Flex for one week. Sent (first receiver's report `sent` or `unlocked`): actual minus reported.
  * Open: actual minus the norm so far, where days before today count their whole norm and today
- * counts its norm only up to the actual time. The days of `closedDays` are left out of both.
+ * counts its norm only up to the actual time. Days after today count in neither, so that absence
+ * ahead (vacation, a sick leave) is no plus until its day. The days of `closedDays` are left out of both.
  */
 export const weekFlex = ({
 	assignment,
@@ -152,8 +153,11 @@ export const weekFlex = ({
 		);
 		return actualOn(days, dates) - reported;
 	}
-	const actual = actualOn(days, dates);
 	const today = dateOf(now);
+	const actual = actualOn(
+		days,
+		dates.filter((date) => date <= today)
+	);
 	const normSoFar = dates.reduce((sum, date) => {
 		if (date > today) return sum;
 		const norm = normMinutes(assignment, date, freeDays);

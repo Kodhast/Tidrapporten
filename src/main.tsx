@@ -16,6 +16,7 @@ import { savePendingPairing, takePairing } from './firebase/android';
 import { takeShellVersion } from './firebase/skal';
 import { finishSignIn } from './firebase/auth';
 import { DagRutt } from './vyer/dag/DagRutt';
+import { SjukRutt } from './vyer/sjuk/SjukRutt';
 import { APP_VERSION, KontoProvider, NyVersion, Snackbar } from './vyer/konto';
 import { InstallningarRutt } from './vyer/installningar/InstallningarRutt';
 import { PaminnelserRutt } from './vyer/installningar/PaminnelserRutt';
@@ -136,6 +137,15 @@ function Root() {
 				settings={
 					route.view === 'dag' ? (
 						<DagRutt db={db} uid={shownUid} date={route.date} online={online} />
+					) : route.view === 'sjuk' ? (
+						<SjukRutt
+							key={route.id ?? `ny-${route.date ?? ''}`}
+							db={db}
+							uid={shownUid}
+							id={route.id}
+							date={route.date}
+							online={online}
+						/>
 					) : route.view === 'vecka' ? (
 						<VeckaRutt db={db} uid={shownUid} week={route.week} />
 					) : route.view === 'sammanfattning' ? (

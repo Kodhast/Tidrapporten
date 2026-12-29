@@ -39,7 +39,7 @@ export async function deleteAssignment(uid: string, assignmentId: string): Promi
 	const assignment = user.collection('assignments').doc(assignmentId);
 	const snapshot = await assignment.get();
 	if (!snapshot.exists) throw new RefusedDelete('Uppdraget finns inte.');
-	const [entries, reports, timer, closed, scoped] = await Promise.all([
+	const [entries, reports, timer, closed, scoped, leaves] = await Promise.all([
 		user.collection('entries').where('assignmentId', '==', assignmentId).get(),
 		user.collection('reports').where('assignmentId', '==', assignmentId).get(),
 		user.collection('state').doc('timer').get(),
@@ -53,7 +53,8 @@ export async function deleteAssignment(uid: string, assignmentId: string): Promi
 			.collection('receivers')
 			.where('scope', '==', { kind: 'assignment', id: assignmentId })
 			.limit(1)
-			.get()
+			.get(),
+		user.collection('sickLeaves').where('assignmentId', '==', assignmentId).limit(1).get()
 	]);
 	// Not in one transaction with the deletion: a week sent from another device in the moment
 	// between is deleted too. Accepted for one owner; a transaction would cap the size.
@@ -63,6 +64,9 @@ export async function deleteAssignment(uid: string, assignmentId: string): Promi
 		throw new RefusedDelete('Uppdraget har skickade rapporter. Arkivera det i stället.');
 	// A receiver's scope never changes (ADR 0024), so it would point at nothing for good.
 	if (!scoped.empty) throw new RefusedDelete('Uppdraget har en mottagare. Arkivera det i stället.');
+	// A sick leave on the assignment alone (ADR 0025) would point at nothing.
+	if (!leaves.empty)
+		throw new RefusedDelete('Uppdraget har en sjukskrivning. Arkivera det i stället.');
 	const before = { ...snapshot.data() };
 	for (const meta of ['schemaVersion', 'createdAt', 'updatedAt']) delete before[meta];
 	const now = FieldValue.serverTimestamp();
@@ -184,6 +188,12 @@ export async function deletePart(uid: string, part: Part): Promise<number> {
 					)
 				)
 					throw new RefusedDelete(`${name} har en mottagare. Arkivera i stället.`);
+				if (
+					part.kind === 'employer' &&
+					!(await tx.get(user.collection('sickLeaves').where('employerId', '==', part.id).limit(1)))
+						.empty
+				)
+					throw new RefusedDelete(`${name} har en sjukskrivning. Arkivera i stället.`);
 				for (const r of await receiversOf(assignments.docs.map((a) => a.id))) {
 					const party = r.get('party') as { kind?: string; id?: string } | null | undefined;
 					if (party?.kind === part.kind && party.id === part.id)
@@ -204,7 +214,14 @@ export async function deletePart(uid: string, part: Part): Promise<number> {
 						.find((a) => a.id === part.assignmentId)
 						?.get('standardDay')
 						?.some((slot: { codeId?: string }) => slot.codeId === part.id);
-				if (!used.empty || onTimer || inStandardDay) throw new RefusedDelete(archive);
+				const onLeave =
+					part.kind === 'absenceType' &&
+					!(
+						await tx.get(
+							user.collection('sickLeaves').where('absenceTypeId', '==', part.id).limit(1)
+						)
+					).empty;
+				if (!used.empty || onTimer || inStandardDay || onLeave) throw new RefusedDelete(archive);
 				const scope =
 					part.kind === 'code' ? [part.assignmentId] : assignments.docs.map((a) => a.id);
 				for (const r of [...(await receiversOf(scope)), ...scoped.docs]) {

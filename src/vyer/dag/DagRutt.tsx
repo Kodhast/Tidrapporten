@@ -31,6 +31,7 @@ import {
 	timerBreak,
 	type DayPauses
 } from '../../domain/pauser.ts';
+import { withSickLeaves } from '../../domain/sjukskrivning.ts';
 import {
 	standardDayPauses,
 	standardDayRest,
@@ -55,7 +56,7 @@ import type {
 	LegacyReport,
 	Timer
 } from '../../domain/types.ts';
-import { useCodes, useLocks, useNow } from '../lyssnare.ts';
+import { useCodes, useLocks, useNow, useSickLeaves } from '../lyssnare.ts';
 import { replaceRoute } from '../rutter.ts';
 import { DagVy } from './DagVy';
 import { useIntervallArk } from './useIntervallArk';
@@ -114,7 +115,18 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 		(assignments ?? []).map((a) => a.id)
 	);
 
-	const entries = day?.date === date ? day.entries.filter((e) => isOnDay(e, date)) : null;
+	const leaves = useSickLeaves(db, uid, fail);
+	// The day's entries and a sick leave's time on it (ADR 0025).
+	const entries =
+		day?.date === date && leaves !== null && assignments !== null && freeDays !== null
+			? withSickLeaves(
+					day.entries.filter((e) => isOnDay(e, date)),
+					leaves,
+					{ assignments, freeDays: freeDaysByDate(freeDays) },
+					date,
+					date
+				)
+			: null;
 	const weekReports = reports?.week === week ? reports.values : null;
 	const { locks: knownReports } = useLocks(db, uid, weekReports, assignments, fail);
 	const loading = entries === null || assignments === null || knownReports === null;
@@ -144,6 +156,7 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 		assignments: assignments ?? [],
 		codes,
 		absenceTypes,
+		sickLeaves: leaves ?? [],
 		// With the running timer's time, as on the start page: the day's rest is counted from it.
 		entries: day?.date === date ? [...day.entries, ...(running ? [running] : [])] : [],
 		runningId: running?.id ?? null,

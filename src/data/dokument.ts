@@ -29,6 +29,8 @@ import type {
 	ReportOverride,
 	ReportSnapshot,
 	Settings,
+	SickLeave,
+	SickLeaveStep,
 	StandardDaySlot,
 	TimeCode,
 	Timer
@@ -211,6 +213,35 @@ export const entryCodec: Codec<Entry> = {
 		subject: subjectFromData(d.subject),
 		time: timeFromData(d.time),
 		note: str(d.note)
+	})
+};
+
+const sickLeaveStep = (value: unknown): SickLeaveStep => {
+	const s = asRecord(value);
+	const days = list(s.weekdays);
+	return {
+		from: str(s.from),
+		percent: int(s.percent, 100),
+		// A missing or malformed day is no sick time: null means the whole day only when stored.
+		weekdays: Array.from({ length: 5 }, (_, i) => (days[i] === null ? null : int(days[i])))
+	};
+};
+
+/** A sick leave (ADR 0025). A logged write sets lastChangeId, as for the settings. */
+export const sickLeaveCodec: Codec<SickLeave> = {
+	toData: (value) => without(value, 'id'),
+	fromData: (id, d) => ({
+		id,
+		employerId: strOrNull(d.employerId),
+		assignmentId: strOrNull(d.assignmentId),
+		absenceTypeId: str(d.absenceTypeId),
+		from: str(d.from),
+		to: strOrNull(d.to),
+		steps: list(d.steps)
+			.map(sickLeaveStep)
+			.sort((a, b) => a.from.localeCompare(b.from)),
+		exceptDates: list(d.exceptDates).filter((date) => typeof date === 'string'),
+		lastChangeId: strOrNull(d.lastChangeId)
 	})
 };
 

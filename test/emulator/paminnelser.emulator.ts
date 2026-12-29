@@ -11,7 +11,8 @@ import {
 	legacyReceiverCodec,
 	legacyReportCodec,
 	receiverCodec,
-	reportCodec
+	reportCodec,
+	sickLeaveCodec
 } from '../../src/data/dokument.ts';
 import {
 	assignment,
@@ -19,7 +20,8 @@ import {
 	receiver,
 	receiverReport,
 	report,
-	scopedReceiver
+	scopedReceiver,
+	sickLeave
 } from '../../src/domain/testdata.ts';
 import { EMULATOR_HOST, EMULATOR_PORTS, EMULATOR_PROJECT_ID } from '../../src/firebase/config.ts';
 
@@ -71,6 +73,24 @@ describe('the reminder function against Firestore', () => {
 			'timerRunning_2026-11-26': now
 		});
 		expect(await runReminders(at('2026-11-26', '19:20'), effects)).toBe(0);
+	});
+
+	it('counts a sick leave’s whole day as seen to, and its half as a workday (ADR 0025)', async () => {
+		await put('assignments/a1', assignmentCodec.toData(assignment({ employerId: 'g1' })));
+		await put('devices/d1', { fcmToken: 'token-1', label: 'Chrome på Android' });
+		const leave = sickLeave({ from: '2026-09-21' });
+		await put('sickLeaves/s1', sickLeaveCodec.toData(leave));
+		const send = vi.fn<ReminderEffects['send']>(async () => []);
+		const effects = { ...reminderEffects, send, info: vi.fn(), error: vi.fn() };
+		const titles = () => send.mock.calls.map(([, notice]) => notice.title);
+		// Tuesday 29 September in the morning.
+		await runReminders(at('2026-09-29', '09:35'), effects);
+		expect(titles()).not.toContain('Ingen timer igång');
+		const half = [{ from: '2026-09-21', percent: 50, weekdays: [240, 240, 240, 240, 240] }];
+		await put('sickLeaves/s1', sickLeaveCodec.toData({ ...leave, steps: half }));
+		await runReminders(at('2026-09-30', '09:35'), effects);
+		expect(effects.error).not.toHaveBeenCalled();
+		expect(titles()).toContain('Ingen timer igång');
 	});
 
 	it('reminds of a period on its last workday, with both kinds of report in the collection (ADR 0024)', async () => {

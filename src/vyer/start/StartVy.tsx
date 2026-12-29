@@ -17,6 +17,7 @@ import type { CodeColour, WheelArc } from '../../domain/hjul.ts';
 import type { Span } from '../../domain/intervall.ts';
 import { billingLabel, type Billing } from '../../domain/debitering.ts';
 import { flexLabel, isFlexNegative, type Overview } from '../../domain/oversikt.ts';
+import type { OverSchedule } from '../../domain/sjukskrivning.ts';
 import { isoWeekOf } from '../../domain/tid.ts';
 import {
 	choiceNames,
@@ -80,6 +81,10 @@ export interface StartVyProps {
 	day?: StartDay | null;
 	/** The colour of the code the chip shows. */
 	chipColour?: CodeColour | null;
+	/** Work beyond a sick leave's schedule today (issue 187); null when there is none. */
+	over?: OverSchedule | null;
+	/** The link to today's sick leave, or to a new one from a sick day (issue 187). */
+	sickLink?: { text: string; href: string } | null;
 	onPause?: (gap: Span) => void;
 	onFill?: (gap: Span) => void;
 	/** A press on the running timer's row: the dialog that moves its start (issue 78). */
@@ -158,6 +163,8 @@ export function StartVy({
 	billing = null,
 	day = null,
 	chipColour = null,
+	over = null,
+	sickLink = null,
 	onPause = () => {},
 	onFill = () => {},
 	onMoveStart,
@@ -225,6 +232,14 @@ export function StartVy({
 					/>
 				)}
 				{banner}
+				{over && (
+					<Notice
+						tone="ton-varning"
+						icon={<WarningIcon />}
+						title={`${minutesLabel(over.extra)} mer än schemat`}
+						detail={`Du har jobbat ${minutesLabel(over.worked)}, och sjukskrivningen räknar med ${minutesLabel(over.expected)} idag. Flexen ökar med ${minutesLabel(over.extra)}.`}
+					/>
+				)}
 				{loading ? null : groups.length === 0 && !timer ? (
 					<EmptyState
 						icon={<WorkIcon />}
@@ -314,6 +329,13 @@ export function StartVy({
 								onOpenPause={onOpenPause}
 								onDelete={onDelete}
 							/>
+						)}
+						{sickLink && (
+							<div className="knapprad centrerad">
+								<a className={buttonClass({ variant: 'text' })} href={sickLink.href}>
+									{sickLink.text}
+								</a>
+							</div>
 						)}
 						<div className="knapprad isar">
 							{onAdd && (

@@ -2,6 +2,7 @@
 // receiver, the intervals day by day and the week's changes, shown on screen and printed through
 // the browser. Each row day by day opens the day view's sheet (issue 102). Gets plain values;
 // UnderlagRutt connects it to Firestore.
+import { isDerived } from '../../domain/sjukskrivning.ts';
 import { Button, Notice, PeriodPicker, Pill, Row, TopBar } from '@kodhast/web-ui-react';
 import { dayName, minutesLabel, spanLabel } from '../../domain/dag.ts';
 import { flexLabel } from '../../domain/oversikt.ts';
@@ -150,11 +151,13 @@ export function UnderlagVy(props: UnderlagVyProps) {
 													})}
 													title={
 														<span className="tabular">
-															{row.kind === 'allDay'
-																? 'Hela dagen'
-																: row.kind === 'duration'
-																	? 'Resten av dagen'
-																	: spanLabel(row)}
+															{isDerived(row.entry)
+																? 'Sjuk'
+																: row.kind === 'allDay'
+																	? 'Hela dagen'
+																	: row.kind === 'duration'
+																		? 'Resten av dagen'
+																		: spanLabel(row)}
 														</span>
 													}
 													subtitle={[props.describe(row.entry), row.entry.note]

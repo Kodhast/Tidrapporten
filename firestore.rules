@@ -42,6 +42,11 @@ rules_version = '2';
 // pauses/{day}: only the common fields; no longer written, read for days without breaks (ADR 0022)
 // breaks/{id}: start, end timestamp, 0 < end − start ≤ 24 h, start between 2020-01-01 and a year
 //   from now, kind 'lunch'|'errand'|'other' (ADR 0022). Not locked and not logged: never time.
+// sickLeaves/{id} (ADR 0025): employerId id|null, assignmentId id|null (exactly one of them set),
+//   absenceTypeId id, from day, to day|null (not before from), steps list 1–50, exceptDates list
+//   ≤ 400, lastChangeId string. Every create and update is logged, as the settings below; the
+//   reason may be empty here, and that a sent day needs one is checked by the app, as are two
+//   leaves that overlap.
 // reports/{assignmentId_receiverId_week}: assignmentId, receiverId, week, status
 //   'draft'|'sent'|'unlocked', mode, lines list ≤ 100, snapshot map|null (set when sent),
 //   lastChangeId string|null. The reports from before ADR 0024.
@@ -80,7 +85,7 @@ rules_version = '2';
 // same way, with before (on update) and after but a reason that may be empty: an assignment's
 // openingFlex, startDate, endDate or terms, an employer's terms, endDate or openingFlex (ADR 0021),
 // an absence type's counting, a receiver's position or a new receiver, and every create or update
-// of a free day. Deleting a free day and corrections
+// of a free day or a sick leave (ADR 0025). Deleting either and corrections
 // of entries in a sent week are logged by the app, not enforced here.
 //
 // Lists are checked for type and size only; rules cannot look inside every element. The data
@@ -333,6 +338,19 @@ service cloud.firestore {
         && data().end is timestamp
         && data().end > data().start && data().end <= data().start + duration.value(24, 'h')
         && data().kind in ['lunch', 'errand', 'other'];
+    }
+
+    // A sick leave (ADR 0025), on an employer or on an assignment without one.
+    function isValidSickLeave() {
+      return hasExactly(['employerId', 'assignmentId', 'absenceTypeId', 'from', 'to', 'steps',
+          'exceptDates', 'lastChangeId'])
+        && ((isId(data().employerId) && data().assignmentId == null)
+          || (data().employerId == null && isId(data().assignmentId)))
+        && isId(data().absenceTypeId)
+        && isDay(data().from)
+        && (data().to == null || (isDay(data().to) && data().to >= data().from))
+        && data().steps is list && data().steps.size() >= 1 && data().steps.size() <= 50
+        && data().exceptDates is list && data().exceptDates.size() <= 400;
     }
 
     function isValidTimer() {
@@ -651,6 +669,13 @@ service cloud.firestore {
       match /breaks/{breakId} {
         allow read, delete: if isOwner(uid);
         allow create, update: if isOwner(uid) && isValidMeta() && isValidBreak();
+      }
+
+      match /sickLeaves/{leaveId} {
+        // Deleting cannot name a log entry; the app logs it, as for a free day.
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) && isValidMeta() && isValidSickLeave()
+          && isLoggedSetting(uid, 'sickLeaves/' + leaveId);
       }
 
       match /reports/{reportId} {
