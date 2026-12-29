@@ -41,6 +41,15 @@ describe('SjukskrivningarVy', () => {
 		expect(screen.queryByText('Inga sjukskrivningar än')).toBeNull();
 	});
 
+	it('shows two ongoing leaves at different employers with their names', () => {
+		show({
+			leaves: [sickLeave({ id: 's1' }), sickLeave({ id: 's2', employerId: 'g2' })],
+			scopeName: (leave) => (leave.employerId === 'g1' ? 'Exempelkonsult AB' : 'Andra AB')
+		});
+		expect(screen.getByText('Dag 16 · Exempelkonsult AB')).toBeTruthy();
+		expect(screen.getByText('Dag 16 · Andra AB')).toBeTruthy();
+	});
+
 	it('says that there are none, and opens a new one', async () => {
 		show();
 		expect(screen.getByText('Inga sjukskrivningar än')).toBeTruthy();

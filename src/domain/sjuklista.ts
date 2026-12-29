@@ -2,13 +2,14 @@
 // words for their days.
 import { datesLabel } from './dag.ts';
 import { plural } from './installningar.ts';
-import { coversDate, gradeOn, leaveDay, sameScope, scopeOf } from './sjukskrivning.ts';
+import { coversDate, gradeOn, leaveDay, sameScope, scopeOf, workdayNorm } from './sjukskrivning.ts';
 import type { SickLeaveScope } from './sjukskrivning.ts';
 import type { Assignment, Employer, IsoDate, SickLeave } from './types.ts';
 
 /**
  * The scopes a sick leave can be on that day, in the owner's order: those of the assignments that
- * run then, also one that has ended since. The first assignment in each speaks for it.
+ * run then, also one that has ended since. One without a norm that day, such as an employer with only
+ * its internal assignment left, has no days to be sick from. The first assignment speaks for it.
  */
 export const scopesOn = (
 	assignments: readonly Assignment[],
@@ -19,7 +20,10 @@ export const scopesOn = (
 		.sort((a, b) => a.order - b.order)
 		.reduce<{ scope: SickLeaveScope; first: Assignment }[]>((known, first) => {
 			const scope = scopeOf(first);
-			return known.some((k) => sameScope(k.scope, scope)) ? known : [...known, { scope, first }];
+			return known.some((k) => sameScope(k.scope, scope)) ||
+				workdayNorm(scope, assignments, date) === 0
+				? known
+				: [...known, { scope, first }];
 		}, []);
 
 /** The employer's name, or the assignment's when it has no employer. */

@@ -245,6 +245,29 @@ describe('a new sick leave', () => {
 		});
 	});
 
+	it('keeps the grade but not the hours when the date is moved to when the days were shorter', async () => {
+		show({ id: null, date: MONDAY });
+		feed({
+			assignments: [
+				{
+					...a1,
+					startDate: '2026-01-01',
+					terms: [
+						{ from: '2026-01-01', scopePercent: 50, workdayMinutes: 480 },
+						{ from: '2027-01-01', scopePercent: 100, workdayMinutes: 480 }
+					]
+				}
+			]
+		});
+		await userEvent.click(screen.getByText('50 %'));
+		await type('Från och med', '2026-12-14');
+		await type('Till och med', '2026-12-18');
+		await press('Spara');
+		expect(written().after.steps).toEqual([
+			{ from: '2026-12-14', percent: 50, weekdays: [120, 120, 120, 120, 120] }
+		]);
+	});
+
 	it('starts over with whole days at the first employer when the chosen one did not run then', async () => {
 		show({ id: null, date: '2026-12-14' });
 		feed({

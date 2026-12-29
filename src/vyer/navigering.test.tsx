@@ -11,7 +11,14 @@ vi.mock('@kodhast/web-ui-react', async (importOriginal) => ({
 
 import { KontoProvider, Snackbar, type Konto } from './konto';
 import { OmVy } from './om/OmVy';
-import { goBackOrHome, goBackTo, parseRoute, transitionType, useRoute } from './rutter.ts';
+import {
+	goBackOrHome,
+	goBackTo,
+	goBackToOpener,
+	parseRoute,
+	transitionType,
+	useRoute
+} from './rutter.ts';
 
 const konto: Konto = { account: null, online: true, onSignOut: () => {} };
 
@@ -73,6 +80,25 @@ describe('the back arrow', () => {
 		navigationWith(null);
 		location.hash = '#/om';
 		goBackOrHome();
+		expect(location.hash).toBe('#/');
+	});
+});
+
+describe('the back arrow of a view with several openers', () => {
+	it('goes back to the list of sick leaves it was opened from', () => {
+		navigationWith(`${location.origin}/#/installningar/sjukskrivningar`);
+		const back = vi.spyOn(history, 'back').mockImplementation(() => {});
+		location.hash = '#/sjuk/s1';
+		goBackToOpener(['idag', 'sjukskrivningar']);
+		expect(back).toHaveBeenCalledOnce();
+	});
+
+	it('goes to Idag from a view that is no opener', () => {
+		navigationWith(`${location.origin}/#/om`);
+		const back = vi.spyOn(history, 'back').mockImplementation(() => {});
+		location.hash = '#/sjuk/s1';
+		goBackToOpener(['idag', 'sjukskrivningar']);
+		expect(back).not.toHaveBeenCalled();
 		expect(location.hash).toBe('#/');
 	});
 });

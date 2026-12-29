@@ -96,6 +96,14 @@ describe('scopes', () => {
 		expect(ids('2026-12-31')).toEqual(['b1', 'a1']);
 		expect(scopesOn([{ ...a, archived: true }], TODAY)).toEqual([]);
 		expect(scopesOn([{ ...a, startDate: '2027-02-01' }], TODAY)).toEqual([]);
+		// Only the internal assignment is left at the employer.
+		const internal = assignment({
+			id: 'i1',
+			employerId: 'g2',
+			internal: true,
+			terms: [{ from: '2026-01-01', scopePercent: 0, workdayMinutes: 480 }]
+		});
+		expect(scopesOn([internal, a], TODAY).map((s) => s.first.id)).toEqual(['a1']);
 	});
 
 	it('need a name only when there are several', () => {

@@ -47,7 +47,7 @@ export function SjukskrivningarVy({
 						tone="ton-fel"
 						icon={<WarningIcon />}
 						title="Det gick inte att läsa sjukskrivningarna"
-						detail="Kontrollera anslutningen och öppna vyn igen."
+						detail="Kontrollera anslutningen och ladda om appen."
 					/>
 				)}
 				{GROUPS.filter(([group]) => groups[group].length > 0).map(([group, title]) => (

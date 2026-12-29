@@ -2,7 +2,7 @@
 // per weekday.
 import { Button, SegmentedChoice, TextField, TopBar } from '@kodhast/web-ui-react';
 import { useState, type ReactNode } from 'react';
-import { spanProblem, type SickLeaveScope } from '../../domain/sjukskrivning.ts';
+import { evenSchedule, spanProblem, type SickLeaveScope } from '../../domain/sjukskrivning.ts';
 import type { IsoDate, Minutes, SickLeave } from '../../domain/types.ts';
 import { StegFalt, WHOLE, type Schedule } from './StegFalt';
 
@@ -35,11 +35,22 @@ export function NySjukVy(props: NySjukVyProps) {
 	const [scopeKey, setScopeKey] = useState<string | null>(null);
 	const scopes = props.scopes(from || props.from);
 	const choice = scopes.find((s) => s.key === scopeKey) ?? scopes[0];
-	// Another employer's days have another length, so a schedule holds only for the one it was made
-	// for. A date typed halfway may have no employer at all, and then nothing is lost.
-	const [made, setMade] = useState<{ key: string; schedule: Schedule } | null>(null);
-	const schedule = made && made.key === choice?.key ? made.schedule : WHOLE;
 	const dayNorm = choice && from ? props.dayNorm(choice.scope, from) : 0;
+	// A schedule holds for the employer it was made for, and its hours for that length of day: on
+	// another the grade fills the days anew. A date typed halfway may have no employer or norm at
+	// all, and then nothing is lost.
+	const [made, setMade] = useState<{ key: string; dayNorm: Minutes; schedule: Schedule } | null>(
+		null
+	);
+	const schedule =
+		!made || made.key !== choice?.key
+			? WHOLE
+			: made.dayNorm === dayNorm
+				? made.schedule
+				: {
+						percent: made.schedule.percent,
+						weekdays: evenSchedule(made.schedule.percent, dayNorm)
+					};
 	const leave = choice && {
 		...choice.scope,
 		from,
@@ -88,7 +99,7 @@ export function NySjukVy(props: NySjukVyProps) {
 					<StegFalt
 						value={schedule}
 						dayNorm={dayNorm}
-						onChange={(value) => setMade({ key: choice.key, schedule: value })}
+						onChange={(value) => setMade({ key: choice.key, dayNorm, schedule: value })}
 					/>
 				) : (
 					<p className="kh-text-body">
