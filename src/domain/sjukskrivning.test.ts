@@ -9,7 +9,6 @@ import {
 	isDerived,
 	lastSickPayDate,
 	leaveChangeIsLocked,
-	leaveConflicts,
 	leaveDay,
 	hasSickTime,
 	leaveHoldsEmployer,
@@ -29,6 +28,7 @@ import {
 	workdayNorm
 } from './sjukskrivning.ts';
 import { minutesLabel } from './dag.ts';
+import { leaveEffects } from './sjukplats.ts';
 import {
 	absenceTypes,
 	absentAllDay,
@@ -401,10 +401,10 @@ describe('the forms’ checks', () => {
 	});
 });
 
-describe('leaveConflicts', () => {
+describe('the days a new leave asks about', () => {
 	const context = { assignments: [a], freeDays: none };
 	const conflicts = (leave: SickLeave, entries: Entry[]) =>
-		leaveConflicts(leave, entries, absenceTypes, context).map((c) => [
+		leaveEffects(null, leave, entries, absenceTypes, context).conflicts.map((c) => [
 			c.date,
 			c.sick,
 			c.entries.length
@@ -452,7 +452,15 @@ describe('leaveChangeIsLocked', () => {
 	])('with %s, only a change of its days needs a reason', (_, locks) => {
 		const leave = sickLeave();
 		const locked = (before: SickLeave | null, after: SickLeave | null, removed: Entry[] = []) =>
-			leaveChangeIsLocked(before, after, removed, removed, context, locks, to);
+			leaveChangeIsLocked(
+				before,
+				after,
+				removed,
+				removed.map((e) => [e, null]),
+				context,
+				locks,
+				to
+			);
 		expect(locked(null, leave)).toBe(true);
 		expect(locked(leave, null)).toBe(true);
 		expect(locked(null, sickLeave({ from: '2027-01-18' }))).toBe(false);
@@ -461,6 +469,20 @@ describe('leaveChangeIsLocked', () => {
 		expect(locked(leave, withStep(leave, { from: '2027-01-15', ...step }))).toBe(true);
 		expect(locked(leave, withEndDate(leave, '2027-01-17'))).toBe(false);
 		expect(locked(leave, withEndDate(leave, '2027-01-14'))).toBe(true);
+		// A vacation that is shortened on a sent day needs one too.
+		const vacation = absentAllDay(MONDAY, 'semester');
+		const shorter = absentFor(MONDAY, 360, 'semester');
+		expect(
+			leaveChangeIsLocked(
+				null,
+				sickLeave({ from: '2027-01-18' }),
+				[vacation],
+				[[vacation, { ...shorter, id: vacation.id }]],
+				context,
+				locks,
+				to
+			)
+		).toBe(true);
 	});
 });
 

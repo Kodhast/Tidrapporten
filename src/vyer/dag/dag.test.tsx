@@ -17,8 +17,10 @@ import {
 	receiverReport,
 	report,
 	scopedReceiver,
+	sickLeave,
 	work
 } from '../../domain/testdata.ts';
+import { withSickLeaves } from '../../domain/sjukskrivning.ts';
 import { timerCodeGroups } from '../../domain/timer.ts';
 import type { Entry } from '../../domain/types.ts';
 import { DagVy, type DagVyProps } from './DagVy';
@@ -554,6 +556,188 @@ describe('IntervallArk', () => {
 			await userEvent.click(restSwitch()!);
 			expect(length().value).toBe('');
 			expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Spara' }).disabled).toBe(true);
+		});
+	});
+
+	describe('the rest of a day a sick leave has part of (issue 196)', () => {
+		const MON = '2027-01-11';
+		const own = (id: string, name: string, scopePercent = 100) =>
+			assignment({
+				id,
+				name,
+				employerId: 'g1',
+				terms: [{ from: '2026-01-01', scopePercent, workdayMinutes: 480 }]
+			});
+		const types = [
+			...absenceTypes,
+			{
+				id: 'sjukdom',
+				name: 'Sjukdom',
+				counting: 'fillsNorm' as const,
+				archived: false,
+				order: 3
+			}
+		];
+		/** Mon and Wed 2 h, Tue 4 h, Thu none, Fri whole. */
+		const leave = sickLeave({
+			steps: [{ from: MON, percent: 40, weekdays: [120, 240, 120, 0, null] }]
+		});
+		const beside = (
+			stored: Entry[] = [],
+			assignments = [own('a1', 'Uppdrag A')],
+			overrides: Partial<IntervallArkProps> = {}
+		) => {
+			// As Lägg till intervall opens it: the times are only suggested.
+			const span = { start: at(MON, '08:00'), end: at(MON, '12:00') };
+			const freeDays = freeDaysByDate([]);
+			return sheet({
+				date: MON,
+				span,
+				absenceTypes: types,
+				groups: timerCodeGroups(assignments, { a1: [code('c1')], a2: [] }, MON),
+				entries: stored,
+				ahead: {
+					freeDays,
+					entries: withSickLeaves(stored, [leave], { assignments, freeDays }, '2027-01-31'),
+					reports: []
+				},
+				employment: assignments,
+				...overrides
+			});
+		};
+		const choose = (name: string) => userEvent.click(screen.getByRole('button', { name }));
+		const toggle = (name: RegExp) => screen.getByRole<HTMLInputElement>('switch', { name });
+		const vacationLength = () =>
+			screen.getByLabelText<HTMLInputElement>('Semester, timmar och minuter').value;
+		const saved = (onSaveDays: ReturnType<typeof vi.fn>) =>
+			onSaveDays.mock.calls[0]![0].map((e: Entry) => [e.assignmentId, e.time]);
+
+		it('is chosen beforehand for vacation, less the sick time', async () => {
+			const onSaveDays = vi.fn();
+			render(<IntervallArk {...beside([], undefined, { onSaveDays })} />);
+			await choose('Semester');
+			expect(toggle(/Resten av dagen/).checked).toBe(true);
+			expect(vacationLength()).toBe('06:00');
+			expect(screen.getByText('2 h av dagen är redan sjuktid')).toBeTruthy();
+			expect(screen.getByText('Ersätter dagens sjuktid')).toBeTruthy();
+			await choose('Spara');
+			expect(saved(onSaveDays)).toEqual([['a1', { kind: 'duration', date: MON, minutes: 360 }]]);
+		});
+
+		it('is less the work on the day too, and what the owner sets', async () => {
+			const onSave = vi.fn();
+			const stored = [work(MON, '08:00', '11:00')];
+			render(<IntervallArk {...beside(stored, undefined, { employment: undefined, onSave })} />);
+			await choose('Semester');
+			expect(vacationLength()).toBe('03:00');
+			await pickTime(userEvent.setup(), 'Semester, timmar och minuter', '02:00');
+			await choose('Spara');
+			expect(onSave.mock.calls[0]![1].time).toEqual({ kind: 'duration', date: MON, minutes: 120 });
+		});
+
+		it('is not chosen on a full day, a day without sick time or for sickness', async () => {
+			const full = [work(MON, '08:00', '14:00')];
+			const { unmount } = render(<IntervallArk {...beside(full)} />);
+			await choose('Semester');
+			expect(toggle(/Resten av dagen/).checked).toBe(false);
+			await userEvent.click(toggle(/Resten av dagen/));
+			expect(vacationLength()).toBe('');
+			expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Spara' }).disabled).toBe(true);
+			unmount();
+			for (const [date, type] of [
+				['2027-01-14', 'Semester'],
+				['2027-01-15', 'Semester'],
+				[MON, 'Sjukdom']
+			] as const) {
+				const view = render(<IntervallArk {...beside([], undefined, { date })} />);
+				await choose(type);
+				expect(screen.getByLabelText('Start')).toBeTruthy();
+				expect(screen.getByText('Räknas som dagens norm')).toBeTruthy();
+				view.unmount();
+			}
+		});
+
+		it('keeps a gap’s clock times, and those set before the absence was chosen', async () => {
+			const span = { start: at(MON, '10:00'), end: at(MON, '11:00') };
+			const { unmount } = render(
+				<IntervallArk {...beside([], undefined, { span, fillsGap: true })} />
+			);
+			await choose('Semester');
+			expect(screen.getByLabelText<HTMLInputElement>('Start').value).toBe('10:00');
+			unmount();
+			render(<IntervallArk {...beside()} />);
+			await pickTime(userEvent.setup(), 'Start', '13:00');
+			await choose('Semester');
+			expect(screen.getByLabelText<HTMLInputElement>('Start').value).toBe('13:00');
+		});
+
+		it('is not made the whole day on one of the assignments it is shared over', () => {
+			const [one, two] = [absentFor(MON, 180, 'semester'), absentFor(MON, 180, 'semester')];
+			const entry = { entry: one, ahead: null, besideSick: true };
+			const { unmount } = render(
+				<IntervallArk {...beside([one, { ...two, assignmentId: 'a2' }], undefined, entry)} />
+			);
+			expect(screen.queryByRole('switch', { name: /Hela dagen/ })).toBeNull();
+			unmount();
+			render(<IntervallArk {...beside([one], undefined, entry)} />);
+			expect(toggle(/Hela dagen/)).toBeTruthy();
+			expect(screen.getByText('Ersätter dagens sjuktid')).toBeTruthy();
+		});
+
+		it('keeps clock times that were set while the days ahead were read', async () => {
+			const { rerender } = render(<IntervallArk {...beside([], undefined, { ahead: null })} />);
+			await choose('Semester');
+			await pickTime(userEvent.setup(), 'Start', '13:00');
+			rerender(<IntervallArk {...beside()} />);
+			expect(screen.getByLabelText<HTMLInputElement>('Start').value).toBe('13:00');
+		});
+
+		it('is each day’s own over several workdays, passing over a whole sick day', async () => {
+			const onSaveDays = vi.fn();
+			render(<IntervallArk {...beside([], undefined, { onSaveDays })} />);
+			await choose('Semester');
+			expect(screen.getByText('Bara den här dagen')).toBeTruthy();
+			for (let i = 0; i < 4; i++) await choose('Öka arbetsdagar');
+			expect(screen.queryByLabelText('Semester, timmar och minuter')).toBeNull();
+			expect(screen.getByText(/Har redan tid: 15 januari/)).toBeTruthy();
+			expect(
+				screen.getByText(/Varje dag får semester för den tid som inte är sjuktid, 30 h sammanlagt/)
+			).toBeTruthy();
+			await choose('Lägg in 5 dagar');
+			expect(saved(onSaveDays)).toEqual([
+				['a1', { kind: 'duration', date: MON, minutes: 360 }],
+				['a1', { kind: 'duration', date: '2027-01-12', minutes: 240 }],
+				['a1', { kind: 'duration', date: '2027-01-13', minutes: 360 }],
+				['a1', { kind: 'allDay', date: '2027-01-14' }],
+				['a1', { kind: 'duration', date: '2027-01-18', minutes: 360 }]
+			]);
+		});
+
+		it('replaces the sick time on every day when the whole day is chosen', async () => {
+			const onSaveDays = vi.fn();
+			render(<IntervallArk {...beside([], undefined, { onSaveDays })} />);
+			await choose('Semester');
+			await userEvent.click(toggle(/Hela dagen/));
+			for (let i = 0; i < 4; i++) await choose('Öka arbetsdagar');
+			await choose('Lägg in 5 dagar');
+			expect(saved(onSaveDays)).toEqual(
+				[11, 12, 13, 14, 15].map((d) => ['a1', { kind: 'allDay', date: `2027-01-${d}` }])
+			);
+		});
+
+		it('is shared so that no assignment goes over its norm', async () => {
+			const onSaveDays = vi.fn();
+			// Sick 1 h on each, and 2 h of work on the first: 1 h and 3 h are left.
+			const stored = [work(MON, '08:00', '10:00')];
+			const both = [own('a1', 'Uppdrag A', 50), own('a2', 'Uppdrag B', 50)];
+			render(<IntervallArk {...beside(stored, both, { onSaveDays })} />);
+			await choose('Semester');
+			expect(vacationLength()).toBe('04:00');
+			await choose('Spara');
+			expect(saved(onSaveDays)).toEqual([
+				['a1', { kind: 'duration', date: MON, minutes: 60 }],
+				['a2', { kind: 'duration', date: MON, minutes: 180 }]
+			]);
 		});
 	});
 

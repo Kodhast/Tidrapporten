@@ -534,7 +534,8 @@ export function useStart(
 			startChoice(
 				groups,
 				(entries ?? []).filter((e) => e.time.kind === 'interval' && e.time.end <= gap.start)
-			)
+			),
+			true
 		);
 	const pauseSheet = usePausEfterhand({
 		...sheetInput,

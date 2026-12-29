@@ -401,7 +401,9 @@ export const absenceDays = (
 	count: number,
 	assignments: readonly Assignment[],
 	freeDays: FreeDays,
-	entries: readonly Entry[]
+	entries: readonly Entry[],
+	/** A day the absence has room on although it has time, as beside a sick leave's (ADR 0027). */
+	hasRoom: (date: IsoDate) => boolean = () => false
 ): AbsenceDays => {
 	const end = assignments.reduce<IsoDate | null>(
 		(last, a) => (last === null || a.endDate === null ? null : a.endDate > last ? a.endDate : last),
@@ -417,7 +419,7 @@ export const absenceDays = (
 			break;
 		}
 		if (!assignments.some((a) => isWithinAssignment(a, date))) result.outside.push(date);
-		else if (entries.some((e) => isOnDay(e, date))) result.taken.push(date);
+		else if (entries.some((e) => isOnDay(e, date)) && !hasRoom(date)) result.taken.push(date);
 		else result.dates.push(date);
 	}
 	return result;

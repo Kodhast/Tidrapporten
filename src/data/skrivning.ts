@@ -21,6 +21,7 @@ import {
 	type LockSource
 } from '../domain/lasning.ts';
 import { timerBreakId } from '../domain/pauser.ts';
+import type { EntryChange } from '../domain/sjukskrivning.ts';
 import { addDays, dateOf, startOfDay } from '../domain/tid.ts';
 import {
 	openPauseFrom,
@@ -283,8 +284,11 @@ const sickLeavesPath = 'sickLeaves';
 export interface SickLeaveWrite {
 	before: SickLeave | null;
 	after: SickLeave | null;
-	/** The absence the leave replaces, such as vacation: deleted in the same batch. */
-	removed: readonly Entry[];
+	/**
+	 * Other absence that makes room for the sick time or fills what it leaves, such as vacation
+	 * (ADR 0027): changed, or deleted when it is null after, in the same batch.
+	 */
+	changes: readonly EntryChange[];
 	reason: string;
 }
 
@@ -296,7 +300,7 @@ export interface SickLeaveWrite {
 export const saveSickLeave = async (
 	db: Firestore,
 	uid: Id,
-	{ before, after, removed, reason }: SickLeaveWrite,
+	{ before, after, changes, reason }: SickLeaveWrite,
 	locks: LockSource
 ): Promise<void> => {
 	const id = after?.id ?? before?.id;
@@ -320,7 +324,7 @@ export const saveSickLeave = async (
 	if (!data) batch.delete(ref);
 	else if (before) batch.update(ref, { ...data, ...updateMeta() });
 	else batch.set(ref, { ...data, ...createMeta() });
-	for (const entry of removed) writeEntry(db, uid, batch, entry, null, locks, reason);
+	for (const [was, is] of changes) writeEntry(db, uid, batch, was, is, locks, reason);
 	await batch.commit();
 };
 

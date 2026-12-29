@@ -1,6 +1,6 @@
 // Connects a sick leave to Firestore (issue 187, ADR 0025): the leaves, the assignments, the days
 // off, and every entry and report, which say what the leave runs into and what is sent. A change is
-// saved with its log entry, after a question when other absence is replaced or a sent day changes.
+// saved with its log entry, after a question when other absence is changed (ADR 0027) or a sent day is.
 import { Notice, TopBar } from '@kodhast/web-ui-react';
 import type { Firestore } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
@@ -24,11 +24,10 @@ import { SICK_TYPE_ID } from '../../domain/sjuk.ts';
 import {
 	lastSickPayDate,
 	leaveChangeIsLocked,
-	leaveConflicts,
 	SICK_LEAVE_AHEAD,
-	workdayNorm,
-	type LeaveConflict
+	workdayNorm
 } from '../../domain/sjukskrivning.ts';
+import { leaveEffects, type LeaveEffect } from '../../domain/sjukplats.ts';
 import { hasSeveralScopes, scopeNameOf, scopesOn } from '../../domain/sjuklista.ts';
 import { addDays, dateOf } from '../../domain/tid.ts';
 import type {
@@ -60,10 +59,13 @@ export interface SjukRuttProps {
 	online: boolean;
 }
 
-/** A change that waits for an answer: the leave after it, and the absence it runs into. */
+/** A change that waits for an answer: the leave after it, and the other absence it moves. */
 interface Asking {
 	after: SickLeave | null;
-	conflicts: LeaveConflict[];
+	/** Days the owner chooses for. */
+	conflicts: LeaveEffect[];
+	/** Days that follow with the change. */
+	adjusted: LeaveEffect[];
 	key: number;
 }
 
@@ -144,36 +146,38 @@ export function SjukRutt({ db, uid, id, date, online }: SjukRuttProps) {
 	}
 
 	const context = { assignments, freeDays: freeDaysByDate(freeDays) };
-	/** What is written when the days in `replaced` become sick days and the others keep their absence. */
-	const answered = ({ after, conflicts }: Asking, replaced: readonly IsoDate[]) => ({
+	/** What is written when the days in `chosen` get their sick time and the others keep their absence. */
+	const answered = ({ after, conflicts, adjusted }: Asking, chosen: readonly IsoDate[]) => ({
 		after: after && {
 			...after,
 			exceptDates: [
 				...after.exceptDates,
-				...conflicts.map((c) => c.date).filter((d) => !replaced.includes(d))
+				...conflicts.map((c) => c.date).filter((d) => !chosen.includes(d))
 			].sort()
 		},
-		removed: conflicts.filter((c) => replaced.includes(c.date)).flatMap((c) => c.entries)
+		changes: [...conflicts.filter((c) => chosen.includes(c.date)), ...adjusted].flatMap(
+			(c) => c.changes
+		)
 	});
-	const isLocked = (question: Asking, replaced: readonly IsoDate[]) => {
-		const { after, removed } = answered(question, replaced);
+	const isLocked = (question: Asking, chosen: readonly IsoDate[]) => {
+		const { after, changes } = answered(question, chosen);
 		return leaveChangeIsLocked(
 			leave,
 			after,
 			entries,
-			removed,
+			changes,
 			context,
 			locks,
 			// A period can be sent before it ends.
 			addDays(today, SICK_LEAVE_AHEAD)
 		);
 	};
-	const write = async (question: Asking, replaced: readonly IsoDate[], reason: string) => {
-		const { after, removed } = answered(question, replaced);
+	const write = async (question: Asking, chosen: readonly IsoDate[], reason: string) => {
+		const { after, changes } = answered(question, chosen);
 		setAsking(null);
 		if (
 			!(await save.run(() =>
-				saveSickLeave(db, uid, { before: leave, after, removed, reason }, locks)
+				saveSickLeave(db, uid, { before: leave, after, changes, reason }, locks)
 			))
 		)
 			return;
@@ -184,21 +188,28 @@ export function SjukRutt({ db, uid, id, date, online }: SjukRuttProps) {
 		// Without an end only the nearest days are asked about: a vacation months ahead stays, and
 		// goes before the sick time until it is changed.
 		const last = addDays(after && after.from > today ? after.from : today, SICK_LEAVE_AHEAD);
-		// Absence on a day that already had sick time from the leave was put there afterwards, or lay
-		// too far ahead to be asked about: the day stays as it is, whatever the change is about.
-		const known = new Set(
-			leave ? leaveConflicts(leave, entries, absenceTypes, context).map((c) => c.date) : []
+		const { conflicts, adjusted } = leaveEffects(
+			leave,
+			after,
+			entries,
+			absenceTypes,
+			context,
+			after?.to === null ? last : null
 		);
 		const question: Asking = {
 			after,
-			conflicts: after
-				? leaveConflicts(after, entries, absenceTypes, context).filter(
-						(c) => !known.has(c.date) && (after.to !== null || c.date <= last)
-					)
-				: [],
+			conflicts: conflicts.filter(
+				(c) =>
+					after?.to !== null ||
+					c.date <= last ||
+					// Absence in hours does not go before the sick time as a whole day does.
+					c.entries.some((e) => e.time.kind !== 'allDay')
+			),
+			adjusted,
 			key: (asking?.key ?? 0) + 1
 		};
-		if (question.conflicts.length > 0 || isLocked(question, [])) setAsking(question);
+		if (question.conflicts.length > 0 || adjusted.length > 0 || isLocked(question, []))
+			setAsking(question);
 		else void write(question, [], '');
 	};
 	const canSave = online && !failed && !save.pending;
@@ -206,10 +217,12 @@ export function SjukRutt({ db, uid, id, date, online }: SjukRuttProps) {
 		<BekraftaArk
 			key={asking.key}
 			conflicts={asking.conflicts}
+			adjusted={asking.adjusted}
+			context={context}
 			absenceTypes={absenceTypes}
-			isLocked={(replaced) => isLocked(asking, replaced)}
+			isLocked={(chosen) => isLocked(asking, chosen)}
 			online={online}
-			onSave={(replaced, reason) => void write(asking, replaced, reason)}
+			onSave={(chosen, reason) => void write(asking, chosen, reason)}
 			onClose={() => setAsking(null)}
 		/>
 	);

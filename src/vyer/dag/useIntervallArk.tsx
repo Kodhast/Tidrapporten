@@ -19,7 +19,14 @@ import {
 import { markedDay, overlappingBreak } from '../../domain/pauser.ts';
 import { timerCodeGroups, type CodeChoice, type PauseKind } from '../../domain/timer.ts';
 import { addDays, dateOf } from '../../domain/tid.ts';
-import { sickLeaveIdOf, storedOnly, withSickLeaves } from '../../domain/sjukskrivning.ts';
+import {
+	inLeaveScope,
+	partSickOn,
+	scopeOf,
+	sickLeaveIdOf,
+	storedOnly,
+	withSickLeaves
+} from '../../domain/sjukskrivning.ts';
 import type {
 	AbsenceType,
 	Assignment,
@@ -81,6 +88,8 @@ interface Sheet {
 	date: IsoDate;
 	entry: Entry | null;
 	span: Span | null;
+	/** `span` is a gap that is filled. */
+	fillsGap: boolean;
 	choice: CodeChoice | null;
 	newId: Id;
 	/** The second part's id when an overlapped interval is split (issue 117). */
@@ -98,7 +107,8 @@ export function useIntervallArk(input: IntervallArkInput) {
 		date: IsoDate,
 		entry: Entry | null,
 		span: Span | null = null,
-		choice: CodeChoice | null = null
+		choice: CodeChoice | null = null,
+		fillsGap = false
 	) => {
 		// A sick leave's time is changed in the leave (ADR 0025).
 		const leaveId = entry && sickLeaveIdOf(entry);
@@ -110,6 +120,7 @@ export function useIntervallArk(input: IntervallArkInput) {
 			date,
 			entry,
 			span,
+			fillsGap,
 			choice,
 			newId: newEntryId(db, uid),
 			splitId: newEntryId(db, uid),
@@ -182,6 +193,15 @@ export function useIntervallArk(input: IntervallArkInput) {
 			/>
 		) : null;
 
+	// The entry's own employer's assignments, whose leave can have part of the day.
+	const entryOn = assignments.find((a) => a.id === sheet?.entry?.assignmentId);
+	const besideSick =
+		entryOn !== undefined &&
+		partSickOn(
+			input.entries,
+			assignments.filter((a) => inLeaveScope(scopeOf(entryOn), a)),
+			sheet!.date
+		) > 0;
 	const element = sheet && (
 		<IntervallArk
 			key={sheet.key}
@@ -191,6 +211,7 @@ export function useIntervallArk(input: IntervallArkInput) {
 			entry={sheet.entry}
 			newId={sheet.newId}
 			span={sheet.span}
+			fillsGap={sheet.fillsGap}
 			choice={sheet.choice}
 			groups={groups(sheet)}
 			absenceTypes={input.absenceTypes.filter((t) => !t.archived).sort((a, b) => a.order - b.order)}
@@ -199,6 +220,7 @@ export function useIntervallArk(input: IntervallArkInput) {
 			online={input.online}
 			splitId={sheet.splitId}
 			runningId={input.runningId ?? null}
+			besideSick={besideSick}
 			onSave={(before, after, reason, others) =>
 				input.write(() =>
 					others.length > 0
