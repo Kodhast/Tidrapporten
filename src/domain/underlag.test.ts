@@ -4,6 +4,7 @@ import { freeDaysByDate } from './helgdagar.ts';
 import {
 	absenceTypes,
 	absentAllDay,
+	absentFor,
 	assignment,
 	at,
 	hm,
@@ -169,6 +170,7 @@ describe('the change log', () => {
 		expect(entryChangeDetail(before, moved)).toBe(
 			'mån 16 nov 12:45–17:00 → tis 17 nov 08:00–09:00'
 		);
+		expect(entryChangeDetail(null, absentFor('2026-11-18', 300, 'sjukdom'))).toBe('ons 18 nov 5 h');
 		expect(entryChangeDetail(null, absentAllDay('2026-11-18', 'semester'))).toBe(
 			'ons 18 nov hela dagen'
 		);

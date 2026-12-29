@@ -206,12 +206,30 @@ describe('StartVy', () => {
 		const user = userEvent.setup();
 		const onAdd = vi.fn();
 		const onChange = vi.fn();
-		render(<StartVy {...props({ onAdd, stopped: { text: 'Timern stoppad 18:02', onChange } })} />);
+		const stopped = {
+			text: 'Timern stoppad 18:02',
+			action: 'Ändra sluttid',
+			onAction: onChange
+		};
+		render(<StartVy {...props({ onAdd, stopped })} />);
 		await user.click(screen.getByRole('button', { name: 'Lägg till intervall' }));
 		expect(onAdd).toHaveBeenCalled();
 		expect(screen.getByRole('status').textContent).toContain('Timern stoppad 18:02');
 		await user.click(screen.getByRole('button', { name: 'Ändra sluttid' }));
 		expect(onChange).toHaveBeenCalled();
+	});
+
+	it('offers Gå hem sjuk below the day’s buttons, only while it can be used (issue 187)', async () => {
+		const user = userEvent.setup();
+		const onSick = vi.fn();
+		const { rerender } = render(<StartVy {...props({ timer: running, onSick })} />);
+		const button = screen.getByRole('button', { name: 'Gå hem sjuk' });
+		const showDay = screen.getByRole('link', { name: 'Visa dagen' });
+		expect(showDay.compareDocumentPosition(button)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+		await user.click(button);
+		expect(onSick).toHaveBeenCalledOnce();
+		rerender(<StartVy {...props()} />);
+		expect(screen.queryByRole('button', { name: 'Gå hem sjuk' })).toBeNull();
 	});
 
 	it('does nothing when the chosen code is chosen again', async () => {

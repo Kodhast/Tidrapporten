@@ -31,6 +31,8 @@ const MINUTE = 60_000;
 
 export type DayRow =
 	| { kind: 'allDay'; entry: Entry }
+	/** Absence without clock times (ADR 0025), such as the rest of a day after going home sick. */
+	| { kind: 'duration'; entry: Entry; minutes: Minutes }
 	| { kind: 'interval'; entry: Entry; start: UtcMillis; end: UtcMillis; overlap: boolean }
 	| { kind: 'gap'; start: UtcMillis; end: UtcMillis; minutes: Minutes }
 	/** A pause (ADR 0022); `pause` is null for a gap on a day with the old mark. */
@@ -42,15 +44,15 @@ export type PauseRow = Extract<DayRow, { kind: 'pause' }>;
 export const pauseRowName = (row: PauseRow): string =>
 	row.pause ? BREAK_NAMES[row.pause.kind] : 'Paus';
 
-/** Whether the entry is on the local day: whole-day absence that day, or an interval touching it. */
+/** Whether the entry is on the local day: absence that day, or an interval touching it. */
 export const isOnDay = (entry: Entry, date: IsoDate): boolean =>
-	entry.time.kind === 'allDay'
-		? entry.time.date === date
-		: clipToDay(entry.time, date) !== undefined;
+	entry.time.kind === 'interval'
+		? clipToDay(entry.time, date) !== undefined
+		: entry.time.date === date;
 
 /**
  * The day's rows: whole-day absence first, then the intervals and pauses by start with the gaps
- * between them. An interval and a pause keep their real start and end, also over midnight. A gap
+ * between them, and last the absence without clock times. An interval and a pause keep their real start and end, also over midnight. A gap
  * is the part between two intervals that no pause covers; on a day with the old mark and no pause
  * of its own, every gap is a pause (ADR 0022).
  */
@@ -64,6 +66,11 @@ export const dayRows = (
 	const allDay: DayRow[] = onDay
 		.filter((e) => e.time.kind === 'allDay')
 		.map((entry) => ({ kind: 'allDay', entry }));
+	const durations: DayRow[] = onDay.flatMap((entry) =>
+		entry.time.kind === 'duration'
+			? [{ kind: 'duration' as const, entry, minutes: entry.time.minutes }]
+			: []
+	);
 	const intervals: DayRow[] = onDay.flatMap((entry) =>
 		entry.time.kind === 'interval'
 			? [
@@ -105,10 +112,10 @@ export const dayRows = (
 			Number(a.kind !== 'interval') - Number(b.kind !== 'interval') ||
 			idOf(a).localeCompare(idOf(b))
 	);
-	return [...allDay, ...timed];
+	return [...allDay, ...timed, ...durations];
 };
 
-const startOf = (row: DayRow): UtcMillis => (row.kind === 'allDay' ? 0 : row.start);
+const startOf = (row: DayRow): UtcMillis => ('start' in row ? row.start : 0);
 const idOf = (row: DayRow): string =>
 	row.kind === 'gap' ? '' : row.kind === 'pause' ? (row.pause?.id ?? '') : row.entry.id;
 
@@ -131,14 +138,19 @@ export interface DaySum {
 }
 
 /**
- * The interval time on the day, cut at midnight, per assignment and in total. Overlapping time
- * counts twice until it is corrected; whole-day absence has no clock time and is not in it.
+ * The time on the day, per assignment and in total: the intervals, cut at midnight, and absence in
+ * minutes. Overlapping time counts twice until it is corrected; whole-day absence is not in it.
  */
 export const daySum = (entries: readonly Entry[], date: IsoDate): DaySum => {
 	const per = new Map<Id, Minutes>();
 	for (const entry of entries) {
-		if (entry.time.kind !== 'interval') continue;
-		const part = splitByDay(entry.time).find((p) => p.date === date);
+		if (entry.time.kind === 'allDay') continue;
+		const part =
+			entry.time.kind === 'interval'
+				? splitByDay(entry.time).find((p) => p.date === date)
+				: entry.time.date === date
+					? entry.time
+					: undefined;
 		if (part) per.set(entry.assignmentId, (per.get(entry.assignmentId) ?? 0) + part.minutes);
 	}
 	const perAssignment = [...per];

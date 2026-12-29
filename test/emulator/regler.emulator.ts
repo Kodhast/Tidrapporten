@@ -60,6 +60,7 @@ import {
 	pauseTimer,
 	startTimer,
 	stopPausedTimer,
+	stopSick,
 	stopTimer,
 	switchTimer,
 	moveTimerStart,
@@ -67,12 +68,14 @@ import {
 	savePause,
 	deleteTimerPause,
 	movePause,
-	TimerChangedError
+	TimerChangedError,
+	undoStopSick
 } from '../../src/data/skrivning.ts';
 import { timerEntry } from '../../src/domain/timer.ts';
 import { startDocuments } from '../../src/domain/komigang.ts';
 import { dateOf, startOfDay } from '../../src/domain/tid.ts';
 import {
+	absentFor,
 	assignment,
 	code,
 	employer,
@@ -413,6 +416,23 @@ describe('field validation', () => {
 			'entries/e1',
 			{ ...entry, time: { kind: 'allDay', date: '2026-11-25' } }
 		],
+		[
+			'absence in minutes on an internal code',
+			'entries/e1',
+			{ ...entry, time: { kind: 'duration', date: '2026-11-25', minutes: 300 } }
+		],
+		...[0, 1441, 7.5, '300'].map(
+			(minutes) =>
+				[
+					`absence of ${JSON.stringify(minutes)} minutes`,
+					'entries/e1',
+					{
+						...entry,
+						subject: { kind: 'absence', absenceTypeId: 'sjukdom' },
+						time: { kind: 'duration', date: '2026-11-25', minutes }
+					}
+				] as [string, string, DocumentData]
+		),
 		[
 			'an unknown subject kind',
 			'entries/e1',
@@ -1148,6 +1168,97 @@ describe('the data layer’s writes pass the rules', () => {
 		await denied(stopTimer(db, OWNER, timer, Date.UTC(2026, 10, 25, 16)));
 		const entries = await getDocs(collection(db, 'users', OWNER, 'entries'));
 		expect(entries.size).toBe(1);
+	});
+
+	describe('going home sick (issue 187)', () => {
+		const now = Date.UTC(2026, 10, 25, 10);
+		const timer = {
+			assignmentId: 'a1',
+			subject: { kind: 'code' as const, codeId: 'c1' },
+			start: Date.UTC(2026, 10, 25, 7)
+		};
+		const sick = [{ ...absentFor('2026-11-25', 300, 'sjukdom'), id: 'sjuk-1' }];
+		const ids = async (path: string) =>
+			(await getDocs(collection(owner(), 'users', OWNER, path))).docs.map((d) => d.id).sort();
+		const storedTimer = async () => {
+			const doc = await getDoc(at(owner(), 'state/timer'));
+			return doc.exists() ? timerCodec.fromData('timer', doc.data()) : null;
+		};
+
+		it('writes the interval and the sick time with the stop, and takes all of it back', async () => {
+			const db = owner();
+			await startTimer(db, OWNER, timer);
+			const stop = { timer, at: now, sick, current: null };
+			await stopSick(db, OWNER, stop, []);
+			expect(await storedTimer()).toBeNull();
+			expect(await ids('entries')).toEqual(['sjuk-1', `timer-${timer.start}`]);
+			expect(
+				entryCodec.fromData('sjuk-1', (await getDoc(at(db, 'entries/sjuk-1'))).data()!)
+			).toEqual(sick[0]);
+			// Another device's late press writes nothing more.
+			await denied(stopSick(db, OWNER, { ...stop, sick: [{ ...sick[0]!, id: 'sjuk-2' }] }, []));
+			await undoStopSick(db, OWNER, stop, []);
+			expect(await storedTimer()).toEqual(timer);
+			expect(await ids('entries')).toEqual([]);
+			expect(await ids('changeLog')).toEqual([]);
+			// The timer that runs again stops as usual.
+			await stopTimer(db, OWNER, timer, now);
+			expect(await ids('entries')).toEqual([`timer-${timer.start}`]);
+		});
+
+		it('does not take it back over a timer started since', async () => {
+			const db = owner();
+			await startTimer(db, OWNER, timer);
+			const stop = { timer, at: now, sick, current: null };
+			await stopSick(db, OWNER, stop, []);
+			const other = { ...timer, start: now + 60_000 };
+			await startTimer(db, OWNER, other);
+			await denied(undoStopSick(db, OWNER, stop, []));
+			expect(await storedTimer()).toEqual(other);
+			expect(await ids('entries')).toHaveLength(2);
+		});
+
+		it('ends an open pause and opens it again', async () => {
+			const db = owner();
+			await startTimer(db, OWNER, timer);
+			const paused = await startOpenPause(db, OWNER, timer, 'lunch', now, []);
+			const at = now + 30 * 60_000;
+			const stop = { timer: paused, at, sick, current: null };
+			await stopSick(db, OWNER, stop, []);
+			expect(await breakAt(db, `timer-${now}`)).toMatchObject({ start: now, end: at });
+			await undoStopSick(db, OWNER, stop, []);
+			expect(await storedTimer()).toEqual(paused);
+			expect(await ids('breaks')).toEqual([]);
+			expect(await ids('entries')).toEqual([`timer-${timer.start}`]);
+		});
+
+		it('cuts a pause with an end at the stop, and gives it its end again', async () => {
+			const db = owner();
+			await startTimer(db, OWNER, timer);
+			const start = Date.now() - 5 * 60_000;
+			const until = start + 30 * 60_000;
+			const paused = await pauseTimer(db, OWNER, timer, { from: start, until }, 'lunch');
+			const pause = (await breakAt(db, `timer-${start}`))!;
+			const at = start + 5 * 60_000;
+			const stop = { timer: paused, at, sick, current: pause };
+			await stopSick(db, OWNER, stop, []);
+			expect(await storedTimer()).toBeNull();
+			expect(await breakAt(db, pause.id)).toEqual({ ...pause, end: at });
+			await undoStopSick(db, OWNER, stop, []);
+			expect(await storedTimer()).toEqual(paused);
+			expect(await breakAt(db, pause.id)).toEqual(pause);
+		});
+
+		it('logs every entry in a sent week, both ways', async () => {
+			const db = owner();
+			await startTimer(db, OWNER, timer);
+			const reports = [report('2026-W48', 'sent', [480, 480, 480, 480, 480, 0, 0])];
+			const stop = { timer, at: now, sick, current: null };
+			await stopSick(db, OWNER, stop, reports);
+			expect(await ids('changeLog')).toHaveLength(2);
+			await undoStopSick(db, OWNER, stop, reports);
+			expect(await ids('changeLog')).toHaveLength(4);
+		});
 	});
 
 	it('startTimer starts a timer, and never replaces one that runs', async () => {

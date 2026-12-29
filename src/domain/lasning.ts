@@ -38,7 +38,7 @@ export const weekStatus = (
 
 /** The local days an entry falls on; an interval over midnight falls on two. */
 export const datesOfEntry = (entry: Entry): IsoDate[] => {
-	if (entry.time.kind === 'allDay') return [entry.time.date];
+	if (entry.time.kind !== 'interval') return [entry.time.date];
 	// The end is exclusive: an interval that ends at midnight belongs to the day before.
 	return [...new Set([dateOf(entry.time.start), dateOf(entry.time.end - 1)])];
 };

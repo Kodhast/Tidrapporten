@@ -3,6 +3,7 @@
 import { Timestamp } from 'firebase/firestore';
 import {
 	absentAllDay,
+	absentFor,
 	assignment,
 	code,
 	receiver,
@@ -191,6 +192,12 @@ export const roundTrips: [string, Codec<never>, unknown, string, string?][] = [
 		entryCodec as Codec<never>,
 		{ ...absentAllDay('2026-11-25', 'semester'), id: 'e2' },
 		'e2'
+	],
+	[
+		'absence in minutes',
+		entryCodec as Codec<never>,
+		{ ...absentFor('2026-11-25', 293, 'sjukdom'), id: 'e3' },
+		'e3'
 	],
 	['timer', timerCodec as Codec<never>, timer, 'timer'],
 	['paused timer', timerCodec as Codec<never>, pausedTimer, 'timer'],

@@ -9,6 +9,8 @@ import { freeDaysByDate } from '../../domain/helgdagar.ts';
 import {
 	absenceTypes,
 	absentAllDay,
+	absentBetween,
+	absentFor,
 	assignment,
 	at,
 	code,
@@ -444,6 +446,114 @@ describe('IntervallArk', () => {
 		expect(onSave.mock.calls[0]![1]).toMatchObject({
 			subject: { kind: 'absence', absenceTypeId: 'semester' },
 			time: { kind: 'allDay', date: DAY }
+		});
+	});
+
+	describe('the rest of the day (issue 187)', () => {
+		const withSick = [
+			...absenceTypes,
+			{
+				id: 'sjukdom',
+				name: 'Sjukdom',
+				counting: 'fillsNorm' as const,
+				archived: false,
+				order: 3
+			}
+		];
+		const ahead = { freeDays: freeDaysByDate([]), entries: [], reports: [] };
+		const restSwitch = () => screen.queryByRole('switch', { name: /Resten av dagen/ });
+		const length = () => screen.getByLabelText<HTMLInputElement>('Sjuktid, timmar och minuter');
+
+		it('is offered for sickness, suggests what is left of the norm and saves minutes', async () => {
+			const onSave = vi.fn();
+			const entries = [work(DAY, '08:00', '11:00')];
+			render(<IntervallArk {...sheet({ absenceTypes: withSick, entries, ahead, onSave })} />);
+			await userEvent.click(screen.getByRole('button', { name: 'Semester' }));
+			expect(restSwitch()).toBeNull();
+			await userEvent.click(screen.getByRole('button', { name: 'Sjukdom' }));
+			await userEvent.click(restSwitch()!);
+			expect(screen.queryByLabelText('Start')).toBeNull();
+			expect(length().value).toBe('05:00');
+			expect(screen.getByText('5 h återstår av dagens norm')).toBeTruthy();
+			await userEvent.click(screen.getByRole('button', { name: 'Spara' }));
+			expect(onSave.mock.calls[0]![1]).toMatchObject({
+				subject: { kind: 'absence', absenceTypeId: 'sjukdom' },
+				time: { kind: 'duration', date: DAY, minutes: 300 }
+			});
+		});
+
+		it('is either the whole day or the rest of it', async () => {
+			render(<IntervallArk {...sheet({ absenceTypes: withSick, ahead })} />);
+			await userEvent.click(screen.getByRole('button', { name: 'Sjukdom' }));
+			await userEvent.click(restSwitch()!);
+			await userEvent.click(screen.getByRole('switch', { name: /Hela dagen/ }));
+			expect((restSwitch() as HTMLInputElement).checked).toBe(false);
+			expect(screen.getByText('Antal arbetsdagar')).toBeTruthy();
+		});
+
+		it('opens a saved one with its length and changes only it', async () => {
+			const onSave = vi.fn();
+			const entry = absentFor(DAY, 293, 'sjukdom');
+			render(<IntervallArk {...sheet({ absenceTypes: withSick, entry, onSave })} />);
+			expect(length().value).toBe('04:53');
+			await userEvent.click(screen.getByRole('button', { name: 'Spara' }));
+			expect(onSave).toHaveBeenCalledWith(entry, entry, '', []);
+		});
+
+		it('keeps an interval over midnight on the day it began', async () => {
+			const onSave = vi.fn();
+			const entry = absentBetween('2026-11-23', '20:00', '21:00', 'sjukdom');
+			const late = { ...entry, time: { ...entry.time, end: at(DAY, '02:00') } } as Entry;
+			render(<IntervallArk {...sheet({ absenceTypes: withSick, entry: late, onSave })} />);
+			await userEvent.click(restSwitch()!);
+			await pickTime(userEvent.setup(), 'Sjuktid, timmar och minuter', '04:00');
+			await userEvent.click(screen.getByRole('button', { name: 'Spara' }));
+			expect(onSave.mock.calls[0]![1]).toMatchObject({
+				time: { kind: 'duration', date: '2026-11-23', minutes: 240 }
+			});
+		});
+
+		it('is shared over the employer’s assignments, each with its part', async () => {
+			const half = (id: string, name: string) =>
+				assignment({
+					id,
+					name,
+					employerId: 'e1',
+					terms: [{ from: '2026-01-01', scopePercent: 50, workdayMinutes: 480 }]
+				});
+			const employment = [half('a1', 'Uppdrag A'), half('a2', 'Uppdrag B')];
+			const onSaveDays = vi.fn();
+			render(
+				<IntervallArk
+					{...sheet({
+						absenceTypes: withSick,
+						groups: timerCodeGroups(employment, { a1: [code('c1')], a2: [] }, DAY),
+						entries: [work(DAY, '08:00', '11:00')],
+						ahead,
+						employment,
+						onSaveDays
+					})}
+				/>
+			);
+			await userEvent.click(screen.getByRole('button', { name: 'Sjukdom' }));
+			await userEvent.click(restSwitch()!);
+			expect(
+				screen.getByText('Läggs på Uppdrag A och Uppdrag B, efter omfattningen.')
+			).toBeTruthy();
+			await userEvent.click(screen.getByRole('button', { name: 'Spara' }));
+			expect(onSaveDays.mock.calls[0]![0].map((e: Entry) => [e.assignmentId, e.time])).toEqual([
+				['a1', { kind: 'duration', date: DAY, minutes: 150 }],
+				['a2', { kind: 'duration', date: DAY, minutes: 150 }]
+			]);
+		});
+
+		it('cannot be saved without a length when the norm is reached', async () => {
+			const entries = [work(DAY, '08:00', '17:00')];
+			render(<IntervallArk {...sheet({ absenceTypes: withSick, entries, ahead })} />);
+			await userEvent.click(screen.getByRole('button', { name: 'Sjukdom' }));
+			await userEvent.click(restSwitch()!);
+			expect(length().value).toBe('');
+			expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Spara' }).disabled).toBe(true);
 		});
 	});
 

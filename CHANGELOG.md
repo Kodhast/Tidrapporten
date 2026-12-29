@@ -3,6 +3,13 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 2.5.0
+
+- Gå hem sjuk (issue 187): när timern går finns en ny knapp under Lägg till intervall och Visa dagen.
+  Ett tryck stoppar timern och lägger resten av dagens norm som sjuktid. Ångra finns i beskedet efteråt.
+  Timmarna går att ändra genom att trycka på raden Resten av dagen. Med Sjukdom vald i ett nytt
+  intervall finns också Resten av dagen, för den som lägger in det i efterhand.
+
 ## 2.4.1
 
 - Appen är byggd med nyare delar, som täpper till kända säkerhetshål. Inget ser annorlunda ut

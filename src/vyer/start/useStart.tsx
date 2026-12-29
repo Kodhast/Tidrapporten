@@ -5,8 +5,8 @@
 import type { ToolbarAction } from '@kodhast/web-ui-react';
 import type { Firestore } from 'firebase/firestore';
 import { useEffect, useState, type ReactNode } from 'react';
-import type { LockSource } from '../../domain/lasning.ts';
-import { watchDayPauses } from '../../data/dag.ts';
+import { entryChange, type LockSource } from '../../domain/lasning.ts';
+import { newEntryId, watchDayPauses } from '../../data/dag.ts';
 import {
 	absenceTypeCodec,
 	assignmentCodec,
@@ -27,14 +27,17 @@ import {
 	startOpenPause,
 	startTimer,
 	stopPausedTimer,
+	stopSick,
 	stopTimer,
-	switchTimer
+	switchTimer,
+	undoStopSick,
+	type SickStop
 } from '../../data/skrivning.ts';
 import { watchEntries, watchReports, watchTimer } from '../../data/timer.ts';
-import { dayRows, entryName, isOnDay, newIntervalSpan } from '../../domain/dag.ts';
+import { dayRows, entryName, isOnDay, minutesLabel, newIntervalSpan } from '../../domain/dag.ts';
 import { billing } from '../../domain/debitering.ts';
 import { absenceCountings } from '../../domain/flex.ts';
-import { freeDaysByDate } from '../../domain/helgdagar.ts';
+import { freeDaysByDate, type FreeDays } from '../../domain/helgdagar.ts';
 import { codeColour, wheelArc } from '../../domain/hjul.ts';
 import {
 	isTimerForgotten,
@@ -43,6 +46,7 @@ import {
 	type Span
 } from '../../domain/intervall.ts';
 import { overview } from '../../domain/oversikt.ts';
+import { absenceInMinutes, restOfDay, SICK_TYPE_ID, employedTogether } from '../../domain/sjuk.ts';
 import { addDays, clockOf, dateOf, startOfDay } from '../../domain/tid.ts';
 import {
 	choiceNames,
@@ -81,7 +85,7 @@ import type {
 	UtcMillis
 } from '../../domain/types.ts';
 import { useCodes, useLocks, useNow, useReceivers } from '../lyssnare.ts';
-import { useIntervallArk } from '../dag/useIntervallArk';
+import { employmentOf, useIntervallArk } from '../dag/useIntervallArk';
 import { newPause, usePausEfterhand } from '../dag/usePausEfterhand';
 import { useRadera } from '../dag/useRadera';
 import { markedDay, NO_PAUSES, timerBreak, type DayPauses } from '../../domain/pauser.ts';
@@ -135,8 +139,11 @@ export function useStart(
 	// The timer whose ten-hour question was answered "Jag jobbar fortfarande", until the app is
 	// opened again.
 	const [dismissed, setDismissed] = useState<UtcMillis | null>(null);
-	// The interval the last stop wrote, while its notice shows (issue 117).
-	const [stopped, setStopped] = useState<{ id: Id; end: UtcMillis } | null>(null);
+	// The interval the last stop wrote (issue 117), or going home sick (issue 187), while the notice
+	// shows.
+	const [stopped, setStopped] = useState<{ id: Id; end: UtcMillis } | { sick: SickStop } | null>(
+		null
+	);
 	useEffect(() => {
 		if (!stopped) return;
 		const hide = setTimeout(() => setStopped(null), STOPPED_NOTICE);
@@ -235,6 +242,45 @@ export function useStart(
 		);
 	};
 
+	// A change in a sent week or period waits for the network, so that its log entry goes with it.
+	const sickBlocked = ({ timer: running, at, sick }: SickStop) => {
+		if (blocked(running, at)) return true;
+		if (online || !sick.some((e) => entryChange(null, e, reports ?? []).logged)) return false;
+		setProblem('blocked');
+		return true;
+	};
+
+	// Going home sick (issue 187): the timer stops and the rest of the day's norm becomes sick time.
+	const goHomeSick = (running: Timer, chosen: Assignment, free: FreeDays, at: UtcMillis) => {
+		// The day the work began: a timer over midnight fills the day before, not the new one.
+		const date = dateOf(Math.min(running.start, at));
+		const own = employedTogether(chosen, employmentOf(reports ?? [], assignments));
+		const worked = stopsWithoutEntry(running, at) ? [] : [timerEntry(running, at)];
+		const known = [...(entries ?? []), ...worked];
+		const sick = absenceInMinutes({
+			template: { subject: { kind: 'absence', absenceTypeId: SICK_TYPE_ID }, note: '' },
+			minutes: restOfDay(own, known, date, free),
+			chosen,
+			assignments: own,
+			entries: known,
+			date,
+			freeDays: free,
+			newId: () => newEntryId(db, uid)
+		});
+		const stop: SickStop = { timer: running, at, sick, current: currentBreak };
+		if (sickBlocked(stop)) return;
+		setDismissed(null);
+		setPicked(null);
+		setStopped({ sick: stop });
+		write(() =>
+			stopSick(db, uid, stop, reports ?? [], timerMark).catch((error: unknown) => {
+				// Nothing was written, so there is nothing to take back.
+				setStopped(null);
+				throw error;
+			})
+		);
+	};
+
 	const start = (choice: CodeChoice) => {
 		setPicked(null);
 		write(() =>
@@ -264,6 +310,7 @@ export function useStart(
 		);
 	};
 
+	const canBeSick = (absenceTypes ?? []).some((t) => t.id === SICK_TYPE_ID && !t.archived);
 	const timerAssignment = timer && assignments.find((a) => a.id === timer.assignmentId);
 	// An open pause over ten hours asks when it ended (issue 115); its stop writes nothing, so it
 	// is not held back.
@@ -522,15 +569,34 @@ export function useStart(
 							}
 						: null
 				}
+				onSick={
+					timer && !forgotten && timerAssignment && freeDays && canBeSick
+						? () => goHomeSick(timer, timerAssignment, freeDaysByDate(freeDays), Date.now())
+						: null
+				}
 				stopped={
-					stopped && {
-						text: `Timern stoppad ${clockOf(stopped.end)}`,
-						onChange: () => {
-							const entry = (entries ?? []).find((e) => e.id === stopped.id);
-							setStopped(null);
-							if (entry) intervalSheet.open(today, entry);
-						}
-					}
+					!stopped
+						? null
+						: 'sick' in stopped
+							? {
+									text: sickNotice(stopped.sick),
+									action: 'Ångra',
+									onAction: () => {
+										const { sick } = stopped;
+										if (sickBlocked(sick)) return;
+										setStopped(null);
+										write(() => undoStopSick(db, uid, sick, reports ?? []));
+									}
+								}
+							: {
+									text: `Timern stoppad ${clockOf(stopped.end)}`,
+									action: 'Ändra sluttid',
+									onAction: () => {
+										const entry = (entries ?? []).find((e) => e.id === stopped.id);
+										setStopped(null);
+										if (entry) intervalSheet.open(today, entry);
+									}
+								}
 				}
 				onMoveStart={() => timer && setMoving(timer.start)}
 				onOpenEntry={(entry) => intervalSheet.open(today, entry)}
@@ -669,6 +735,17 @@ export function useStart(
 		)
 	};
 }
+
+/** What going home sick did: "Timern stoppad, 5 h sjuk". */
+const sickNotice = ({ sick }: SickStop): string => {
+	const minutes = sick.reduce(
+		(sum, e) => sum + (e.time.kind === 'duration' ? e.time.minutes : 0),
+		0
+	);
+	return minutes > 0
+		? `Timern stoppad, ${minutesLabel(minutes)} sjuk`
+		: 'Timern stoppad. Inget kvar av dagens norm';
+};
 
 /** The running timer's code and assignment, also when the code is archived or the assignment ended. */
 const timerNames = (

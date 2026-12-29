@@ -37,7 +37,13 @@ import {
 	standardDaySuggestion
 } from '../../domain/standarddag.ts';
 import { addDays, dateOf, isoWeekOf } from '../../domain/tid.ts';
-import { isPaused, startChoice, timerCodeGroups, type CodeChoice } from '../../domain/timer.ts';
+import {
+	isPaused,
+	runningEntry,
+	startChoice,
+	timerCodeGroups,
+	type CodeChoice
+} from '../../domain/timer.ts';
 import type {
 	AbsenceType,
 	Assignment,
@@ -131,13 +137,16 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 		setProblem(null);
 		save().catch(() => setProblem('save'));
 	};
+	const running = runningEntry(timer ?? null, now);
 	const sheet = useIntervallArk({
 		db,
 		uid,
 		assignments: assignments ?? [],
 		codes,
 		absenceTypes,
-		entries: day?.date === date ? day.entries : [],
+		// With the running timer's time, as on the start page: the day's rest is counted from it.
+		entries: day?.date === date ? [...day.entries, ...(running ? [running] : [])] : [],
+		runningId: running?.id ?? null,
 		reports: knownReports ?? [],
 		online,
 		write,

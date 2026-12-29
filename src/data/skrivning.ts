@@ -434,6 +434,66 @@ export const stopPausedTimer = async (
 	await batch.commit();
 };
 
+/** What going home sick writes, and what taking it back removes (issue 187). */
+export interface SickStop {
+	timer: Timer;
+	/** When the timer stopped. */
+	at: UtcMillis;
+	/** The day's sick time; empty when the norm was already reached. */
+	sick: readonly Entry[];
+	/** The pause with an end the timer was in, as stopPausedTimer's `current`. */
+	current: Break | null;
+}
+
+/**
+ * Stops the timer and writes the rest of the day as sick time, in one batch (issue 187), so that
+ * neither is saved without the other. In a pause the timer is only emptied, as stopPausedTimer.
+ * Works offline outside sent weeks and periods; the caller holds it back there.
+ */
+export const stopSick = async (
+	db: Firestore,
+	uid: Id,
+	{ timer, at, sick, current }: SickStop,
+	reports: LockSource,
+	marked: MarkedDay | null = null
+): Promise<void> => {
+	const batch = writeBatch(db);
+	if (stopsWithoutEntry(timer, at)) {
+		const pause = endedPause(timer, at, current);
+		if (pause) writePause(db, uid, batch, { ...pause, marked });
+	} else {
+		addTimerEntry(db, uid, batch, timer, at, reports);
+	}
+	batch.delete(userDoc(db, uid, timerPath));
+	for (const entry of sick) writeEntry(db, uid, batch, null, entry, reports, 'Gick hem sjuk');
+	await batch.commit();
+};
+
+/**
+ * Takes a stopSick back in one batch: the timer runs on from its start (or is in its pause again)
+ * and what the stop wrote is deleted. Refused by the rules when a timer has been started since. A
+ * day's old mark that the stop turned into pauses stays turned.
+ */
+export const undoStopSick = async (
+	db: Firestore,
+	uid: Id,
+	{ timer, at, sick, current }: SickStop,
+	reports: LockSource
+): Promise<void> => {
+	const batch = writeBatch(db);
+	if (stopsWithoutEntry(timer, at)) {
+		const pause = endedPause(timer, at, current);
+		if (pause) writePause(db, uid, batch, { before: pause.after, after: pause.before });
+	} else {
+		writeEntry(db, uid, batch, timerEntry(timer, at), null, reports, 'Ångrade gå hem sjuk');
+	}
+	for (const entry of sick) {
+		writeEntry(db, uid, batch, entry, null, reports, 'Ångrade gå hem sjuk');
+	}
+	batch.set(userDoc(db, uid, timerPath), { ...timerCodec.toData(timer), ...createMeta() });
+	await batch.commit();
+};
+
 /**
  * The pause's change when the timer leaves it at `at` (ADR 0022): an open pause is written from
  * where it began, a pause with an end that comes later is cut at `at`. Null when nothing changes,

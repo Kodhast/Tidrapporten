@@ -381,6 +381,25 @@ describe('DagRutt', () => {
 		}
 	});
 
+	it('counts the running timer’s time when an interval is added (issue 187)', async () => {
+		vi.useFakeTimers({ now: at(DAY, '12:10'), toFake: ['Date'] });
+		try {
+			harness();
+			feed([work(DAY, '08:00', '09:00')]);
+			act(() =>
+				feeds.timer({
+					assignmentId: 'a1',
+					subject: { kind: 'code', codeId: 'c1' },
+					start: at(DAY, '10:00')
+				})
+			);
+			await userEvent.click(screen.getByRole('button', { name: 'Lägg till intervall' }));
+			expect(screen.getByText('Överlappar 10:00–12:10')).toBeTruthy();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('opens an interval and adds one with the latest code', async () => {
 		harness();
 		feed([work(DAY, '08:00', '09:00', 'c2')]);

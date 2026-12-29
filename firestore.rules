@@ -36,7 +36,8 @@ rules_version = '2';
 // freeDays/{day}: free bool, name string ≤ 100, lastChangeId string|null
 // entries/{id}: assignmentId string, subject {kind 'code', codeId} | {kind 'absence',
 //   absenceTypeId}, time {kind 'interval', start, end: timestamp, 0 < end − start ≤ 24 h} |
-//   {kind 'allDay', date: day, only for absence}, note string ≤ 500. Interval times lie between
+//   {kind 'allDay', date: day, only for absence} | {kind 'duration', date: day, minutes int
+//   1–1440, only for absence} (ADR 0025), note string ≤ 500. Interval times lie between
 //   2020-01-01 and a year from now.
 // pauses/{day}: only the common fields; no longer written, read for days without breaks (ADR 0022)
 // breaks/{id}: start, end timestamp, 0 < end − start ≤ 24 h, start between 2020-01-01 and a year
@@ -189,6 +190,10 @@ service cloud.firestore {
           && time.end > time.start && time.end <= time.start + duration.value(24, 'h'))
         || (time.keys().hasOnly(['kind', 'date']) && time.keys().hasAll(['kind', 'date'])
           && time.kind == 'allDay' && isDay(time.date) && subject.kind == 'absence')
+        || (time.keys().hasOnly(['kind', 'date', 'minutes'])
+          && time.keys().hasAll(['kind', 'date', 'minutes'])
+          && time.kind == 'duration' && isDay(time.date) && subject.kind == 'absence'
+          && time.minutes is int && time.minutes >= 1 && time.minutes <= 1440)
       );
     }
 

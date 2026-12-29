@@ -472,3 +472,40 @@ test('deleting the open pause lets the timer run on from its start (issue 115)',
 	expect(millis(timer!.fields.start)).toBe(seeded);
 	expect(timer!.fields.pausedSince).toEqual({ nullValue: null });
 });
+
+test('Gå hem sjuk fills the day to the norm, and Ångra lets the timer run on (issue 187)', async ({
+	page,
+	request
+}) => {
+	const user = uid('sjuk');
+	await seedAssignment(request, user, ['Utveckling']);
+	// A workday in the past, so that the day has a norm whenever the test runs.
+	await page.clock.setFixedTime(new Date('2026-11-25T10:00:00Z'));
+	await seed(request, user, 'state/timer', {
+		assignmentId: 'a1',
+		subject: { kind: 'code', codeId: 'c1' },
+		start: new Date('2026-11-25T07:00:00Z'),
+		schemaVersion: 1,
+		createdAt: new Date(),
+		updatedAt: new Date()
+	});
+	await signIn(page, user);
+	const goHome = page.getByRole('button', { name: 'Gå hem sjuk' });
+	await goHome.click();
+	await expect(page.getByText('Timern stoppad, 5 h sjuk')).toBeVisible();
+	await expect(page.getByText('8 h av 8 h idag')).toBeVisible();
+	await expect.poll(async () => (await entriesOnServer(request, user)).length).toBe(2);
+
+	await page.getByRole('button', { name: 'Ångra' }).click();
+	await expect(page.getByText('Pågår')).toBeVisible();
+	await expect.poll(async () => (await entriesOnServer(request, user)).length).toBe(0);
+
+	// Again, and the hours are changed from the row.
+	await goHome.click();
+	await page.getByRole('button', { name: /Resten av dagen/ }).click();
+	const sheet = page.getByRole('dialog', { name: 'Ändra intervall' });
+	await expect(sheet.getByLabel('Sjuktid, timmar och minuter')).toHaveValue('05:00');
+	await pickTime(page, sheet, 'Sjuktid, timmar och minuter', '04:00');
+	await sheet.getByRole('button', { name: 'Spara' }).click();
+	await expect(page.getByText('7 h av 8 h idag')).toBeVisible();
+});

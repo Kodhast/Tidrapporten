@@ -98,8 +98,13 @@ export interface StartVyProps {
 	pause?: TimerPause | null;
 	/** "Lägg till intervall" (issue 117); none while there is nothing to add with. */
 	onAdd?: (() => void) | null;
-	/** The notice for a few seconds after a stop, whose action opens the interval (issue 117). */
-	stopped?: { text: string; onChange: () => void } | null;
+	/** "Gå hem sjuk" (issue 187); none while no timer runs or there is no sickness to register. */
+	onSick?: (() => void) | null;
+	/**
+	 * The notice for a few seconds after a stop: its action opens the interval (issue 117), or takes
+	 * going home sick back (issue 187).
+	 */
+	stopped?: { text: string; action: string; onAction: () => void } | null;
 }
 
 /** The pause the timer is in: with an end (issue 95), or open (issue 115). */
@@ -163,6 +168,7 @@ export function StartVy({
 	onPauseTimer = null,
 	pause = null,
 	onAdd = null,
+	onSick = null,
 	stopped = null
 }: StartVyProps) {
 	const [choosing, setChoosing] = useState(false);
@@ -322,6 +328,14 @@ export function StartVy({
 								Visa dagen
 							</a>
 						</div>
+						{/* Apart from Lunch and Ärende: those pause the timer, this ends the day (issue 187). */}
+						{onSick && (
+							<div className="knapprad">
+								<Button variant="outlined" onPress={onSick}>
+									Gå hem sjuk
+								</Button>
+							</div>
+						)}
 					</>
 				)}
 				{/* Also when every assignment has ended: their weeks may still need a report. */}
@@ -373,7 +387,7 @@ export function StartVy({
 			)}
 			{sheet}
 			{stopped && (
-				<Snackbar text={stopped.text} action="Ändra sluttid" onAction={stopped.onChange} />
+				<Snackbar text={stopped.text} action={stopped.action} onAction={stopped.onAction} />
 			)}
 			{timer && forgotten && (
 				<GlomdTimer key={timer.start} isOpen timer={timer} now={now} {...forgotten} />

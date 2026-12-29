@@ -1,5 +1,5 @@
 // The day's rows (mockups "Dagvy" and "Idag"): an interval with its time and code, whole-day
-// absence, a gap with Paus and Fyll i, and a pause with its kind that opens its own sheet (issues
+// absence, absence in minutes, a gap with Paus and Fyll i, and a pause with its kind that opens its own sheet (issues
 // 115 and 116). A press on an interval opens it in its sheet; the start page shows the running
 // timer as "Pågår" and the pause the timer is in at the top. A swipe to the left on an interval or
 // a pause asks to delete it.
@@ -92,6 +92,19 @@ function DayRowView({
 				title="Hela dagen"
 				subtitle={describe(row.entry)}
 				accentClass={accent(row.entry)}
+				{...open(row.entry)}
+			/>
+		);
+	}
+	if (row.kind === 'duration') {
+		return (
+			<Row
+				title="Resten av dagen"
+				subtitle={describe(row.entry)}
+				accentClass={accent(row.entry)}
+				trailing={
+					<span className="kh-text-item-subtitle tabular">{minutesLabel(row.minutes)}</span>
+				}
 				{...open(row.entry)}
 			/>
 		);

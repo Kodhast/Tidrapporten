@@ -1,6 +1,6 @@
 // The basis for a week (issue 25, interview #3 point 7): actual against reported time per
 // receiver, the intervals day by day and the week's change log, for the screen and for printing.
-import { dayRows, daySum, spanLabel, type DayRow } from './dag.ts';
+import { dayRows, daySum, minutesLabel, spanLabel, type DayRow } from './dag.ts';
 import { isClosed, spansOverlap } from './rapportperiod.ts';
 import { daysOfWeek } from './tid.ts';
 import type {
@@ -103,7 +103,7 @@ export interface DayBasis {
 	date: IsoDate;
 	/** The day's intervals and whole-day absence, without the gaps. */
 	rows: Exclude<DayRow, { kind: 'gap' | 'pause' }>[];
-	/** The interval time on the day, cut at midnight. */
+	/** The day's intervals, cut at midnight, and absence in minutes. */
 	total: Minutes;
 }
 
@@ -151,11 +151,13 @@ export const changeLabel = (log: Pick<ChangeLogEntry, 'path' | 'action'>): strin
 	return `${NOUNS[subject]} ${subject === 'assignment' ? verb.replace(/d$/, 't') : verb}`;
 };
 
-/** An interval or a whole day in the log's detail: `mån 16 nov 12:45–17:00`. */
+/** An entry's time in the log's detail: `mån 16 nov 12:45–17:00`, `mån 16 nov 5 h`. */
 const entryTime = (entry: Entry): string =>
-	entry.time.kind === 'allDay'
-		? `${sentLabel(Date.parse(`${entry.time.date}T12:00:00Z`))} hela dagen`
-		: `${sentLabel(entry.time.start)} ${spanLabel(entry.time)}`;
+	entry.time.kind === 'interval'
+		? `${sentLabel(entry.time.start)} ${spanLabel(entry.time)}`
+		: `${sentLabel(Date.parse(`${entry.time.date}T12:00:00Z`))} ${
+				entry.time.kind === 'allDay' ? 'hela dagen' : minutesLabel(entry.time.minutes)
+			}`;
 
 /**
  * An entry change as before → after: `mån 16 nov 12:45–17:00 → 12:45–17:15`. The day is said

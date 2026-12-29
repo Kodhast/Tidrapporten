@@ -59,6 +59,12 @@ const seedEverything = async (request: APIRequestContext, user: string) => {
 		note: 'Påhittad anteckning',
 		schemaVersion: 1
 	});
+	await seed(request, user, 'entries/e2', {
+		assignmentId: 'a1',
+		subject: { kind: 'absence', absenceTypeId: 'sjukdom' },
+		time: { kind: 'duration', date: '2026-11-17', minutes: 293 },
+		note: ''
+	});
 	await seed(request, user, 'pauses/2026-11-16', {});
 	await seed(request, user, 'breaks/b1', {
 		start: new Date('2026-11-16T11:00:00Z'),

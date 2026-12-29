@@ -100,6 +100,8 @@ const writes = vi.hoisted(() => ({
 	startTimer: vi.fn(),
 	stopTimer: vi.fn(),
 	stopPausedTimer: vi.fn(),
+	stopSick: vi.fn(),
+	undoStopSick: vi.fn(),
 	switchTimer: vi.fn(),
 	pauseTimer: vi.fn(),
 	moveTimerStart: vi.fn(),
@@ -250,6 +252,123 @@ describe('useStart', () => {
 		act(() => listeners.reports(reports));
 		await user().click(screen.getByRole('button', { name: 'Stoppa timern' }));
 		expect(writes.stopTimer).toHaveBeenCalledWith({}, 'testperson-1', timer, NOW, reports);
+	});
+
+	describe('going home sick (issue 187)', () => {
+		const sickType = {
+			id: 'sjukdom',
+			name: 'Sjukdom',
+			counting: 'fillsNorm' as const,
+			archived: false,
+			order: 3
+		};
+		const feedSick = (values: Parameters<typeof feed>[0], type = sickType) => {
+			feed(values);
+			act(() => listeners.collections.get('absenceTypes')!([...absenceTypes, type]));
+		};
+		const timer = running(at('2026-11-25', '08:47'));
+		const goHome = () => screen.getByRole('button', { name: 'Gå hem sjuk' });
+		const sickOf = (minutes: number, assignmentId = 'a1') => ({
+			id: 'ny1',
+			assignmentId,
+			subject: { kind: 'absence', absenceTypeId: 'sjukdom' },
+			time: { kind: 'duration', date: '2026-11-25', minutes },
+			note: ''
+		});
+
+		it('stops the timer, fills the day to the norm, and takes it back with Ångra', async () => {
+			render(<Harness />);
+			feedSick({ timer, entries: [work('2026-11-25', '06:00', '08:00')] });
+			await user().click(goHome());
+			const stop = { timer, at: NOW, sick: [sickOf(300)], current: null };
+			expect(writes.stopSick).toHaveBeenCalledWith({}, 'testperson-1', stop, [], null);
+			expect(screen.getByRole('status').textContent).toContain('Timern stoppad, 5 h sjuk');
+			await user().click(screen.getByRole('button', { name: 'Ångra' }));
+			expect(writes.undoStopSick).toHaveBeenCalledWith({}, 'testperson-1', stop, []);
+			expect(screen.queryByText(/5 h sjuk/)).toBeNull();
+		});
+
+		it('only stops the timer when the norm is reached, and says so', async () => {
+			render(<Harness />);
+			feedSick({ timer, entries: [work('2026-11-25', '00:00', '08:00')] });
+			await user().click(goHome());
+			expect(writes.stopSick.mock.calls[0]![2]).toMatchObject({ sick: [] });
+			expect(screen.getByText('Timern stoppad. Inget kvar av dagens norm')).toBeTruthy();
+		});
+
+		it('fills the day the work began when the timer has passed midnight', async () => {
+			vi.setSystemTime(at('2026-11-25', '00:10'));
+			render(<Harness />);
+			feedSick({ timer: running(at('2026-11-24', '18:00')) });
+			await user().click(goHome());
+			expect(writes.stopSick.mock.calls[0]![2]).toMatchObject({
+				sick: [{ time: { kind: 'duration', date: '2026-11-24', minutes: 120 } }]
+			});
+		});
+
+		it('works in an open pause, without counting the pause', async () => {
+			render(<Harness />);
+			const start = at('2026-11-25', '09:00');
+			feedSick({
+				timer: { ...running(start), pausedSince: start, pauseKind: 'lunch' },
+				entries: [work('2026-11-25', '08:00', '09:00')]
+			});
+			await user().click(goHome());
+			expect(writes.stopSick.mock.calls[0]![2]).toMatchObject({ sick: [sickOf(420)] });
+		});
+
+		it('shares the time over the employer’s assignments by their norm', async () => {
+			render(<Harness />);
+			const half = (id: string) =>
+				assignment({
+					id,
+					employerId: 'g1',
+					terms: [{ from: '2026-11-02', scopePercent: 50, workdayMinutes: 480 }]
+				});
+			feedSick({ timer, assignments: [half('a1'), half('a2')] });
+			act(() => {
+				listeners.collections.get('assignments/a2/codes')!([]);
+				listeners.collections.get('receivers')!([scopedReceiver()]);
+			});
+			act(() => listeners.collections.get('periodReports')!([]));
+			await user().click(goHome());
+			expect(writes.stopSick.mock.calls[0]![2]).toMatchObject({
+				sick: [sickOf(210), sickOf(210, 'a2')]
+			});
+		});
+
+		it('waits for the network in a sent week, also from a pause', async () => {
+			render(<Harness online={false} />);
+			const start = at('2026-11-25', '09:00');
+			feedSick({
+				timer: { ...running(start), pausedSince: start, pauseKind: 'lunch' },
+				reports: [report('2026-W48', 'sent', [480, 480, 480, 480, 480, 0, 0])]
+			});
+			await user().click(goHome());
+			expect(writes.stopSick).not.toHaveBeenCalled();
+			expect(screen.getByText('Tiden är skickad')).toBeTruthy();
+		});
+
+		it('says a refused write, and offers nothing to take back', async () => {
+			writes.stopSick.mockRejectedValue(new Error('permission-denied'));
+			render(<Harness />);
+			feedSick({ timer });
+			await user().click(goHome());
+			expect(await screen.findByText('Det gick inte att spara timern')).toBeTruthy();
+			expect(screen.queryByRole('button', { name: 'Ångra' })).toBeNull();
+		});
+
+		it('is not offered without a timer, for a forgotten one or with the type archived', () => {
+			const { unmount } = render(<Harness />);
+			feedSick({ timer: null });
+			expect(screen.queryByRole('button', { name: 'Gå hem sjuk' })).toBeNull();
+			feedSick({ timer: running(at('2026-11-24', '20:00')) });
+			expect(screen.queryByRole('button', { name: 'Gå hem sjuk' })).toBeNull();
+			unmount();
+			render(<Harness />);
+			feedSick({ timer }, { ...sickType, archived: true });
+			expect(screen.queryByRole('button', { name: 'Gå hem sjuk' })).toBeNull();
+		});
 	});
 
 	describe('with receivers on the top level (ADR 0024)', () => {

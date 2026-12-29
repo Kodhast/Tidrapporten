@@ -114,7 +114,8 @@ export type EntrySubject = { kind: 'code'; codeId: Id } | { kind: 'absence'; abs
 
 export type EntryTime =
 	| { kind: 'interval'; start: UtcMillis; end: UtcMillis } // end > start, at most 24 h
-	| { kind: 'allDay'; date: IsoDate }; // only for absence
+	| { kind: 'allDay'; date: IsoDate } // only for absence
+	| { kind: 'duration'; date: IsoDate; minutes: Minutes }; // only for absence, 1–1440 (ADR 0025)
 
 export interface Entry {
 	id: Id;
