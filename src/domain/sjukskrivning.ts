@@ -6,16 +6,7 @@ import { datesOfEntry, entryChange, type LockSource } from './lasning.ts';
 import { fullDayNorm, normMinutes, roundToQuarter, termsOn } from './norm.ts';
 import { shareByNorm } from './sjuk.ts';
 import { addDays, daysBetween, weekday } from './tid.ts';
-import type {
-	AbsenceType,
-	Assignment,
-	Entry,
-	Id,
-	IsoDate,
-	Minutes,
-	SickLeave,
-	SickLeaveStep
-} from './types.ts';
+import type { Assignment, Entry, Id, IsoDate, Minutes, SickLeave, SickLeaveStep } from './types.ts';
 
 /**
  * How far past today the days are worked out where no span is given: a report's period is at most
@@ -35,6 +26,26 @@ export const sickLeaveIdOf = (entry: Pick<Entry, 'id'>): Id | null =>
 /** The entries that are stored. */
 export const storedOnly = (entries: readonly Entry[]): Entry[] =>
 	entries.filter((e) => !isDerived(e));
+
+/**
+ * The sick time a leave gives part of the day on the assignments: none on a day that is sick as a
+ * whole, where nothing is left to fill.
+ */
+export const partSickOn = (
+	entries: readonly Entry[],
+	assignments: readonly Assignment[],
+	date: IsoDate
+): Minutes =>
+	entries.reduce(
+		(sum, e) =>
+			isDerived(e) &&
+			e.time.kind === 'duration' &&
+			e.time.date === date &&
+			assignments.some((a) => a.id === e.assignmentId)
+				? sum + e.time.minutes
+				: sum,
+		0
+	);
 
 /** What the leave is on: an employer's assignments together, or one assignment without an employer. */
 export type SickLeaveScope = Pick<SickLeave, 'employerId' | 'assignmentId'>;
@@ -73,7 +84,7 @@ export interface SickLeaveContext {
 }
 
 /** The entry's day and assignment, for looking up what a day already has. */
-const absenceIndex = (entries: readonly Entry[]) => {
+export const absenceIndex = (entries: readonly Entry[]) => {
 	const byDate = new Map<IsoDate, Entry[]>();
 	const add = (entry: Entry) => {
 		if (entry.subject.kind !== 'absence') return;
@@ -89,7 +100,7 @@ const absenceIndex = (entries: readonly Entry[]) => {
  * type in the scope, which replaces it. An assignment with another whole-day absence gets none, so
  * that vacation added afterwards is not counted on top.
  */
-const entriesOn = (
+export const entriesOn = (
 	leave: SickLeave,
 	date: IsoDate,
 	{ assignments, freeDays }: SickLeaveContext,
@@ -276,49 +287,8 @@ export const spanProblem = (
 	};
 };
 
-/** A day in the leave that already has other absence, such as vacation. */
-export interface LeaveConflict {
-	date: IsoDate;
-	/** The absence on the day, on any of the scope's assignments. */
-	entries: Entry[];
-	/** The sick time the day gets when the absence goes. */
-	sick: Minutes;
-}
-
-/**
- * The days where the leave gives sick time and other absence is already there, by date. Absence
- * that counts as worked, such as training, is no conflict: worked time never goes. An interval over
- * midnight is asked about on the day it starts.
- */
-export const leaveConflicts = (
-	leave: SickLeave,
-	entries: readonly Entry[],
-	absenceTypes: readonly AbsenceType[],
-	context: SickLeaveContext
-): LeaveConflict[] => {
-	const worked = new Set(absenceTypes.filter((t) => t.counting === 'worked').map((t) => t.id));
-	const scope = new Set(context.assignments.filter((a) => inLeaveScope(leave, a)).map((a) => a.id));
-	const byDate = new Map<IsoDate, Entry[]>();
-	for (const entry of storedOnly(entries)) {
-		if (entry.subject.kind !== 'absence' || !scope.has(entry.assignmentId)) continue;
-		const type = entry.subject.absenceTypeId;
-		if (type === leave.absenceTypeId || worked.has(type)) continue;
-		const date = datesOfEntry(entry)[0]!;
-		if (!coversDate(leave, date)) continue;
-		byDate.set(date, [...(byDate.get(date) ?? []), entry]);
-	}
-	return [...byDate]
-		.map(([date, others]) => {
-			const rest = entries.filter((e) => !others.includes(e) && !isDerived(e));
-			const day = entriesOn(leave, date, context, absenceIndex(rest).on(date));
-			return { date, entries: others, sick: sickMinutes(day, context) };
-		})
-		.filter((c) => c.sick > 0)
-		.sort((a, b) => a.date.localeCompare(b.date));
-};
-
 /** The length of absence entries, a whole day as its norm. */
-const sickMinutes = (
+export const lengthOf = (
 	entries: readonly Entry[],
 	{ assignments, freeDays }: SickLeaveContext
 ): Minutes =>
@@ -329,16 +299,19 @@ const sickMinutes = (
 		return sum + (assignment ? normMinutes(assignment, e.time.date, freeDays) : 0);
 	}, 0);
 
+/** A stored entry before and after a change; null when it goes. */
+export type EntryChange = readonly [Entry, Entry | null];
+
 /**
  * Whether a change of a leave (`before` null: new, `after` null: deleted) moves the sick time on a
- * day that a sent week or period locks, so that the app asks for a reason. `removed` are the
- * entries that go with it.
+ * day that a sent week or period locks, so that the app asks for a reason. `changes` are the
+ * other absence that is changed with it (`leaveEffects`).
  */
 export const leaveChangeIsLocked = (
 	before: SickLeave | null,
 	after: SickLeave | null,
 	entries: readonly Entry[],
-	removed: readonly Entry[],
+	changes: readonly EntryChange[],
 	context: SickLeaveContext,
 	locks: LockSource,
 	to: IsoDate
@@ -346,14 +319,16 @@ export const leaveChangeIsLocked = (
 	const stored = storedOnly(entries);
 	const days = (leave: SickLeave | null, own: readonly Entry[]) =>
 		leave ? withSickLeaves(own, [leave], context, to).filter(isDerived) : [];
-	const left = stored.filter((e) => !removed.some((r) => r.id === e.id));
+	const changed = new Map(changes.map(([was, is]) => [was.id, is]));
+	const left = stored.flatMap((e) => (changed.has(e.id) ? (changed.get(e.id) ?? []) : e));
 	const was = days(before, stored);
 	const is = days(after, left);
 	const key = (e: Entry) => `${e.id}:${JSON.stringify(e.time)}`;
 	const same = new Set(was.map(key).filter((k) => is.some((e) => key(e) === k)));
-	return [...was, ...is, ...removed]
-		.filter((e) => !same.has(key(e)))
-		.some((e) => entryChange(null, e, locks).logged);
+	return (
+		changes.some(([was, is]) => entryChange(was, is, locks).logged) ||
+		[...was, ...is].filter((e) => !same.has(key(e))).some((e) => entryChange(null, e, locks).logged)
+	);
 };
 
 /** Work beyond the schedule on a day in a leave (issue 187): the flex grows, and the app says so. */
@@ -402,14 +377,14 @@ const overScheduleOf = (
 	const own = entries.filter(
 		(e) => datesOfEntry(e)[0] === date && scope.some((a) => a.id === e.assignmentId)
 	);
-	const sick = sickMinutes(
+	const sick = lengthOf(
 		own.filter(
 			(e) => e.subject.kind === 'absence' && e.subject.absenceTypeId === leave.absenceTypeId
 		),
 		{ assignments, freeDays }
 	);
 	const worked = Math.floor(
-		sickMinutes(
+		lengthOf(
 			own.filter((e) => e.subject.kind === 'code'),
 			{ assignments, freeDays }
 		)

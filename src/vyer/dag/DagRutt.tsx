@@ -166,7 +166,7 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 		pauseDay
 	});
 
-	const fill = (gap: Span) => sheet.open(date, null, gap, choiceBefore(gap.start));
+	const fill = (gap: Span) => sheet.open(date, null, gap, choiceBefore(gap.start), true);
 	const pauseSheet = usePausEfterhand({
 		db,
 		uid,

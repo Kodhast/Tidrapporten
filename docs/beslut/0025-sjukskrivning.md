@@ -1,6 +1,6 @@
 # 0025. Sjukskrivning som eget dokument och frånvaro i timmar
 
-- **Status:** Beslutat
+- **Status:** Beslutat, punkten om annan frånvaro i perioden ersatt av 0027
 - **Datum:** 2026-12-29
 
 ## Sammanhang
