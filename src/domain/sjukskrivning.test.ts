@@ -11,6 +11,7 @@ import {
 	leaveChangeIsLocked,
 	leaveConflicts,
 	leaveDay,
+	leaveHoldsEmployer,
 	overlappingLeave,
 	overSchedule,
 	scheduleLabel,
@@ -260,6 +261,16 @@ describe('flex in a sick leave', () => {
 		const long = [work(MONDAY, '08:00', '18:00')];
 		expect(overSchedule(derive(free, long), [free], context, MONDAY)).toBeNull();
 	});
+
+	it('warns for each employer’s leave on the day, and adds them up', () => {
+		const leaves = [sickLeave(), sickLeave({ id: 's2', employerId: 'g2' })];
+		const context = { assignments: [a, other], freeDays: none };
+		const over = (work: Entry[]) =>
+			overSchedule(withSickLeaves(work, leaves, context, MONDAY), leaves, context, MONDAY);
+		const second = { ...work(MONDAY, '10:00', '12:00'), assignmentId: 'b1' };
+		expect(over([second])).toEqual({ worked: 120, expected: 0, extra: 120 });
+		expect(over([work(MONDAY, '08:00', '09:00'), second])?.extra).toBe(180);
+	});
 });
 
 describe('the schedule', () => {
@@ -338,6 +349,17 @@ describe('the forms’ checks', () => {
 			from: MONDAY,
 			steps: [{ from: MONDAY }, { from: '2027-02-01' }]
 		});
+	});
+
+	it.each([
+		['to another employer', a, 'g2', {}, true],
+		['none', a, 'g1', {}, false],
+		['into another employer’s leave', a, 'g2', { employerId: 'g2' }, true],
+		['when the leave ended before the assignment', a, 'g2', { to: '2027-01-10' }, false],
+		['when it ended before the leave', { ...a, endDate: '2027-01-10' }, 'g2', {}, false],
+		['from none', other, 'g3', {}, false]
+	])('a leave holds the employer, change %s: %s', (_, x, employerId, o, held) => {
+		expect(leaveHoldsEmployer(x, employerId, [sickLeave(o)])).toBe(held);
 	});
 
 	it.each([

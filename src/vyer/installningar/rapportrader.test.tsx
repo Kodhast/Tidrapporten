@@ -298,6 +298,7 @@ describe('UppdragVy with receivers on the top level', () => {
 		receivers: [],
 		employers: [employer()],
 		customers: [customer()],
+		sickLeaves: [],
 		scoped: [own, receiver],
 		nextOrder: 2,
 		today: '2026-11-26',

@@ -23,6 +23,7 @@ import {
 import { receiversOfAssignment, withCodePlaced } from '../../domain/mottagare.ts';
 import { DEFAULT_WORKDAY_MINUTES } from '../../domain/norm.ts';
 import { termsIn, type Periods } from '../../domain/perioder.ts';
+import { leaveHoldsEmployer } from '../../domain/sjukskrivning.ts';
 import { slotProblems } from '../../domain/standarddag.ts';
 import type {
 	Assignment,
@@ -32,6 +33,7 @@ import type {
 	IsoDate,
 	LegacyReceiver,
 	Receiver,
+	SickLeave,
 	StandardDaySlot,
 	TimeCode
 } from '../../domain/types.ts';
@@ -61,6 +63,8 @@ export interface UppdragVyProps {
 	receivers: readonly LegacyReceiver[];
 	employers: readonly Employer[];
 	customers: readonly Customer[];
+	/** A sick leave holds the assignment's employer (ADR 0025). */
+	sickLeaves: readonly SickLeave[];
 	/** The order a new assignment gets. */
 	nextOrder: number;
 	today: IsoDate;
@@ -96,6 +100,7 @@ export function UppdragVy({
 	receivers,
 	employers,
 	customers,
+	sickLeaves,
 	scoped,
 	nextOrder,
 	today,
@@ -204,7 +209,10 @@ export function UppdragVy({
 		rowsChanged;
 	// A pause left outside its pass when the pass changed is put right before saving (issue 104).
 	const slotsValid = slotProblems(slots).every((p) => p === null);
-	const canSave = online && read.values !== null && dirty && slotsValid && !save.pending;
+	const employerHeld =
+		assignment !== null && leaveHoldsEmployer(assignment, form.employerId || null, sickLeaves);
+	const canSave =
+		online && !employerHeld && read.values !== null && dirty && slotsValid && !save.pending;
 	const set = (field: keyof AssignmentForm) => (value: string) =>
 		setForm((f) => ({ ...f, [field]: value }));
 	// Errors show once a field differs from where it started, so a new form is not all red.
@@ -317,7 +325,11 @@ export function UppdragVy({
 							options={employerOptions}
 							value={form.employerId}
 							onChange={set('employerId')}
-							error={error('employerId')}
+							error={
+								employerHeld
+									? 'Uppdraget har en sjukskrivning. Skapa ett nytt uppdrag för den nya arbetsgivaren.'
+									: error('employerId')
+							}
 						/>
 					) : (
 						<p className="kh-text-item-subtitle">

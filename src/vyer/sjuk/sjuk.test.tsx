@@ -147,16 +147,29 @@ describe('a new sick leave', () => {
 		await userEvent.click(screen.getByText('50 %'));
 		expect(screen.getAllByText('Jobbar 4 h')).toHaveLength(5);
 		await press('Öka sjuktid måndag');
-		expect(screen.getByText('Jobbar 3 h 30 min')).toBeTruthy();
+		expect(screen.getByText('Jobbar 3 h 45 min')).toBeTruthy();
 		expect(
-			screen.getByText('20 h 30 min sjuk av 40 h i veckan. Det är 51 %, inte 50 %.')
+			screen.getByText('20 h 15 min sjuk av 40 h i veckan. Det är 51 %, inte 50 %.')
 		).toBeTruthy();
 		await type('Till och med', '2027-02-05');
 		await press('Spara');
 		expect(written().after).toMatchObject({
 			to: '2027-02-05',
-			steps: [{ from: MONDAY, percent: 50, weekdays: [270, 240, 240, 240, 240] }]
+			steps: [{ from: MONDAY, percent: 50, weekdays: [255, 240, 240, 240, 240] }]
 		});
+	});
+
+	it('shows and keeps the quarters of a day that is not whole half hours', async () => {
+		show({ id: null, date: MONDAY });
+		const terms = [{ from: '2026-01-01', scopePercent: 100, workdayMinutes: 450 }];
+		feed({ assignments: [{ ...a1, terms }] });
+		await userEvent.click(screen.getByText('50 %'));
+		expect(screen.getAllByText(/^3[.,]75/)).toHaveLength(5);
+		expect(screen.getAllByText('Jobbar 3 h 45 min')).toHaveLength(5);
+		await press('Minska sjuktid måndag');
+		await press('Öka sjuktid måndag');
+		await press('Spara');
+		expect(written().after.steps[0].weekdays).toEqual([225, 225, 225, 225, 225]);
 	});
 
 	it('refuses an end before the start and a day in another leave', async () => {
@@ -274,6 +287,41 @@ describe('a sick leave', () => {
 		await press('Ange');
 		await type('Sista sjukdagen', '2027-01-20');
 		expect(screen.getByText('Ett steg börjar efter den dagen och tas bort.')).toBeTruthy();
+	});
+
+	it('may not start in another leave when its first step moves', async () => {
+		show({ id: 's1' });
+		feed({ leaves: [leave, sickLeave({ id: 's0', from: '2027-01-04', to: '2027-01-08' })] });
+		await press(/11–24 januari/);
+		const sheet = screen.getByRole('dialog', { name: 'Ändra steget' });
+		const save = within(sheet).getByRole<HTMLButtonElement>('button', { name: 'Spara' });
+		await type('Från och med', '2027-01-08');
+		expect(screen.getByText('En annan sjukskrivning täcker dagen')).toBeTruthy();
+		expect(save.disabled).toBe(true);
+		await type('Från och med', '2027-01-09');
+		expect(save.disabled).toBe(false);
+	});
+
+	it('never ticks vacation put in after the leave, and asks about it once', async () => {
+		show({ id: 's1' });
+		const vacation = absentAllDay('2027-01-13', 'semester');
+		feed({ leaves: [leave], entries: [vacation] });
+		await press('Jag är frisk');
+		await press('Avsluta');
+		const sheet = screen.getByRole('dialog', { name: 'Semester i perioden' });
+		await userEvent.click(within(sheet).getByRole('button', { name: 'Spara' }));
+		expect(written()).toMatchObject({
+			after: { to: '2027-01-25', exceptDates: ['2027-01-13'] },
+			removed: []
+		});
+	});
+
+	it('is neither ended nor deleted when the connection goes with a sheet open', async () => {
+		const { rerender } = show({ id: 's1' });
+		feed({ leaves: [leave] });
+		await press('Jag är frisk');
+		rerender(<SjukRutt db={{} as Firestore} uid="testperson-1" id="s1" online={false} />);
+		expect(button('Avsluta').disabled).toBe(true);
 	});
 
 	it('loses a step, but not its first', async () => {

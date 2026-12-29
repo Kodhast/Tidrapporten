@@ -93,7 +93,7 @@ uppdraget arbetsgivare, läggs frånvaron på det valda uppdraget.
 - **Öppen vecka** (första mottagarens rapport saknas eller är `draft`): faktisk tid minus normen
   hittills. Dagar före i dag har hela sin norm; i dag har normen bara upp till den faktiska
   tiden (`min(norm, faktisk)`), så i dag kan ge plus men inte minus. Dagar efter i dag räknas inte
-  alls, varken norm eller tid: inlagd semester eller sjuktid är inget plus i förväg.
+  alls (beslut 0026), varken norm eller tid: inlagd semester eller sjuktid är inget plus i förväg.
 - **Skickad vecka** (första mottagarens rapport `sent` eller `unlocked`): faktisk tid minus
   rapporterad tid.
 - **Första mottagaren** = mottagaren med lägst `position`, även om den är arkiverad, så att en

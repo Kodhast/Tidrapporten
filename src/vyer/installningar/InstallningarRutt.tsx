@@ -57,7 +57,7 @@ import { mondayOf } from '../../domain/rapportperiod.ts';
 import { dateOf } from '../../domain/tid.ts';
 import { scopeAssignments } from '../../domain/periodforslag.ts';
 import type { Employer, Id, Receiver, ReceiverScope } from '../../domain/types.ts';
-import { useCodes } from '../lyssnare.ts';
+import { useCodes, useSickLeaves } from '../lyssnare.ts';
 import { replaceRoute, type Route } from '../rutter.ts';
 import { FranvaroVy } from './FranvaroVy';
 import { InstallningarVy } from './InstallningarVy';
@@ -143,6 +143,7 @@ export function InstallningarRutt({ db, functions, uid, route, online }: Install
 		assignmentId ?? undefined
 	);
 	const employers = useCollection(db, uid, employersPath, employerCodec);
+	const sickLeaves = useSickLeaves(db, uid);
 	const customers = useCollection(db, uid, customersPath, customerCodec);
 	// The receivers on the top level (ADR 0024). An account that has them gets its report settings
 	// per receiver; one that has none keeps the receivers per assignment.
@@ -248,7 +249,7 @@ export function InstallningarRutt({ db, functions, uid, route, online }: Install
 			const assignment = route.id ? assignments.find((a) => a.id === route.id) : null;
 			if (assignment === undefined)
 				return <p className="kh-text-body innehall">Uppdraget finns inte.</p>;
-			if (route.id && (!codes || !receivers)) return <Loading />;
+			if (!sickLeaves || (route.id && (!codes || !receivers))) return <Loading />;
 			return (
 				<UppdragVy
 					key={route.id ?? 'ny'}
@@ -257,6 +258,7 @@ export function InstallningarRutt({ db, functions, uid, route, online }: Install
 					receivers={receivers ?? []}
 					employers={employers}
 					customers={customers}
+					sickLeaves={sickLeaves}
 					scoped={
 						moved
 							? [

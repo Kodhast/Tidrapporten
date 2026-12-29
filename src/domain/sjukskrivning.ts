@@ -358,23 +358,42 @@ export interface OverSchedule {
 }
 
 /**
- * The day's work over what the leave leaves of the norm, or null when there is none. `entries` are
- * with the leaves' days and the running timer. Sick time registered for the day itself counts
- * instead of the leave's, as everywhere.
+ * The day's work over what the leaves leave of the norm, or null when there is none. Two employers
+ * can each have a leave on the day; those worked beyond are added up. `entries` are with the leaves'
+ * days and the running timer. Sick time registered for the day itself counts instead of the
+ * leave's, as everywhere.
  */
 export const overSchedule = (
 	entries: readonly Entry[],
 	leaves: readonly SickLeave[],
+	context: SickLeaveContext,
+	date: IsoDate
+): OverSchedule | null =>
+	leaves
+		.filter((l) => coversDate(l, date) && !l.exceptDates.includes(date))
+		.map((leave) => overScheduleOf(leave, entries, context, date))
+		.reduce(
+			(sum, over) =>
+				sum && over
+					? {
+							worked: sum.worked + over.worked,
+							expected: sum.expected + over.expected,
+							extra: sum.extra + over.extra
+						}
+					: (sum ?? over),
+			null
+		);
+
+const overScheduleOf = (
+	leave: SickLeave,
+	entries: readonly Entry[],
 	{ assignments, freeDays }: SickLeaveContext,
 	date: IsoDate
 ): OverSchedule | null => {
-	const leave = leaves.find((l) => coversDate(l, date) && !l.exceptDates.includes(date));
-	if (!leave) return null;
 	const scope = assignments.filter((a) => inLeaveScope(leave, a));
 	const norm = scope.reduce((sum, a) => sum + normMinutes(a, date, freeDays), 0);
-	const start = (e: Entry) => datesOfEntry(e)[0];
 	const own = entries.filter(
-		(e) => start(e) === date && scope.some((a) => a.id === e.assignmentId)
+		(e) => datesOfEntry(e)[0] === date && scope.some((a) => a.id === e.assignmentId)
 	);
 	const sick = sickMinutes(
 		own.filter(
@@ -392,6 +411,23 @@ export const overSchedule = (
 	const expected = Math.max(0, norm - sick);
 	return worked > expected ? { worked, expected, extra: worked - expected } : null;
 };
+
+/**
+ * Whether another employer on the assignment would move it into or out of a leave, whose past days
+ * would then change without a word: the days are worked out from the employer the assignment has.
+ */
+export const leaveHoldsEmployer = (
+	assignment: Assignment,
+	employerId: Id | null,
+	leaves: readonly SickLeave[]
+): boolean =>
+	employerId !== assignment.employerId &&
+	leaves.some(
+		(l) =>
+			(inLeaveScope(l, assignment) || inLeaveScope(l, { ...assignment, employerId })) &&
+			(l.to === null || assignment.startDate <= l.to) &&
+			(assignment.endDate === null || l.from <= assignment.endDate)
+	);
 
 /** Which calendar day of the leave the date is; the first is day 1. */
 export const leaveDay = (leave: Pick<SickLeave, 'from'>, date: IsoDate): number =>

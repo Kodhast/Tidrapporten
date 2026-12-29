@@ -66,6 +66,8 @@ export interface SjukRuttProps {
 interface Asking {
 	after: SickLeave | null;
 	conflicts: LeaveConflict[];
+	/** The days ticked from the start. */
+	replaced: IsoDate[];
 	key: number;
 }
 
@@ -186,13 +188,20 @@ export function SjukRutt({ db, uid, id, date, online }: SjukRuttProps) {
 		// Without an end only the nearest days are asked about: a vacation months ahead stays, and
 		// goes before the sick time until it is changed.
 		const last = addDays(after && after.from > today ? after.from : today, SICK_LEAVE_AHEAD);
+		const conflicts = after
+			? leaveConflicts(after, entries, absenceTypes, context).filter(
+					(c) => after.to !== null || c.date <= last
+				)
+			: [];
+		// Absence on a day the leave already covered was put there afterwards, or was not asked
+		// about yet: it is not ticked, so that no change, such as "Jag är frisk", deletes it unseen.
+		const known = new Set(
+			leave ? leaveConflicts(leave, entries, absenceTypes, context).map((c) => c.date) : []
+		);
 		const question: Asking = {
 			after,
-			conflicts: after
-				? leaveConflicts(after, entries, absenceTypes, context).filter(
-						(c) => after.to !== null || c.date <= last
-					)
-				: [],
+			conflicts,
+			replaced: conflicts.map((c) => c.date).filter((d) => !known.has(d)),
 			key: (asking?.key ?? 0) + 1
 		};
 		if (question.conflicts.length > 0 || isLocked(question, [])) setAsking(question);
@@ -203,6 +212,7 @@ export function SjukRutt({ db, uid, id, date, online }: SjukRuttProps) {
 		<BekraftaArk
 			key={asking.key}
 			conflicts={asking.conflicts}
+			replaced={asking.replaced}
 			absenceTypes={absenceTypes}
 			isLocked={(replaced) => isLocked(asking, replaced)}
 			online={online}

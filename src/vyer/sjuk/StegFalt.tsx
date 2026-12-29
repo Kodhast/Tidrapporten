@@ -7,8 +7,11 @@ import type { Minutes, SickLeaveStep } from '../../domain/types.ts';
 
 const GRADES = [100, 75, 50, 25];
 const DAYS = ['Måndag', 'Tisdag', 'Onsdag', 'Torsdag', 'Fredag'];
-/** Half an hour a press; a grade can still give quarters. */
-const STEP_HOURS = 0.5;
+/**
+ * A quarter a press, as grades give quarters: the stepper rounds its value and its top to whole
+ * steps, so a longer one would show another time than the one saved. Held down it goes on.
+ */
+const STEP_HOURS = 0.25;
 
 export type Schedule = Pick<SickLeaveStep, 'percent' | 'weekdays'>;
 

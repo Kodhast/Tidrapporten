@@ -283,6 +283,24 @@ describe('SammanfattningRutt', () => {
 		});
 	};
 
+	it('counts sick days after the week in the balance when their period is sent', () => {
+		render(summary());
+		feedAll([sentToCustomer]);
+		// Week 48 is whole sick days and already sent with its 40 h: it moves the balance by nothing.
+		const monday = '2026-11-23';
+		act(() => {
+			const a1 = { id: 'a1', name: 'Uppdrag A', startDate: '2026-11-02', employerId: 'g1' };
+			feeds.collections.get('assignments')!([assignment(a1)]);
+			feeds.collections.get('receivers')!([scopedReceiver()]);
+			feeds.collections.get('sickLeaves')!([
+				sickLeave({ from: monday, steps: [{ ...sickLeave().steps[0]!, from: monday }] })
+			]);
+		});
+		const sent = receiverReport(monday, '2026-11-29', 'sent', { byAssignment: { a1: 2400 } });
+		act(() => feeds.collections.get('periodReports')!([sent]));
+		expect(screen.getByText('−103,5 h')).toBeTruthy();
+	});
+
 	it('shows every receiver’s transcript, copies a row and sends one receiver', async () => {
 		const user = userEvent.setup();
 		render(summary());

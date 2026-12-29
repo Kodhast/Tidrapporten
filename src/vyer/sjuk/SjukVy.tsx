@@ -196,6 +196,7 @@ export function SjukVy(props: SjukVyProps) {
 			{open?.kind === 'step' && (
 				<StegArk
 					leave={leave}
+					leaves={props.leaves}
 					index={open.index}
 					today={today}
 					dayNorm={props.dayNorm}
@@ -210,6 +211,7 @@ export function SjukVy(props: SjukVyProps) {
 					leaves={props.leaves}
 					well={open.kind === 'well'}
 					today={today}
+					canSave={props.canSave}
 					onSave={change}
 					onClose={close}
 				/>
@@ -221,7 +223,7 @@ export function SjukVy(props: SjukVyProps) {
 				title="Ta bort sjukskrivningen?"
 				text="All sjuktid från den försvinner och flexen räknas om. Är du frisk igen, välj Jag är frisk i stället. Semester som byttes ut kommer inte tillbaka."
 				confirmLabel="Ta bort"
-				onConfirm={() => change(null)}
+				onConfirm={() => (props.canSave ? change(null) : close())}
 			/>
 			{props.sheet}
 		</>
@@ -231,6 +233,7 @@ export function SjukVy(props: SjukVyProps) {
 /** A new step ("Byt grad"), or one of the leave's changed. */
 function StegArk({
 	leave,
+	leaves,
 	index,
 	today,
 	dayNorm,
@@ -239,6 +242,7 @@ function StegArk({
 	onClose
 }: {
 	leave: SickLeave;
+	leaves: readonly SickLeave[];
 	index: number | null;
 	today: IsoDate;
 	dayNorm: (date: IsoDate) => Minutes;
@@ -254,9 +258,11 @@ function StegArk({
 		// A new step begins from the grade that is in force.
 		old ?? leave.steps.at(-1) ?? WHOLE
 	);
-	const error = stepStartError(leave, index, from);
 	const norm = dayNorm(from || leave.from);
 	const step = { from, percent: schedule.percent, weekdays: schedule.weekdays };
+	const after = index === null ? withStep(leave, step) : changeStep(leave, index, step);
+	// The first step's day is the leave's own, which may not run into another leave.
+	const error = stepStartError(leave, index, from) ?? spanProblem(after, leaves)?.message ?? null;
 	return (
 		<BottomSheet
 			isOpen
@@ -278,9 +284,7 @@ function StegArk({
 					<Button
 						variant="primary"
 						isDisabled={!canSave || error !== null || norm === 0}
-						onPress={() =>
-							onSave(index === null ? withStep(leave, step) : changeStep(leave, index, step))
-						}
+						onPress={() => onSave(after)}
 					>
 						Spara
 					</Button>
@@ -305,6 +309,7 @@ function SlutArk({
 	leaves,
 	well,
 	today,
+	canSave,
 	onSave,
 	onClose
 }: {
@@ -312,6 +317,7 @@ function SlutArk({
 	leaves: readonly SickLeave[];
 	well: boolean;
 	today: IsoDate;
+	canSave: boolean;
 	onSave: (after: SickLeave) => void;
 	onClose: () => void;
 }) {
@@ -337,7 +343,7 @@ function SlutArk({
 					)}
 					<Button
 						variant="primary"
-						isDisabled={problem !== null || (well && !to)}
+						isDisabled={!canSave || problem !== null || (well && !to)}
 						onPress={() => onSave(after)}
 					>
 						{well ? 'Avsluta' : 'Spara'}
