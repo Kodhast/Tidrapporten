@@ -391,6 +391,7 @@ export function RapporteraRutt({ db, uid, receiverId, from, online }: Rapportera
 				missing={{
 					receiver,
 					missing,
+					changedRows: new Set(overrides.map((o) => o.rowId)),
 					online,
 					onSave: (after) => saveScopedReceiver(db, uid, receiver, after)
 				}}

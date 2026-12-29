@@ -646,17 +646,22 @@ describe('RapporteraRutt', () => {
 		expect(screen.getByRole('button', addRow).hasAttribute('disabled')).toBe(true);
 	});
 
-	it('keeps the changes to an unlocked report when a row is added', async () => {
+	it('keeps the changes to an unlocked report when a row is added, and says that they stay', async () => {
 		const user = userEvent.setup();
 		render(guide());
-		feed([before, sentWeek('unlocked')]);
+		// Monday is changed by hand to 8 h; the time without a row is 8,5 h a day.
+		feed([before, sentWeek('unlocked')], [unmapped]);
 		await user.click(screen.getByRole('radio', { name: 'Fyll mot normen' }));
-		const more = { ...m1, rows: [...m1.rows, { id: 'R2', name: 'Annat' }] };
-		feed([before, sentWeek('unlocked')], [more]);
-		expect(screen.getByRole('radio', { name: 'Fyll mot normen' })).toHaveProperty(
-			'ariaChecked',
-			'true'
-		);
+		await user.click(screen.getByRole('button', addRow));
+		await user.click(screen.getByRole('button', { name: /^Rad hos Exempelkonsult AB/ }));
+		await user.click(screen.getByRole('button', { name: 'Arbete' }));
+		expect(screen.getByText('Raden har timmar du ändrat för hand')).toBeTruthy();
+		await user.click(screen.getByRole('button', { name: 'Spara' }));
+		feed([before, sentWeek('unlocked')], [writes.saveScopedReceiver.mock.calls[0]![3]]);
+		expect(screen.queryByText('Tid utan rad hos Exempelkonsult AB')).toBeNull();
+		expect(screen.getByRole('radio', { name: 'Fyll mot normen' }).ariaChecked).toBe('true');
+		expect(screen.getByRole('button', { name: /^Arbete mån 14 dec/ }).textContent).toBe('8');
+		expect(writes.saveDraft).not.toHaveBeenCalled();
 	});
 
 	it('lists every day of a period of 14 days', () => {

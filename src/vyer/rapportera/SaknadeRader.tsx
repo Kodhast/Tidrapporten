@@ -20,11 +20,19 @@ export interface MissingRow {
 export interface SaknadeRaderProps {
 	receiver: Receiver;
 	missing: readonly MissingRow[];
+	/** The rows with hours changed by hand in the period: those stay as they are (ADR 0024). */
+	changedRows: ReadonlySet<Id>;
 	online: boolean;
 	onSave: (after: Receiver) => Promise<void>;
 }
 
-export function SaknadeRader({ receiver, missing, online, onSave }: SaknadeRaderProps) {
+export function SaknadeRader({
+	receiver,
+	missing,
+	changedRows,
+	online,
+	onSave
+}: SaknadeRaderProps) {
 	// `rowId` is '' for a new row, which gets the name.
 	const [sheet, setSheet] = useState<{ source: MissingRow; rowId: Id | ''; name: string } | null>(
 		null
@@ -111,6 +119,13 @@ export function SaknadeRader({ receiver, missing, online, onSave }: SaknadeRader
 								description={`Som den står i ${genitive(receiver.name)} system`}
 								value={sheet.name}
 								onChange={(name) => setSheet({ ...sheet, name })}
+							/>
+						) : changedRows.has(rowId) ? (
+							<Notice
+								tone="ton-varning"
+								icon={<WarningIcon />}
+								title="Raden har timmar du ändrat för hand"
+								detail={`De ligger fast. Se efter i rapporten att tiden för ${sheet.source.name} är med de dagarna.`}
 							/>
 						) : (
 							<p className="kh-text-item-subtitle dampad">
