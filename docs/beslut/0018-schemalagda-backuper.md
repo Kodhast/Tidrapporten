@@ -1,6 +1,6 @@
 # 0018. Daglig backup med Firestores schemalagda backuper
 
-- **Status:** Beslutat
+- **Status:** Beslutat, testmiljön ersatt av 0028
 - **Datum:** 2026-11-26
 
 ## Sammanhang

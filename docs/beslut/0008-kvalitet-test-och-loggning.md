@@ -1,6 +1,6 @@
 # 0008. Kvalitet, test och loggning
 
-- **Status:** Beslutat
+- **Status:** Beslutat, testmiljön ersatt av 0028
 - **Datum:** 2026-11-25
 
 ## Sammanhang

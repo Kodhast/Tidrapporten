@@ -1,6 +1,6 @@
 # 0023. Android-app: ett skal runt PWA:n med en liten Kotlin-del
 
-- **Status:** Beslutat
+- **Status:** Beslutat, testmiljön ersatt av 0028
 - **Datum:** 2026-12-17
 
 ## Sammanhang
