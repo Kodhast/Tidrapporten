@@ -51,9 +51,7 @@ export function BekraftaArk(props: BekraftaArkProps) {
 	const becomes = (c: LeaveEffect) =>
 		stays(c)
 			? listed([
-					...parts(c)
-						.filter((p) => p.is > 0)
-						.map((p) => `${p.name} ${minutesLabel(p.is)}`),
+					...parts(c).map((p) => `${p.name} ${p.is > 0 ? minutesLabel(p.is) : 'tas bort'}`),
 					`sjuk ${minutesLabel(c.sick)}`
 				])
 			: `${parts(c)
@@ -67,11 +65,12 @@ export function BekraftaArk(props: BekraftaArkProps) {
 					`${p.name} ${minutesLabel(p.was)} ${p.is > 0 ? `blir ${minutesLabel(p.is)}` : 'tas bort'}`
 			)
 			.join(', ');
-	/** The word for a set of days: `shorten` when all keep some absence, `replace` when none does. */
+	const goes = (c: LeaveEffect) => parts(c).some((p) => p.is === 0);
+	/** The word for a set of days: `shorten` when nothing goes, `replace` when nothing stays. */
 	const byKind = (
 		of: readonly LeaveEffect[],
 		words: { shorten: string; replace: string; both: string }
-	) => (of.every(stays) ? words.shorten : of.some(stays) ? words.both : words.replace);
+	) => (!of.some(goes) ? words.shorten : of.some(stays) ? words.both : words.replace);
 
 	const all = [...new Set([...conflicts, ...adjusted].flatMap((c) => parts(c).map((p) => p.name)))];
 	const what = all.length === 1 ? all[0]! : 'Frånvaro';
@@ -91,7 +90,7 @@ export function BekraftaArk(props: BekraftaArkProps) {
 					both: 'Välj vilka som ger plats åt sjuktiden.'
 				})}`
 			: adjusted.length > 0
-				? `Sjuktiden ändras ${days(adjusted.length)} med ${what.toLowerCase()}. Dagens tid blir densamma.`
+				? `Sjuktiden ändras ${days(adjusted.length)} med ${what.toLowerCase()}, som följer med.`
 				: undefined;
 	return (
 		<BottomSheet

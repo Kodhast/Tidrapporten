@@ -654,6 +654,31 @@ describe('IntervallArk', () => {
 			}
 		});
 
+		it('keeps a gap’s clock times, and those set before the absence was chosen', async () => {
+			const span = { start: at(MON, '10:00'), end: at(MON, '11:00') };
+			const { unmount } = render(<IntervallArk {...beside([], undefined, { span })} />);
+			await choose('Semester');
+			expect(screen.getByLabelText<HTMLInputElement>('Start').value).toBe('10:00');
+			unmount();
+			render(<IntervallArk {...beside()} />);
+			await pickTime(userEvent.setup(), 'Start', '13:00');
+			await choose('Semester');
+			expect(screen.getByLabelText<HTMLInputElement>('Start').value).toBe('13:00');
+		});
+
+		it('is not made the whole day on one of the assignments it is shared over', () => {
+			const [one, two] = [absentFor(MON, 180, 'semester'), absentFor(MON, 180, 'semester')];
+			const entry = { entry: one, ahead: null, besideSick: true };
+			const { unmount } = render(
+				<IntervallArk {...beside([one, { ...two, assignmentId: 'a2' }], undefined, entry)} />
+			);
+			expect(screen.queryByRole('switch', { name: /Hela dagen/ })).toBeNull();
+			unmount();
+			render(<IntervallArk {...beside([one], undefined, entry)} />);
+			expect(toggle(/Hela dagen/)).toBeTruthy();
+			expect(screen.getByText('Ersätter dagens sjuktid')).toBeTruthy();
+		});
+
 		it('keeps clock times that were set while the days ahead were read', async () => {
 			const { rerender } = render(<IntervallArk {...beside([], undefined, { ahead: null })} />);
 			await choose('Semester');

@@ -53,16 +53,24 @@ export const lengthAfter = (
  *   goes, as on a day that is sick as a whole.
  * - Less sick time lengthens absence without clock times by as much, on a day that was full.
  *
+ * Each assignment is looked at first, then the scope's day in all: work beyond the norm on one of
+ * them takes from the absence on another.
+ *
  * Whole-day absence on a day that already had sick time was put there instead of it and stays.
  * Absence that counts as worked, such as training, is worked time. An interval over midnight belongs
  * to the day it starts, and is not cut but goes.
+ *
+ * After `keepAfter`, absence beside the leave's time that would go because the day becomes sick as a
+ * whole is made a whole day instead, which goes before the sick time: a vacation months ahead is not
+ * lost to a leave without an end.
  */
 export const leaveEffects = (
 	before: SickLeave | null,
 	after: SickLeave | null,
 	entries: readonly Entry[],
 	absenceTypes: readonly AbsenceType[],
-	context: SickLeaveContext
+	context: SickLeaveContext,
+	keepAfter: IsoDate | null = null
 ): LeaveEffects => {
 	const { assignments, freeDays } = context;
 	const leave = after ?? before;
@@ -82,59 +90,62 @@ export const leaveEffects = (
 		byDate.set(date, [...(byDate.get(date) ?? []), entry]);
 	}
 	const absences = absenceIndex(stored);
-	for (const [date, others] of [...byDate].sort(([a], [b]) => a.localeCompare(b))) {
-		const rest = absences.on(date).filter((e) => !others.includes(e));
-		const sickOf = (l: SickLeave | null) =>
-			l && coversDate(l, date) ? entriesOn(l, date, context, rest) : [];
-		const [was, is] = [sickOf(before), sickOf(after)];
+	for (const [date, all] of [...byDate].sort(([a], [b]) => a.localeCompare(b))) {
+		/** The day's sick time from the leave when these absences are not there. */
+		const sickOf = (l: SickLeave | null, without: readonly Entry[]) =>
+			l && coversDate(l, date)
+				? entriesOn(
+						l,
+						date,
+						context,
+						absences.on(date).filter((e) => !without.includes(e))
+					)
+				: [];
+		const hadSick = sickOf(before, all).length > 0;
+		const others = hadSick ? all.filter((e) => e.time.kind !== 'allDay') : all;
+		if (others.length === 0) continue;
+		const [was, is] = [sickOf(before, others), sickOf(after, others)];
 		const [sickWas, sick] = [lengthOf(was, context), lengthOf(is, context)];
 		if (sick === sickWas) continue;
-		if (sickWas > 0 && others.some((e) => e.time.kind === 'allDay')) continue;
-		const sum = (of: (assignment: (typeof scope)[number]) => Minutes) =>
-			scope.reduce((total, a) => total + of(a), 0);
-		const norm = sum((a) => normMinutes(a, date, freeDays));
-		const room = norm - sum((a) => timeOn(a, stored, date, freeDays)) - sickWas;
-		/** How much more sick time the assignment gets. */
-		const moreOn = (id: string) => {
+		const days = scope.map((a) => {
 			const on = (list: readonly Entry[]) =>
 				lengthOf(
-					list.filter((e) => e.assignmentId === id),
+					list.filter((e) => e.assignmentId === a.id),
 					context
 				);
-			return on(is) - on(was);
-		};
-		const lengths =
-			sick > sickWas
-				? shortened(
-						others,
-						sick >= norm ? Infinity : sick - sickWas - Math.max(0, room),
-						moreOn,
-						context
-					)
-				: room <= 0
-					? lengthened(others, sickWas - sick, (id) => -moreOn(id), context)
-					: null;
-		if (!lengths) continue;
+			const norm = normMinutes(a, date, freeDays);
+			return {
+				id: a.id,
+				norm,
+				/** What is left of the norm before the change; negative beyond it. */
+				room: norm - timeOn(a, stored, date, freeDays) - on(was),
+				more: on(is) - on(was)
+			};
+		});
+		const norm = days.reduce((sum, d) => sum + d.norm, 0);
+		const whole = sick >= norm;
+		const lengths = others.map((e) => lengthOf([e], context));
+		if (whole) lengths.fill(0);
+		else if (sick > sickWas) shorten(lengths, others, days);
+		else lengthen(lengths, others, days);
+		const kept = new Set<string>();
 		const changes = others.flatMap((entry, i): EntryChange[] => {
-			const minutes = Math.floor(lengths[i]!);
 			if (lengths[i] === lengthOf([entry], context)) return [];
+			const own = days.find((d) => d.id === entry.assignmentId)!;
+			const allDay = { ...entry, time: { kind: 'allDay' as const, date } };
+			if (whole && hadSick && keepAfter !== null && date > keepAfter && !kept.has(own.id)) {
+				kept.add(own.id);
+				return [[entry, allDay]];
+			}
+			const minutes = Math.floor(lengths[i]!);
 			if (minutes <= 0 || datesOfEntry(entry).length > 1) return [[entry, null]];
-			const own = scope.find((a) => a.id === entry.assignmentId)!;
-			const whole = sick === 0 && minutes === normMinutes(own, date, freeDays);
-			return [
-				[
-					entry,
-					{
-						...entry,
-						time: whole ? { kind: 'allDay', date } : { kind: 'duration', date, minutes }
-					}
-				]
-			];
+			if (sick === 0 && minutes === own.norm) return [[entry, allDay]];
+			return [[entry, { ...entry, time: { kind: 'duration', date, minutes } }]];
 		});
 		if (changes.length === 0) continue;
-		(sickWas === 0 ? effects.conflicts : effects.adjusted).push({
+		(hadSick ? effects.adjusted : effects.conflicts).push({
 			date,
-			sick,
+			sick: kept.size > 0 ? 0 : sick,
 			entries: others,
 			changes
 		});
@@ -142,56 +153,65 @@ export const leaveEffects = (
 	return effects;
 };
 
-/**
- * The absences' lengths when `less` of them goes: first on each assignment what its own sick time
- * takes, then wherever there is absence left.
- */
-const shortened = (
+/** An assignment's day in the change. */
+interface AssignmentDay {
+	id: string;
+	norm: Minutes;
+	room: Minutes;
+	/** How much more sick time it gets; negative for less. */
+	more: Minutes;
+}
+
+const total = (days: readonly AssignmentDay[], of: (day: AssignmentDay) => Minutes): Minutes =>
+	days.reduce((sum, day) => sum + of(day), 0);
+
+/** Cuts the absences by the sick time that has no room: on its own assignment, then on any. */
+const shorten = (
+	lengths: Minutes[],
 	others: readonly Entry[],
-	less: Minutes,
-	moreOn: (assignmentId: string) => Minutes,
-	context: SickLeaveContext
-): Minutes[] => {
-	const lengths = others.map((e) => lengthOf([e], context));
-	const own = new Map(others.map((e) => [e.assignmentId, Math.max(0, moreOn(e.assignmentId))]));
-	let left = Math.max(0, less);
-	others.forEach((e, i) => {
-		const cut = Math.min(lengths[i]!, own.get(e.assignmentId)!, left);
-		lengths[i]! -= cut;
-		own.set(e.assignmentId, own.get(e.assignmentId)! - cut);
-		left -= cut;
-	});
-	return lengths.map((length) => {
-		const cut = Math.min(length, left);
-		left -= cut;
-		return length - cut;
-	});
+	days: readonly AssignmentDay[]
+): void => {
+	const cut = (less: Minutes, on: (entry: Entry) => boolean) => {
+		let left = less;
+		others.forEach((entry, i) => {
+			if (!on(entry) || left <= 0) return;
+			const part = Math.min(lengths[i]!, left);
+			lengths[i]! -= part;
+			left -= part;
+		});
+		return less - Math.max(0, left);
+	};
+	const done = total(days, (d) =>
+		cut(Math.max(0, d.more - Math.max(0, d.room)), (e) => e.assignmentId === d.id)
+	);
+	const less =
+		total(days, (d) => d.more) -
+		Math.max(
+			0,
+			total(days, (d) => d.room)
+		);
+	cut(Math.max(0, less - done), () => true);
 };
 
 /**
- * The absences' lengths when they fill `more`: the first without clock times on each assignment what
- * its own sick time leaves, and the first of all the rest. Null when none is without clock times.
+ * Fills what the sick time leaves: on each assignment whose day was full, then, when the day was
+ * full in all, on the others as far as their norms go. Only absence without clock times grows.
  */
-const lengthened = (
+const lengthen = (
+	lengths: Minutes[],
 	others: readonly Entry[],
-	more: Minutes,
-	lessOn: (assignmentId: string) => Minutes,
-	context: SickLeaveContext
-): Minutes[] | null => {
-	const firsts = others.flatMap((e, i) =>
-		e.time.kind === 'duration' &&
-		others.findIndex((o) => o.assignmentId === e.assignmentId && o.time.kind === 'duration') === i
-			? [i]
-			: []
-	);
-	if (firsts.length === 0) return null;
-	const lengths = others.map((e) => lengthOf([e], context));
-	let left = more;
-	for (const i of firsts) {
-		const add = Math.min(Math.max(0, lessOn(others[i]!.assignmentId)), left);
-		lengths[i]! += add;
-		left -= add;
-	}
-	lengths[firsts[0]!]! += left;
-	return lengths;
+	days: readonly AssignmentDay[]
+): void => {
+	const grow = (day: AssignmentDay, more: Minutes) => {
+		const i = others.findIndex((e) => e.assignmentId === day.id && e.time.kind === 'duration');
+		if (i < 0 || more <= 0) return 0;
+		lengths[i]! += more;
+		return more;
+	};
+	const grown = days.map((d) => (d.room <= 0 ? grow(d, -d.more) : 0));
+	if (total(days, (d) => d.room) > 0) return;
+	let left = -total(days, (d) => d.more) - grown.reduce((sum, m) => sum + m, 0);
+	days.forEach((d, i) => {
+		left -= grow(d, Math.min(left, d.room - d.more - grown[i]!));
+	});
 };

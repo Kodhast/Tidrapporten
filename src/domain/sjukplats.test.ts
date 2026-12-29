@@ -23,6 +23,7 @@ const a = assignment({ employerId: 'g1' });
 const half1 = assignment({ employerId: 'g1', terms });
 const half2 = assignment({ id: 'a2', employerId: 'g1', terms });
 const on = (assignmentId: string, entry: Entry): Entry => ({ ...entry, assignmentId });
+const context = { assignments: [a], freeDays };
 /** Sick for so long every day. */
 const sick = (minutes: Minutes | null): SickLeave =>
 	sickLeave({ steps: [{ from: DAY, percent: 50, weekdays: Array(5).fill(minutes) }] });
@@ -119,6 +120,15 @@ describe('more sick time shortens the absence, and the day stays as long', () =>
 			480
 		],
 		[
+			'on the assignment that has no room first',
+			null,
+			sick(240),
+			[vacation(120), on('a2', vacation(240))],
+			[half1, half2],
+			[120, 120],
+			480
+		],
+		[
 			'two kinds',
 			null,
 			sick(300),
@@ -168,6 +178,43 @@ describe('less sick time lengthens absence that filled the day', () => {
 		const entries = [absentFor(DAY, 180, 'semester'), on('a2', absentFor(DAY, 180, 'semester'))];
 		const { adjusted } = effects(sick(120), null, entries, [half1, half2]);
 		expect(adjusted[0]!.changes.map(([, is]) => is!.time.kind)).toEqual(['allDay', 'allDay']);
+	});
+
+	it('on one of two assignments, also when the other has nothing or a whole day', () => {
+		const both = [half1, half2];
+		const three = absentFor(DAY, 180, 'semester');
+		expect(lengths(effects(sick(120), sick(240), [three], both).adjusted, both)).toEqual([120]);
+		expect(effects(sick(120), null, [three], both).adjusted[0]!.changes[0]![1]!.time).toEqual({
+			kind: 'allDay',
+			date: DAY
+		});
+		// All the sick time is on the second: 2 h of its 4 h.
+		const whole = absentAllDay(DAY, 'semester');
+		const two = on('a2', absentFor(DAY, 120, 'semester'));
+		for (const [after, sum] of [
+			[sick(180), 480],
+			[null, 480]
+		] as const) {
+			const { adjusted } = effects(sick(120), after, [whole, two], both);
+			expect(adjusted[0]!.changes.map(([was]) => was)).toEqual([two]);
+			expect(total(applied([whole, two], adjusted), after, both)).toBe(sum);
+		}
+	});
+
+	it('takes back what another assignment’s work took', () => {
+		const entries = [absentFor(DAY, 120, 'semester'), on('a2', work(DAY, '08:00', '12:00'))];
+		const { adjusted } = effects(sick(120), null, entries, [half1, half2]);
+		expect(lengths(adjusted, [half1, half2])).toEqual([240]);
+	});
+
+	it('far ahead becomes the whole day instead of going when the days become whole', () => {
+		const summer = absentFor('2027-07-05', 360, 'semester');
+		const list = (keepAfter: string | null) =>
+			leaveEffects(sick(120), sick(null), [summer], absenceTypes, context, keepAfter).adjusted;
+		expect(list('2027-01-25')[0]!.changes).toEqual([
+			[summer, { ...summer, time: { kind: 'allDay', date: '2027-07-05' } }]
+		]);
+		expect(list(null)[0]!.changes).toEqual([[summer, null]]);
 	});
 
 	it('not when the day was not full, the absence has clock times or is the whole day', () => {

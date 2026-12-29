@@ -19,7 +19,12 @@ import {
 import { markedDay, overlappingBreak } from '../../domain/pauser.ts';
 import { timerCodeGroups, type CodeChoice, type PauseKind } from '../../domain/timer.ts';
 import { addDays, dateOf } from '../../domain/tid.ts';
-import { sickLeaveIdOf, storedOnly, withSickLeaves } from '../../domain/sjukskrivning.ts';
+import {
+	partSickOn,
+	sickLeaveIdOf,
+	storedOnly,
+	withSickLeaves
+} from '../../domain/sjukskrivning.ts';
 import type {
 	AbsenceType,
 	Assignment,
@@ -199,6 +204,7 @@ export function useIntervallArk(input: IntervallArkInput) {
 			online={input.online}
 			splitId={sheet.splitId}
 			runningId={input.runningId ?? null}
+			besideSick={sheet.entry !== null && partSickOn(input.entries, assignments, sheet.date) > 0}
 			onSave={(before, after, reason, others) =>
 				input.write(() =>
 					others.length > 0

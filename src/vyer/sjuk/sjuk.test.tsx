@@ -226,6 +226,17 @@ describe('a new sick leave', () => {
 		expect(written().changes).toHaveLength(1);
 	});
 
+	it('says which absence goes when another stays on the day', async () => {
+		show({ id: null, date: MONDAY });
+		const kinds = ['semester', 'komptid'].map((type) => absentFor('2027-01-12', 240, type));
+		feed({ entries: kinds });
+		await userEvent.click(screen.getByText('75 %'));
+		await press('Spara');
+		expect(screen.getByText('Semester tas bort, Komptid 2 h och sjuk 6 h')).toBeTruthy();
+		await press('Ändra 1 dag');
+		expect(written().changes[0]).toEqual([kinds[0], null]);
+	});
+
 	it('needs a reason only while a sent day is chosen', async () => {
 		show({ id: null, date: '2027-01-18' });
 		const vacation = absentAllDay('2027-01-19', 'semester');

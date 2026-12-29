@@ -64,6 +64,8 @@ export interface IntervallArkProps {
 	online: boolean;
 	/** The id the second part of a split interval gets (issue 117). */
 	splitId?: Id;
+	/** A saved entry's day has part of its time from a sick leave (issue 196). */
+	besideSick?: boolean;
 	/** The running timer's entry among `entries`, which an overlap cannot change. */
 	runningId?: Id | null;
 	/** The change, and the changes of the other interval an overlap's button made (issue 117). */
@@ -146,7 +148,8 @@ const initialForm = ({ entry, span, choice, groups }: IntervallArkProps): Form =
 		assignmentId: choice?.assignmentId ?? group?.assignment.id ?? '',
 		subject: `code:${choice?.codeId ?? group?.codes[0]?.id ?? ''}`,
 		allDay: false,
-		rest: null,
+		// A gap that is filled keeps its clock times.
+		rest: span ? false : null,
 		length: null,
 		start: span ? clockOf(span.start) : '',
 		end: span ? clockOf(span.end) : '',
@@ -167,7 +170,7 @@ export function IntervallArk(props: IntervallArkProps) {
 		setForm((f) => ({
 			...f,
 			...time,
-			rest: f.rest ?? (f.subject.startsWith('absence:') ? false : null)
+			rest: f.rest ?? false
 		}));
 
 	const group = groups.find((g) => g.assignment.id === form.assignmentId);
@@ -188,6 +191,13 @@ export function IntervallArk(props: IntervallArkProps) {
 	// The rest of the day is offered for sickness and beside a sick leave's time, and stays for an
 	// entry that already is one.
 	const offersRest = absence && (sickness || leaveTime > 0 || entry?.time.kind === 'duration');
+	// The rest of a day shared over assignments has a part on each: one alone does not become the day.
+	const sharedRest =
+		props.besideSick === true &&
+		entry?.time.kind === 'duration' &&
+		entries.some(
+			(e) => e.id !== entry.id && subjectKey(e) === subjectKey(entry) && isOnDay(e, date)
+		);
 	const rest = offersRest && !allDay && (form.rest ?? (leaveTime > 0 && restOn(date) > 0));
 	// A saved interval keeps the day it starts on: one from the evening before, opened on its
 	// second day, must not move a day on.
@@ -369,10 +379,14 @@ export function IntervallArk(props: IntervallArkProps) {
 				</div>
 			}
 		>
-			{absence && (
+			{absence && !sharedRest && (
 				<SwitchRow
 					title="Hela dagen"
-					subtitle={leaveTime > 0 ? 'Ersätter dagens sjuktid' : 'Räknas som dagens norm'}
+					subtitle={
+						leaveTime > 0 || (props.besideSick && !sickness)
+							? 'Ersätter dagens sjuktid'
+							: 'Räknas som dagens norm'
+					}
 					isSelected={form.allDay}
 					onChange={(on) => setForm((f) => ({ ...f, allDay: on, rest: false }))}
 				/>
@@ -383,7 +397,7 @@ export function IntervallArk(props: IntervallArkProps) {
 					subtitle={
 						sickness
 							? 'Sjuktid utan klockslag'
-							: leaveTime > 0
+							: leaveTime > 0 || props.besideSick
 								? 'Sjuktiden ligger kvar'
 								: 'Tid utan klockslag'
 					}

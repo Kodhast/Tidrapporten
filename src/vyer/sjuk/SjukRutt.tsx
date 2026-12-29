@@ -188,7 +188,14 @@ export function SjukRutt({ db, uid, id, date, online }: SjukRuttProps) {
 		// Without an end only the nearest days are asked about: a vacation months ahead stays, and
 		// goes before the sick time until it is changed.
 		const last = addDays(after && after.from > today ? after.from : today, SICK_LEAVE_AHEAD);
-		const { conflicts, adjusted } = leaveEffects(leave, after, entries, absenceTypes, context);
+		const { conflicts, adjusted } = leaveEffects(
+			leave,
+			after,
+			entries,
+			absenceTypes,
+			context,
+			after?.to === null ? last : null
+		);
 		const question: Asking = {
 			after,
 			conflicts: conflicts.filter(
