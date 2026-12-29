@@ -3,6 +3,14 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 2.7.0
+
+- Fyra nya påminnelser under en sjukskrivning (issue 193): när du jobbat mer än dagens schema, dagen
+  före dag 8 då läkarintyg behövs, dag 14 då sjuklönen tar slut och arbetsdagen före slutdatumet. De är
+  på från början och stängs av var för sig under Inställningar → Påminnelser. Notiserna nämner inte
+  att du är sjuk.
+- Sjukskrivningen säger att du söker sjukpenning hos Försäkringskassan efter sjuklönens sista dag.
+
 ## 2.6.0
 
 - Sjukskrivning (issue 191): en sjukskrivning kan gälla flera dagar, helt eller delvis, med eller utan

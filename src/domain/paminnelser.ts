@@ -2,20 +2,46 @@
 // scheduled function in firebase-functions/ and Vitest share it (decision 0014). The function runs
 // every 15 minutes; a reminder is looked at once, in the first run after its time on its day, and
 // is then handled whether or not it was sent, so a timer started at 09:40 does not bring a
-// "no timer" reminder at 09:45. The texts name no assignment, code or receiver: they show on the
-// lock screen.
-import { dayName, isOnDay } from './dag.ts';
+// "no timer" reminder at 09:45. Only `overSchedule` is looked at in every run until it is sent.
+// The texts name no assignment, code or receiver, and say nothing of sickness (ADR 0025): they
+// show on the lock screen.
+import { dayName, isOnDay, minutesLabel } from './dag.ts';
 import type { FreeDays } from './helgdagar.ts';
 import { formatHours } from './installningar.ts';
 import { isWithinAssignment, normMinutes } from './norm.ts';
 import { flexLabel, overview, type OverviewInput } from './oversikt.ts';
 import { scopeAssignments } from './periodforslag.ts';
 import { openPeriods, periodDates } from './rapportperiod.ts';
-import { isDerived } from './sjukskrivning.ts';
+import {
+	certificateDate,
+	coversDate,
+	inLeaveScope,
+	isDerived,
+	lastSickPayDate,
+	overSchedule
+} from './sjukskrivning.ts';
 import { addDays, clockOf, clockToMinutes, dateOf, daysOfWeek, isoWeekOf, weekday } from './tid.ts';
-import type { Assignment, ClockTime, IsoDate, Minutes, Settings, UtcMillis } from './types.ts';
+import { runningEntry } from './timer.ts';
+import type {
+	Assignment,
+	ClockTime,
+	IsoDate,
+	Minutes,
+	Settings,
+	SickLeave,
+	UtcMillis
+} from './types.ts';
 
-export type ReminderKind = 'noTimer' | 'timerRunning' | 'emptyDay' | 'report' | 'flex';
+export type ReminderKind =
+	| 'noTimer'
+	| 'timerRunning'
+	| 'emptyDay'
+	| 'report'
+	| 'flex'
+	| 'overSchedule'
+	| 'certificate'
+	| 'sickPayEnd'
+	| 'sickLeaveEnd';
 
 /** A reminder to look at now; `key` marks it handled, once per day (the weekly report once per week). */
 export interface Check {
@@ -57,15 +83,25 @@ const inWindow = (now: UtcMillis, time: ClockTime | null): time is ClockTime => 
 export const isReportTime = (now: UtcMillis, settings: Settings): boolean =>
 	inWindow(now, settings.reportReminderFridayAt);
 
+const overScheduleKey = (date: IsoDate): string => `overSchedule_${date}`;
+
+/** Whether more work than a sick leave's schedule is still to be reminded of today. */
+export const asksOverSchedule = (
+	now: UtcMillis,
+	settings: Settings,
+	handled: ReadonlySet<string>
+): boolean => settings.remindOverSchedule && !handled.has(overScheduleKey(dateOf(now)));
+
 /**
  * The reminders that are due now and not yet handled. `periods` says that the user has receivers
- * on the top level (ADR 0024).
+ * on the top level (ADR 0024), `sickAtWork` that the timer is there on a day in a sick leave.
  */
 export function dueChecks(
 	now: UtcMillis,
 	settings: Settings,
 	handled: ReadonlySet<string>,
-	periods = false
+	periods = false,
+	sickAtWork = false
 ): Check[] {
 	const today = dateOf(now);
 	const week = isoWeekOf(today);
@@ -83,17 +119,25 @@ export function dueChecks(
 			'flex',
 			settings.flexWarning > 0 && !handled.has(flexSentKey(week)) ? morning : null,
 			`flex_${today}`
-		]
+		],
+		['certificate', settings.remindCertificate ? morning : null, `certificate_${today}`],
+		['sickPayEnd', settings.remindSickPayEnd ? morning : null, `sickPayEnd_${today}`],
+		['sickLeaveEnd', settings.remindSickLeaveEnd ? morning : null, `sickLeaveEnd_${today}`]
 	];
-	return candidates
+	const due = candidates
 		.filter(([, time, key]) => inWindow(now, time) && !handled.has(key))
-		.map(([kind, , key]) => ({ kind, key }));
+		.map(([kind, , key]): Check => ({ kind, key }));
+	return sickAtWork && asksOverSchedule(now, settings, handled)
+		? [...due, { kind: 'overSchedule', key: overScheduleKey(today) }]
+		: due;
 }
 
 /** What a reminder looks at: the user's data, as the start page has it, and the days with a pause. */
 export interface ReminderData extends OverviewInput {
 	/** The days with the old mark or a pause of its own (ADR 0022). */
 	pauses: ReadonlySet<IsoDate>;
+	/** The sick leaves, whose days are among `entries` too (ADR 0025). */
+	sickLeaves: readonly SickLeave[];
 }
 
 const activeOn = (assignments: readonly Assignment[], date: IsoDate) =>
@@ -168,6 +212,24 @@ const dueToday = (data: ReminderData, today: IsoDate): number => {
 	return count;
 };
 
+/** The workday before the leave's last day, or undefined when the leave begins after it. */
+const dayBeforeEnd = (data: ReminderData, leave: SickLeave): IsoDate | undefined => {
+	const { to } = leave;
+	if (to === null) return undefined;
+	const scoped = { ...data, assignments: data.assignments.filter((a) => inLeaveScope(leave, a)) };
+	return Array.from({ length: 14 }, (_, i) => addDays(to, -1 - i)).find(
+		(d) => d >= leave.from && isWorkday(scoped, d)
+	);
+};
+
+/** The leave's last day with sick pay, or its first day when earlier periods have used them all. */
+const sickPayDay = (data: ReminderData, leave: SickLeave): { date: IsoDate; passed: boolean } => {
+	const last = lastSickPayDate(leave, data.sickLeaves, data.entries, data.assignments);
+	return last < leave.from ? { date: leave.from, passed: true } : { date: last, passed: false };
+};
+
+const goesPast = (leave: SickLeave, date: IsoDate) => leave.to === null || leave.to > date;
+
 /** The notification for a due reminder, or null when there is nothing to remind of. */
 export function reminderNotice(
 	check: Check,
@@ -237,8 +299,58 @@ export function reminderNotice(
 				action: 'Öppna'
 			};
 		}
+		case 'overSchedule': {
+			const running = runningEntry(data.timer, data.now);
+			const entries = running ? [...data.entries, running] : data.entries;
+			const over = overSchedule(entries, data.sickLeaves, data, today);
+			if (!over || over.extra < 1) return null;
+			return {
+				kind: check.kind,
+				title: 'Mer tid än planerat i dag',
+				body: `${minutesLabel(Math.floor(over.extra))} över dagens schema.`,
+				url: '/',
+				action: 'Öppna'
+			};
+		}
+		case 'certificate': {
+			const tomorrow = addDays(today, 1);
+			const leave = data.sickLeaves.find(
+				(l) => certificateDate(l) === tomorrow && coversDate(l, tomorrow)
+			);
+			return leave
+				? leaveNotice(check.kind, leave, 'I morgon är dag 8', 'Se i appen vad som behövs.')
+				: null;
+		}
+		case 'sickPayEnd': {
+			const leave = data.sickLeaves.find((l) => {
+				const { date, passed } = sickPayDay(data, l);
+				return date === today && (passed || goesPast(l, date));
+			});
+			if (!leave) return null;
+			const title = sickPayDay(data, leave).passed ? 'Dag 14 har passerat' : 'I dag är dag 14';
+			return leaveNotice(check.kind, leave, title, 'Se i appen vad som gäller nu.');
+		}
+		case 'sickLeaveEnd': {
+			const leave = data.sickLeaves.find((l) => dayBeforeEnd(data, l) === today);
+			return leave
+				? leaveNotice(
+						check.kind,
+						leave,
+						`Slutdatum ${dayName(leave.to!).toLowerCase()}`,
+						'Ändra det i appen om det inte stämmer.'
+					)
+				: null;
+		}
 	}
 }
+
+/** A notification that opens the sick leave without saying what it is. */
+const leaveNotice = (
+	kind: ReminderKind,
+	leave: SickLeave,
+	title: string,
+	body: string
+): Notice => ({ kind, title, body, url: `/#/sjuk/${leave.id}`, action: 'Öppna' });
 
 /** Handled keys older than this are dropped, so the document stays small. */
 export const HANDLED_DAYS = 14;

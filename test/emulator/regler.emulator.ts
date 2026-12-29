@@ -609,6 +609,11 @@ describe('field validation', () => {
 			'state/settings',
 			{ ...settingsCodec.toData(DEFAULT_SETTINGS), flexWarning: -1 }
 		],
+		[
+			'a sick leave’s reminder that is no switch',
+			'state/settings',
+			{ ...settingsCodec.toData(DEFAULT_SETTINGS), remindCertificate: 'ja' }
+		],
 		['an empty device token', 'devices/d1', { fcmToken: '', label: 'Telefon' }],
 		['an unknown device kind', 'devices/d1', { fcmToken: 't', label: 'Telefon', kind: 'ios' }],
 		[

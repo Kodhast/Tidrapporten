@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { absenceCountings } from './flex.ts';
 import { freeDaysByDate } from './helgdagar.ts';
 import {
+	asksOverSchedule,
 	dueChecks,
 	flexSentKey,
 	isReportTime,
@@ -24,7 +25,8 @@ import {
 	sickLeave,
 	work
 } from './testdata.ts';
-import type { Settings } from './types.ts';
+import { addDays } from './tid.ts';
+import type { Entry, Settings, SickLeave } from './types.ts';
 
 const settings: Settings = {
 	noTimerBy: '09:30',
@@ -32,7 +34,11 @@ const settings: Settings = {
 	remindEmptyDay: true,
 	reportReminderFridayAt: '15:00',
 	flexWarning: 1200,
-	timerNotice: 'pauses'
+	timerNotice: 'pauses',
+	remindOverSchedule: false,
+	remindCertificate: false,
+	remindSickPayEnd: false,
+	remindSickLeaveEnd: false
 };
 
 const keys = (checks: Check[]) => checks.map((c) => c.key);
@@ -78,12 +84,12 @@ describe('dueChecks', () => {
 
 	it('takes nothing that is turned off, and the empty day at 09:30 without "no timer"', () => {
 		const off: Settings = {
+			...settings,
 			noTimerBy: null,
 			timerRunningAt: null,
 			remindEmptyDay: false,
 			reportReminderFridayAt: null,
-			flexWarning: 0,
-			timerNotice: 'pauses'
+			flexWarning: 0
 		};
 		expect(dueChecks(at('2026-11-27', '09:30'), off, new Set())).toEqual([]);
 		expect(dueChecks(at('2026-11-27', '15:00'), off, new Set())).toEqual([]);
@@ -112,6 +118,7 @@ const data = (overrides: Partial<ReminderData> = {}): ReminderData => ({
 	timer: null,
 	now: at('2026-11-26', '09:30'),
 	pauses: new Set(),
+	sickLeaves: [],
 	...overrides
 });
 
@@ -365,5 +372,128 @@ describe('keepHandled', () => {
 			a: now - day,
 			c: now - 13 * day
 		});
+	});
+});
+
+describe('the reminders of a sick leave (issue 187)', () => {
+	const on: Settings = {
+		...settings,
+		remindOverSchedule: true,
+		remindCertificate: true,
+		remindSickPayEnd: true,
+		remindSickLeaveEnd: true
+	};
+	const MONDAY = '2027-01-11';
+	const a = assignment({ employerId: 'g1' });
+	const half = [{ from: MONDAY, percent: 50, weekdays: [240, 240, 240, 240, 240] }];
+	const during = (
+		date: string,
+		leaves: SickLeave[],
+		overrides: Partial<ReminderData> = {},
+		time = '09:30'
+	) => {
+		const d = data({ assignments: [a], now: at(date, time), ...overrides });
+		return { ...d, sickLeaves: leaves, entries: withSickLeaves(d.entries, leaves, d, date) };
+	};
+	const notice = (kind: Check['kind'], d: ReminderData) => reminderNotice(check(kind), d, on);
+	/** The days in January and February 2027 when the reminder comes. */
+	const days = (kind: Check['kind'], leaves: SickLeave[], entries: Entry[] = []) =>
+		Array.from({ length: 50 }, (_, i) => addDays('2027-01-01', i)).filter(
+			(date) => notice(kind, during(date, leaves, { entries })) !== null
+		);
+
+	it('looks at the dated ones in the morning, each with its own switch', () => {
+		const morning = at('2027-01-17', '09:30');
+		const kinds = (s: Settings) => dueChecks(morning, s, new Set()).map((c) => c.kind);
+		const dated = ['certificate', 'sickPayEnd', 'sickLeaveEnd'];
+		expect(kinds(on)).toEqual(expect.arrayContaining(dated));
+		expect(kinds(settings)).not.toEqual(expect.arrayContaining(['certificate']));
+		expect(kinds({ ...on, remindCertificate: false })).not.toContain('certificate');
+		expect(kinds({ ...on, remindSickPayEnd: false })).not.toContain('sickPayEnd');
+		expect(kinds({ ...on, remindSickLeaveEnd: false })).not.toContain('sickLeaveEnd');
+	});
+
+	it('looks at more work than the schedule at any time, until it is sent', () => {
+		const noon = at(MONDAY, '12:30');
+		const key = `overSchedule_${MONDAY}`;
+		expect(dueChecks(noon, on, new Set(), false, true)).toEqual([{ kind: 'overSchedule', key }]);
+		expect(dueChecks(noon, on, new Set())).toEqual([]);
+		expect(dueChecks(noon, on, new Set([key]), false, true)).toEqual([]);
+		expect(asksOverSchedule(noon, on, new Set([key]))).toBe(false);
+		expect(asksOverSchedule(noon, settings, new Set())).toBe(false);
+	});
+
+	it('says how much the running timer is over the schedule', () => {
+		const timer = {
+			assignmentId: 'a1',
+			subject: { kind: 'code' as const, codeId: 'c1' },
+			start: at(MONDAY, '08:00')
+		};
+		const leaves = [sickLeave({ steps: half })];
+		expect(notice('overSchedule', during(MONDAY, leaves, { timer }, '12:00'))).toBeNull();
+		expect(notice('overSchedule', during(MONDAY, leaves, { timer }, '13:15'))).toEqual({
+			kind: 'overSchedule',
+			title: 'Mer tid än planerat i dag',
+			body: '1 h 15 min över dagens schema.',
+			url: '/',
+			action: 'Öppna'
+		});
+		// In a lunch the entry before it is stored, and the timer adds nothing.
+		const paused = { ...timer, start: at(MONDAY, '12:30'), pausedSince: at(MONDAY, '12:30') };
+		const entries = [work(MONDAY, '08:00', '12:30')];
+		expect(
+			notice('overSchedule', during(MONDAY, leaves, { timer: paused, entries }, '14:00'))?.body
+		).toBe('30 min över dagens schema.');
+		expect(notice('overSchedule', during(MONDAY, [], { timer }, '20:00'))).toBeNull();
+	});
+
+	it('certificate: the day before day 8, when the leave reaches it', () => {
+		expect(days('certificate', [sickLeave()])).toEqual(['2027-01-17']);
+		expect(days('certificate', [sickLeave({ to: '2027-01-18' })])).toEqual(['2027-01-17']);
+		expect(days('certificate', [sickLeave({ to: '2027-01-17' })])).toEqual([]);
+	});
+
+	it('sick pay: on day 14, when the leave goes on after it', () => {
+		expect(days('sickPayEnd', [sickLeave()])).toEqual(['2027-01-24']);
+		expect(days('sickPayEnd', [sickLeave({ to: '2027-01-24' })])).toEqual([]);
+	});
+
+	it('sick pay: ten days, well for two and sick again leaves four days, and a new day 8', () => {
+		const leaves = [sickLeave({ to: '2027-01-20' }), sickLeave({ id: 's2', from: '2027-01-23' })];
+		expect(days('sickPayEnd', leaves)).toEqual(['2027-01-26']);
+		expect(days('certificate', leaves)).toEqual(['2027-01-17', '2027-01-29']);
+	});
+
+	it('sick pay: on the first day when earlier periods have used every day', () => {
+		const leaves = [sickLeave({ to: '2027-01-26' }), sickLeave({ id: 's2', from: '2027-01-28' })];
+		expect(days('sickPayEnd', leaves)).toEqual(['2027-01-24', '2027-01-28']);
+		expect(notice('sickPayEnd', during('2027-01-28', leaves))?.title).toBe('Dag 14 har passerat');
+	});
+
+	it('end: the workday before the last day, not for one without an end or of one day', () => {
+		// Friday 5 February, Sunday 7 February and Monday 8 February.
+		expect(days('sickLeaveEnd', [sickLeave({ to: '2027-02-05' })])).toEqual(['2027-02-04']);
+		expect(days('sickLeaveEnd', [sickLeave({ to: '2027-02-07' })])).toEqual(['2027-02-05']);
+		expect(days('sickLeaveEnd', [sickLeave({ to: '2027-02-08' })])).toEqual(['2027-02-05']);
+		expect(days('sickLeaveEnd', [sickLeave()])).toEqual([]);
+		expect(days('sickLeaveEnd', [sickLeave({ to: MONDAY })])).toEqual([]);
+	});
+
+	it('names no sickness, and opens the leave', () => {
+		const leaves = [sickLeave({ to: '2027-02-05' })];
+		const notices = [
+			notice('certificate', during('2027-01-17', leaves)),
+			notice('sickPayEnd', during('2027-01-24', leaves)),
+			notice('sickLeaveEnd', during('2027-02-04', leaves))
+		];
+		expect(notices.map((n) => n?.title)).toEqual([
+			'I morgon är dag 8',
+			'I dag är dag 14',
+			'Slutdatum fredag 5 februari'
+		]);
+		for (const n of notices) {
+			expect(`${n!.title} ${n!.body} ${n!.action}`).not.toMatch(/sjuk|läkar|intyg|frisk/i);
+			expect(n!.url).toBe('/#/sjuk/s1');
+		}
 	});
 });

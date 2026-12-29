@@ -10,7 +10,8 @@ import {
 import { absenceCountings } from '../src/domain/flex.ts';
 import { freeDaysByDate } from '../src/domain/helgdagar.ts';
 import type { Notice, ReminderData } from '../src/domain/paminnelser.ts';
-import { absenceTypes, assignment, at, receiver } from '../src/domain/testdata.ts';
+import { absenceTypes, assignment, at, receiver, sickLeave } from '../src/domain/testdata.ts';
+import { withSickLeaves } from '../src/domain/sjukskrivning.ts';
 import type { Device, Settings } from '../src/domain/types.ts';
 
 const settings: Settings = {
@@ -19,7 +20,11 @@ const settings: Settings = {
 	remindEmptyDay: false,
 	reportReminderFridayAt: '15:00',
 	flexWarning: 0,
-	timerNotice: 'pauses'
+	timerNotice: 'pauses',
+	remindOverSchedule: false,
+	remindCertificate: false,
+	remindSickPayEnd: false,
+	remindSickLeaveEnd: false
 };
 
 const world = (devices: Record<string, Device[]>) => {
@@ -36,6 +41,7 @@ const world = (devices: Record<string, Device[]>) => {
 			saves.push(++step);
 		},
 		usesPeriods: async () => false,
+		sickAtWork: async () => false,
 		load: async (_uid, now): Promise<ReminderData> => ({
 			assignments: [assignment()],
 			receivers: { a1: [receiver()] },
@@ -45,7 +51,8 @@ const world = (devices: Record<string, Device[]>) => {
 			countings: absenceCountings(absenceTypes),
 			timer: null,
 			now,
-			pauses: new Set()
+			pauses: new Set(),
+			sickLeaves: []
 		}),
 		devices: async (uid) => devices[uid] ?? [],
 		send: async (tokens, notice) => {
@@ -146,6 +153,41 @@ describe('runReminders', () => {
 		expect(Object.keys(w.handled.u1!).sort()).toEqual(['flexSent_2026-W48', 'flex_2026-11-26']);
 		await runReminders(at('2026-11-27', '09:31'), effects);
 		expect(w.sends).toHaveLength(1);
+	});
+});
+
+describe('more work than a sick leave’s schedule (issue 187)', () => {
+	it('is looked at in each run with the timer, marked only when sent, and comes once', async () => {
+		const w = world({ u1: [phone('d1', 'token-1')] });
+		const monday = '2027-01-11';
+		const on = { ...settings, noTimerBy: null, timerRunningAt: null, remindOverSchedule: true };
+		const sickAtWork = vi.fn(async () => true);
+		const leave = sickLeave({
+			steps: [{ from: monday, percent: 50, weekdays: [240, 240, 240, 240, 240] }]
+		});
+		const effects: ReminderEffects = {
+			...w.effects,
+			settings: async () => on,
+			sickAtWork,
+			load: async (uid, now) => {
+				const d = await w.effects.load(uid, now);
+				const assignments = [assignment({ employerId: 'g1' })];
+				const timer = {
+					assignmentId: 'a1',
+					subject: { kind: 'code' as const, codeId: 'c1' },
+					start: at(monday, '08:00')
+				};
+				const entries = withSickLeaves([], [leave], { ...d, assignments }, monday);
+				return { ...d, assignments, timer, entries, sickLeaves: [leave] };
+			}
+		};
+		expect(await runReminders(at(monday, '11:45'), effects)).toBe(0);
+		expect(w.handled.u1).toBeUndefined();
+		expect(await runReminders(at(monday, '12:15'), effects)).toBe(1);
+		expect(w.sends[0]!.notice.body).toBe('15 min över dagens schema.');
+		expect(await runReminders(at(monday, '12:30'), effects)).toBe(0);
+		// Once sent, the timer is not read for it again that day.
+		expect(sickAtWork).toHaveBeenCalledTimes(2);
 	});
 });
 

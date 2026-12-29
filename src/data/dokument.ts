@@ -441,7 +441,11 @@ export const DEFAULT_SETTINGS: Settings = {
 	remindEmptyDay: true,
 	reportReminderFridayAt: '15:00',
 	flexWarning: 1200,
-	timerNotice: 'pauses'
+	timerNotice: 'pauses',
+	remindOverSchedule: true,
+	remindCertificate: true,
+	remindSickPayEnd: true,
+	remindSickLeaveEnd: true
 };
 
 const clockOrNull = (value: unknown, fallback: string | null): string | null =>
@@ -459,7 +463,12 @@ export const settingsCodec: Codec<Settings> = {
 		),
 		flexWarning: int(d.flexWarning, DEFAULT_SETTINGS.flexWarning),
 		// Missing before issue 169; an unknown value from a newer app shows the least.
-		timerNotice: d.timerNotice === 'allDay' ? 'allDay' : 'pauses'
+		timerNotice: d.timerNotice === 'allDay' ? 'allDay' : 'pauses',
+		// Missing before issue 193.
+		remindOverSchedule: bool(d.remindOverSchedule, DEFAULT_SETTINGS.remindOverSchedule),
+		remindCertificate: bool(d.remindCertificate, DEFAULT_SETTINGS.remindCertificate),
+		remindSickPayEnd: bool(d.remindSickPayEnd, DEFAULT_SETTINGS.remindSickPayEnd),
+		remindSickLeaveEnd: bool(d.remindSickLeaveEnd, DEFAULT_SETTINGS.remindSickLeaveEnd)
 	})
 };
 

@@ -189,7 +189,12 @@ test('a reminder that is turned off stays off after a reload (issue 22)', async 
 	// Controlled by the saved value, so the state changes when the save is back.
 	await late.click();
 	await expect(late).not.toBeChecked();
+	// One of a sick leave's (issue 193), which the rules take beside the older fields.
+	const certificate = page.getByRole('switch', { name: /^Läkarintyg behövs/ });
+	await certificate.click();
+	await expect(certificate).not.toBeChecked();
 	await page.reload();
+	await expect(certificate).not.toBeChecked();
 	await expect(page.getByRole('switch', { name: 'Timern går sent' })).not.toBeChecked();
 	await expect(page.getByRole('switch', { name: 'Ingen timer igång' })).toBeChecked();
 });

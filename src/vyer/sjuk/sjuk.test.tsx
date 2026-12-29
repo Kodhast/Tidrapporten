@@ -256,7 +256,7 @@ describe('a sick leave', () => {
 		expect(screen.getByText('Mån, tis hel · ons 4 h')).toBeTruthy();
 		expect(screen.getByText('11–24 januari')).toBeTruthy();
 		expect(screen.getByText('Måndag 18 januari')).toBeTruthy();
-		expect(screen.getByText('Söndag 24 januari, dag 14')).toBeTruthy();
+		expect(screen.getByText(/^Söndag 24 januari, dag 14\. Sök sedan sjukpenning/)).toBeTruthy();
 		expect(screen.getAllByText('Passerat')).toHaveLength(2);
 		expect(screen.getByText('Inte satt')).toBeTruthy();
 	});
@@ -364,6 +364,6 @@ describe('a sick leave', () => {
 	it('says that sick pay counts an earlier period’s days', () => {
 		show({ id: 's1' });
 		feed({ leaves: [leave, sickLeave({ id: 's0', from: '2027-01-04', to: '2027-01-08' })] });
-		expect(screen.getByText('Tisdag 19 januari, räknat med tidigare sjukdagar')).toBeTruthy();
+		expect(screen.getByText(/^Tisdag 19 januari, räknat med tidigare sjukdagar\./)).toBeTruthy();
 	});
 });
