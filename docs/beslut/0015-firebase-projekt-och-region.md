@@ -1,6 +1,6 @@
 # 0015. Firebase-projekten och regionen
 
-- **Status:** Beslutat
+- **Status:** Beslutat, testmiljön ersatt av 0028
 - **Datum:** 2026-11-25
 
 ## Sammanhang

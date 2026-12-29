@@ -1,6 +1,6 @@
 # 0006. Inloggning och hosting på Cloudflare
 
-- **Status:** Beslutat
+- **Status:** Beslutat, testmiljön ersatt av 0028
 - **Datum:** 2026-11-25
 
 ## Sammanhang
