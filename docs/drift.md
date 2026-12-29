@@ -295,8 +295,9 @@ Cloud Shell av projektets ägare; raden går att köra igen:
 
 **Återställa** en backup: den blir en ny databas i samma projekt, och appen läser fortfarande
 `(default)`. Kontrollera den nya databasen och kopiera tillbaka det som saknas, eller byt namn
-genom att radera `(default)` och återställa dit. Det senare stoppar appen under tiden och är inte
-provat.
+genom att radera `(default)` och återställa dit. Det senare kräver att raderingsskyddet först stängs
+av (`gcloud firestore databases update --database='(default)' --no-delete-protection`), stoppar appen
+under tiden och är inte provat.
 
     gcloud firestore databases restore --project=<projekt> \
       --source-backup=projects/<projekt>/locations/europe-west1/backups/<id> \

@@ -17,12 +17,13 @@ prefix=aterstallning-prov-
 # The collections in src/data/export.ts; the count includes every user's documents.
 collections=(employers customers assignments codes receivers absenceTypes freeDays entries pauses breaks sickLeaves reports changeLog devices state)
 
+# Prints nothing when Google does not answer with a number, so that a failed call is never a zero.
 count() { # project database collection
   curl -s -X POST -H "Authorization: Bearer $(gcloud auth print-access-token)" \
     -H 'content-type: application/json' \
     "https://firestore.googleapis.com/v1/projects/$1/databases/$2/documents:runAggregationQuery" \
     -d "{\"structuredAggregationQuery\":{\"structuredQuery\":{\"from\":[{\"collectionId\":\"$3\",\"allDescendants\":true}]},\"aggregations\":[{\"alias\":\"n\",\"count\":{}}]}}" |
-    grep -o '"integerValue": *"[0-9]*"' | grep -o '[0-9]*' || echo 0
+    grep -o '"integerValue": *"[0-9]*"' | grep -o '[0-9]*' || true
 }
 
 delete_restored() { # database
@@ -85,12 +86,18 @@ if [ "$done_" != True ]; then
   exit 1
 fi
 ok=true
+failed=false
 for c in "${collections[@]}"; do
   a=$(count "$project" "$db" "$c")
   b=$(count "$project" "$restored" "$c")
-  echo "$c: databasen $a, återställd $b"
+  echo "$c: databasen ${a:-?}, återställd ${b:-?}"
+  if [ -z "$a" ] || [ -z "$b" ]; then failed=true; fi
   [ "$a" = "$b" ] || ok=false
 done
 delete_restored "$restored"
+if $failed; then
+  echo "Provet är inte godkänt: allt gick inte att räkna." >&2
+  exit 1
+fi
 # Documents written since the backup make the live count higher; that is not a fault.
 $ok && echo "Antalen stämmer." || echo "Antalen skiljer sig; kontrollera om något skrivits sedan backupen."

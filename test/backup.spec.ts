@@ -15,7 +15,11 @@ const command = (name: string, body: string) => {
 	chmodSync(file, 0o755);
 };
 
-const run = (argument: string[], protection = 'DELETE_PROTECTION_ENABLED') => {
+const run = (
+	argument: string[],
+	protection = 'DELETE_PROTECTION_ENABLED',
+	answer = '{"integerValue": "3"}'
+) => {
 	command(
 		'gcloud',
 		`echo "$*" >> "${dir}/calls"
@@ -28,7 +32,7 @@ case "$*" in
   *print-access-token*) echo token ;;
 esac`
 	);
-	command('curl', `echo '{"integerValue": "3"}'`);
+	command('curl', `echo '${answer}'`);
 	const result = spawnSync('bash', [script, ...argument], {
 		encoding: 'utf8',
 		env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }
@@ -58,6 +62,14 @@ describe('backup.sh prova', () => {
 		expect(restored).toMatch(/^aterstallning-prov-\d{14}$/);
 		const deleted = calls.filter((call) => call.includes('databases delete'));
 		expect(deleted).toEqual([expect.stringContaining(`--database=${restored} `)]);
+	});
+
+	it('fails when Google does not answer with a number, and still deletes its database', () => {
+		const { status, stdout, stderr, calls } = run(['prova'], undefined, '{"error": {"code": 403}}');
+		expect(status).toBe(1);
+		expect(stdout).not.toContain('Antalen stämmer.');
+		expect(stderr).toContain('inte godkänt');
+		expect(calls.at(-1)).toContain('databases delete --database=aterstallning-prov-');
 	});
 
 	it.each(['DELETE_PROTECTION_DISABLED', ''])(
