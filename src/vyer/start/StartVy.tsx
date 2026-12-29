@@ -83,8 +83,12 @@ export interface StartVyProps {
 	chipColour?: CodeColour | null;
 	/** Work beyond a sick leave's schedule today (issue 187); null when there is none. */
 	over?: OverSchedule | null;
-	/** The link to today's sick leave, or to a new one from a sick day (issue 187). */
+	/** The link to a new sick leave from a sick day (issue 187). */
 	sickLink?: { text: string; href: string } | null;
+	/** The sick leaves in force today (issue 200), each with its grade: "Sjuk 25 %". */
+	sickLeaves?: readonly { id: Id; label: string }[];
+	/** Today with part of it sick (issue 200); null on any other day. */
+	sickDay?: StartSickDay | null;
 	onPause?: (gap: Span) => void;
 	onFill?: (gap: Span) => void;
 	/** A press on the running timer's row: the dialog that moves its start (issue 78). */
@@ -130,6 +134,16 @@ export interface TimerPause {
 	online: boolean;
 }
 
+/** The work left today, and the sick time after it (issue 200). */
+export interface StartSickDay {
+	/** "3 h kvar av 6 h" and "sedan 2 h sjuk". */
+	labels: readonly string[];
+	/** The sick time on the wheel; null while nothing says when it begins. */
+	arc: WheelArc | null;
+	/** "från cirka 14:00" or "efter arbetet"; null when there is nothing to say. */
+	when: string | null;
+}
+
 export interface StartDay {
 	rows: readonly DayRow[];
 	arcs: readonly HjulArc[];
@@ -165,6 +179,8 @@ export function StartVy({
 	chipColour = null,
 	over = null,
 	sickLink = null,
+	sickLeaves = [],
+	sickDay = null,
 	onPause = () => {},
 	onFill = () => {},
 	onMoveStart,
@@ -184,12 +200,17 @@ export function StartVy({
 	const billed = billing && billing.perAssignment.length > 0 ? billing : null;
 	const current = timer ? timerChoice(timer) : next;
 	const names = timer ? timerNames : current && choiceNames(groups, current);
+	const todaysLabels =
+		sickDay?.labels ??
+		(overview
+			? [`${minutesLabel(overview.todayActual)} av ${minutesLabel(overview.todayNorm)} idag`]
+			: []);
 	return (
 		<>
 			<Sidhuvud title="Idag" subtitle={daySubtitle(today)} bouncing={loading} />
 			<div className="innehall">
 				{/* The header's end is the account's (issue 66), so the flex is the content's first row. */}
-				{((overview && overview.perAssignment.length > 0) || billed) && (
+				{((overview && overview.perAssignment.length > 0) || billed || sickLeaves.length > 0) && (
 					<div className="flexrad">
 						{overview && overview.perAssignment.length > 0 && (
 							<Pill
@@ -205,6 +226,17 @@ export function StartVy({
 								{`Debiterat ${billingLabel(billed.week)}`}
 							</Pill>
 						)}
+						{sickLeaves.map(({ id, label }) => (
+							<Pill
+								key={id}
+								onPress={() => {
+									location.hash = href({ view: 'sjuk', id });
+								}}
+							>
+								{label}
+								<Chevron />
+							</Pill>
+						))}
 					</div>
 				)}
 				{!online && (
@@ -237,7 +269,7 @@ export function StartVy({
 						tone="ton-varning"
 						icon={<WarningIcon />}
 						title={`${minutesLabel(over.extra)} mer än schemat`}
-						detail={`Du har jobbat ${minutesLabel(over.worked)}, och sjukskrivningen räknar med ${minutesLabel(over.expected)} idag. Flexen ökar med ${minutesLabel(over.extra)}.`}
+						detail={`Du har jobbat ${minutesLabel(over.worked)}, och schemat är ${minutesLabel(over.expected)} idag. Flexen blir ${minutesLabel(over.extra)} högre än planerat.`}
 					/>
 				)}
 				{loading ? null : groups.length === 0 && !timer ? (
@@ -254,7 +286,7 @@ export function StartVy({
 					/>
 				) : (
 					<>
-						<Hjul arcs={day?.arcs ?? []} pause={pause?.arc ?? null}>
+						<Hjul arcs={day?.arcs ?? []} pause={pause?.arc ?? null} sick={sickDay?.arc ?? null}>
 							<Chip
 								icon={
 									chipColour && (
@@ -274,18 +306,18 @@ export function StartVy({
 							>
 								{pause ? pause.shown : timer ? elapsedLabel(timer.start, now) : '0 min'}
 							</span>
-							{pause ? (
+							{pause && (
 								<Pill>
 									<PauseIcon />
 									{pause.label}
 								</Pill>
-							) : (
-								overview && (
-									<span className="kh-text-item-subtitle dampad">
-										{`${minutesLabel(overview.todayActual)} av ${minutesLabel(overview.todayNorm)} idag`}
-									</span>
-								)
 							)}
+							{/* In a pause only what is left, which stands still. */}
+							{(pause ? todaysLabels.slice(0, sickDay ? 1 : 0) : todaysLabels).map((label) => (
+								<span key={label} className="kh-text-item-subtitle dampad">
+									{label}
+								</span>
+							))}
 						</Hjul>
 						{pause && (
 							<div className="knapprad centrerad">
@@ -317,6 +349,7 @@ export function StartVy({
 								accent={day.accent}
 								runningId={day.runningId}
 								timerPause={day.timerPause ?? null}
+								sickWhen={sickDay?.when ?? null}
 								open={(entry) =>
 									entry.id === day.runningId && onMoveStart
 										? { onPress: onMoveStart }

@@ -275,6 +275,23 @@ describe('flex in a sick leave', () => {
 		expect(overSchedule(derive(free, long), [free], context, MONDAY)).toBeNull();
 	});
 
+	it('counts other absence off the schedule too (issue 200)', () => {
+		const context = { assignments: [a], freeDays: none };
+		const quarter = sickLeave({ steps: steps([120, 0, 0, 0, 0], MONDAY, 25) });
+		const over = (day: Entry[]) => overSchedule(derive(quarter, day), [quarter], context, MONDAY);
+		expect(over([absentFor(MONDAY, 360, 'semester'), work(MONDAY, '08:00', '09:00')])).toEqual({
+			worked: 60,
+			expected: 0,
+			extra: 60
+		});
+		// Komptid too: the day's flex is −1 h where −2 h was planned.
+		expect(over([absentFor(MONDAY, 120, 'komptid'), work(MONDAY, '08:00', '13:00')])).toEqual({
+			worked: 300,
+			expected: 240,
+			extra: 60
+		});
+	});
+
 	it('warns for each employer’s leave on the day, and adds them up', () => {
 		const leaves = [sickLeave(), sickLeave({ id: 's2', employerId: 'g2' })];
 		const context = { assignments: [a, other], freeDays: none };

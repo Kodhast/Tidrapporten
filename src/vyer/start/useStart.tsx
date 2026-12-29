@@ -38,7 +38,7 @@ import { dayRows, entryName, isOnDay, minutesLabel, newIntervalSpan } from '../.
 import { billing } from '../../domain/debitering.ts';
 import { absenceCountings } from '../../domain/flex.ts';
 import { freeDaysByDate, type FreeDays } from '../../domain/helgdagar.ts';
-import { codeColour, wheelArc } from '../../domain/hjul.ts';
+import { codeColour, spanArc, wheelArc } from '../../domain/hjul.ts';
 import {
 	isTimerForgotten,
 	suggestTimerEnd,
@@ -49,13 +49,15 @@ import { overview } from '../../domain/oversikt.ts';
 import { absenceInMinutes, restOfDay, SICK_TYPE_ID, employedTogether } from '../../domain/sjuk.ts';
 import {
 	coversDate,
+	gradeOn,
 	inLeaveScope,
-	isDerived,
 	overSchedule,
 	SICK_LEAVE_AHEAD,
 	storedOnly,
 	withSickLeaves
 } from '../../domain/sjukskrivning.ts';
+import { sickDay, sickDayLabels, sickWhen } from '../../domain/sjukdag.ts';
+import { scopeNameOf } from '../../domain/sjuklista.ts';
 import { addDays, clockOf, dateOf, startOfDay } from '../../domain/tid.ts';
 import {
 	choiceNames,
@@ -385,9 +387,26 @@ export function useStart(
 	const colourOf = (entry: Pick<Entry, 'assignmentId' | 'subject'>) => codeColour(entry, codes);
 	const todays = withTimer.filter((e) => isOnDay(e, today));
 	const over = overSchedule(withTimer, leaves ?? [], sickContext, today);
-	// The way to today's sick leave when none of its rows leads there, and from a sick day to a new
-	// leave (issue 187).
-	const todaysLeave = (leaves ?? []).find((l) => coversDate(l, today));
+	// What the day asks for in a sick leave, with the sick time last on the day (issue 200).
+	// A timer just started already counts a minute, so the work goes on from its entry's end.
+	const resumes =
+		runningEntry?.time.kind === 'interval'
+			? runningEntry.time.end
+			: timer
+				? Math.max(now, timer.start)
+				: null;
+	const partSick = known ? sickDay(withTimer, sickContext, today, resumes) : null;
+	const sickArc =
+		partSick !== null && partSick.from !== null
+			? spanArc({ start: partSick.from, end: partSick.from + partSick.part * MINUTE }, today)
+			: null;
+	const sickView = partSick && {
+		labels: sickDayLabels(partSick),
+		arc: sickArc,
+		when: sickWhen(partSick, timer !== null)
+	};
+	const todaysLeaves = (leaves ?? []).filter((l) => coversDate(l, today));
+	// The way from a sick day to a new leave (issue 187).
 	const sickToday = storedOnly(todays).find(
 		(e) => e.subject.kind === 'absence' && e.subject.absenceTypeId === SICK_TYPE_ID
 	);
@@ -396,13 +415,9 @@ export function useStart(
 		sickAssignment !== undefined &&
 		(leaves ?? []).some((l) => coversDate(l, today) && inLeaveScope(l, sickAssignment));
 	const sickLink =
-		leaves === null
-			? null
-			: sickToday && !covered
-				? { text: 'Sjuk längre än idag?', href: href({ view: 'sjuk', id: null, date: today }) }
-				: todaysLeave && !todays.some(isDerived)
-					? { text: 'Visa sjukskrivningen', href: href({ view: 'sjuk', id: todaysLeave.id }) }
-					: null;
+		leaves !== null && sickToday && !covered
+			? { text: 'Sjuk längre än idag?', href: href({ view: 'sjuk', id: null, date: today }) }
+			: null;
 	// Today's old mark, which goes when the timer writes the pause it is in on today (ADR 0022).
 	const pauseStart = timer?.pausedSince ?? currentBreak?.start ?? null;
 	const timerMark =
@@ -482,17 +497,10 @@ export function useStart(
 	const code = names?.code ?? '';
 	const pauseArc =
 		timer && paused
-			? wheelArc(
+			? spanArc(
 					{
-						id: 'paus',
-						assignmentId: timer.assignmentId,
-						subject: timer.subject,
-						time: {
-							kind: 'interval',
-							start: pauseFrom,
-							end: openPause ? Math.max(now, pauseFrom + MINUTE) : timer.start
-						},
-						note: ''
+						start: pauseFrom,
+						end: openPause ? Math.max(now, pauseFrom + MINUTE) : timer.start
 					},
 					today
 				)
@@ -589,6 +597,11 @@ export function useStart(
 				chipColour={chipColour}
 				over={over}
 				sickLink={sickLink}
+				sickLeaves={todaysLeaves.map((l) => ({
+					id: l.id,
+					label: `Sjuk ${gradeOn(l, today)} %${todaysLeaves.length > 1 ? ` · ${scopeNameOf(l, assignments, employers ?? [])}` : ''}`
+				}))}
+				sickDay={sickView}
 				onPause={(gap) => write(() => newPause(db, uid, gap, pauseDay))}
 				onFill={fill}
 				onAdd={

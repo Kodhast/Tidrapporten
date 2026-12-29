@@ -1205,8 +1205,13 @@ describe('the overview', () => {
 		it('counts the sick time and shows it as a row that opens the leave', async () => {
 			render(<Harness />);
 			feedLeave({ timer: running(at('2026-11-25', '08:47')) });
-			expect(screen.getByText('5 h av 8 h idag')).toBeTruthy();
-			expect(screen.getByText('Sjukskrivning 50 %')).toBeTruthy();
+			// 1 h of the day's 4 h is done at 09:47, so the sick time begins 3 h later.
+			expect(screen.getByText('3 h kvar av 4 h')).toBeTruthy();
+			expect(screen.getByText('sedan 4 h sjuk')).toBeTruthy();
+			// The track, the sick time, the timer and its dot.
+			expect(document.querySelectorAll('.hjul__ring circle')).toHaveLength(4);
+			expect(screen.queryByText(/av 8 h idag/)).toBeNull();
+			expect(screen.getByText('Sjukskrivning 50 %, från cirka 12:47')).toBeTruthy();
 			expect(screen.queryByText(/mer än schemat/)).toBeNull();
 			await user().click(screen.getByRole('button', { name: /Sjukskrivning 50 %/ }));
 			expect(location.hash).toBe('#/sjuk/s1');
@@ -1218,12 +1223,69 @@ describe('the overview', () => {
 			expect(screen.getByText('1 h mer än schemat')).toBeTruthy();
 			expect(
 				screen.getByText(
-					'Du har jobbat 5 h, och sjukskrivningen räknar med 4 h idag. Flexen ökar med 1 h.'
+					'Du har jobbat 5 h, och schemat är 4 h idag. Flexen blir 1 h högre än planerat.'
 				)
 			).toBeTruthy();
 		});
 
-		it('leads from a sick day to a new leave, and to the leave on a day without sick time', () => {
+		it('says how much there is to work before the timer has started', () => {
+			render(<Harness />);
+			feedLeave({});
+			expect(screen.getByText('4 h att jobba idag')).toBeTruthy();
+			// Nothing says when the sick time begins: only the wheel's track.
+			expect(document.querySelectorAll('.hjul__ring circle')).toHaveLength(1);
+			expect(screen.getByText('Sjukskrivning 50 %, efter arbetet')).toBeTruthy();
+		});
+
+		it('says the same time from the start of the timer', () => {
+			render(<Harness />);
+			feedLeave({ timer: running(NOW) });
+			expect(screen.getByText('Sjukskrivning 50 %, från cirka 13:47')).toBeTruthy();
+		});
+
+		it('keeps what is left in a pause, with the sick row above it', () => {
+			const { container } = render(<Harness />);
+			feedLeave({
+				entries: [work('2026-11-25', '08:00', '09:00')],
+				timer: {
+					...running(at('2026-11-25', '09:00')),
+					pausedSince: at('2026-11-25', '09:00'),
+					pauseKind: 'lunch'
+				}
+			});
+			expect(screen.getByText('3 h kvar av 4 h')).toBeTruthy();
+			expect(screen.queryByText('sedan 4 h sjuk')).toBeNull();
+			const text = container.querySelector('.radlista')!.textContent!;
+			expect(text.indexOf('från cirka 12:47')).toBeGreaterThan(-1);
+			expect(text.indexOf('från cirka 12:47')).toBeLessThan(text.indexOf('Lunch'));
+		});
+
+		it('shows a whole sick day as before, with the mark', () => {
+			render(<Harness />);
+			feedLeave({}, [sickLeave({ ...leave, steps: sickLeave({ from: leave.from }).steps })]);
+			expect(screen.getByText('8 h av 8 h idag')).toBeTruthy();
+			expect(screen.getByRole('button', { name: 'Sjuk 100 %' })).toBeTruthy();
+			expect(screen.getByText('Sjukskrivning 100 %')).toBeTruthy();
+		});
+
+		it('names two leaves on the day, each leading to its own', async () => {
+			render(<Harness />);
+			const other = { ...weekly, id: 'a2', name: 'Andra uppdraget', order: 1 };
+			feedLeave({ assignments: [weekly, other] }, [
+				leave,
+				{ ...leave, id: 's2', assignmentId: 'a2' }
+			]);
+			act(() => {
+				listeners.collections.get('assignments/a2/codes')?.([]);
+				listeners.collections.get('assignments/a2/receivers')?.([]);
+			});
+			expect(screen.getByText('sedan 8 h sjuk')).toBeTruthy();
+			expect(screen.getByRole('button', { name: `Sjuk 50 % · ${weekly.name}` })).toBeTruthy();
+			await user().click(screen.getByRole('button', { name: 'Sjuk 50 % · Andra uppdraget' }));
+			expect(location.hash).toBe('#/sjuk/s2');
+		});
+
+		it('leads from a sick day to a new leave, and to the leave on a day without sick time', async () => {
 			render(<Harness />);
 			const sick = { ...absentAllDay('2026-11-25', 'sjukdom'), assignmentId: 'a1' };
 			feedLeave({ entries: [sick] }, []);
@@ -1236,9 +1298,9 @@ describe('the overview', () => {
 			};
 			feedLeave({ entries: [] }, [off]);
 			expect(screen.queryByText('Sjuk längre än idag?')).toBeNull();
-			expect(screen.getByRole('link', { name: 'Visa sjukskrivningen' }).getAttribute('href')).toBe(
-				'#/sjuk/s1'
-			);
+			expect(screen.getByText('0 min av 8 h idag')).toBeTruthy();
+			await user().click(screen.getByRole('button', { name: 'Sjuk 50 %' }));
+			expect(location.hash).toBe('#/sjuk/s1');
 		});
 	});
 

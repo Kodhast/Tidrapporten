@@ -142,11 +142,44 @@ test('Idag warns when the work passes the sick leave’s schedule', async ({ pag
 	});
 	await page.goto('/#/');
 	await expect(page.getByText('1 h mer än schemat')).toBeVisible();
-	await expect(page.getByText('9 h av 8 h idag')).toBeVisible();
+	await expect(page.getByText('Klar för idag')).toBeVisible();
+	await expect(page.getByText('Sjukskrivning 50 %, från 11:00')).toBeVisible();
 	await page.getByRole('button', { name: /Sjukskrivning 50 %/ }).click();
 	await expect(page.getByText('Mån, tis hel · ons 4 h')).toBeVisible();
 	await page.getByRole('button', { name: 'Tillbaka' }).click();
 	await expect(page.getByText('1 h mer än schemat')).toBeVisible();
+});
+
+test('Idag says what is left to work, and that the sick time ends the day', async ({
+	page,
+	request
+}) => {
+	const user = await setUp(page, request, 'sjuk-idag');
+	await seed(request, user, 'sickLeaves/s1', {
+		employerId: 'g1',
+		assignmentId: null,
+		absenceTypeId: 'sjukdom',
+		from: '2026-11-23',
+		to: null,
+		steps: [{ from: '2026-11-23', percent: 25, weekdays: [120, 120, 120, 120, 120] }],
+		exceptDates: [],
+		lastChangeId: null,
+		...meta()
+	});
+	await page.goto('/#/');
+	await expect(page.getByText('6 h att jobba idag')).toBeVisible();
+	await expect(page.getByText('Sjukskrivning 25 %, efter arbetet')).toBeVisible();
+	await page.getByRole('button', { name: 'Starta timern' }).click();
+	await expect(page.getByText('Sjukskrivning 25 %, från cirka 17:00')).toBeVisible();
+	// The timer is on the server before the page is loaded again, three hours later.
+	await expect.poll(async () => (await stored(request, user, 'state')).length).toBe(1);
+	await page.clock.setFixedTime(new Date(`${WEDNESDAY}T13:00:00Z`));
+	await page.reload();
+	await expect(page.getByText('3 h kvar av 6 h')).toBeVisible();
+	await expect(page.getByText('sedan 2 h sjuk')).toBeVisible();
+	await expect(page.getByText('Sjukskrivning 25 %, från cirka 17:00')).toBeVisible();
+	await page.getByRole('button', { name: 'Sjuk 25 %' }).click();
+	await expect(page.getByText('25 % sjuk', { exact: true })).toBeVisible();
 });
 
 test('a sick leave in the past is added from Inställningar and leads back to the list', async ({

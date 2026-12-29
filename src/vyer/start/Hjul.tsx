@@ -44,11 +44,14 @@ function Arc({
 export function Hjul({
 	arcs,
 	pause = null,
+	sick = null,
 	children
 }: {
 	arcs: readonly HjulArc[];
 	/** The pause the timer is in (issue 95), drawn thin: it is not time. */
 	pause?: WheelArc | null;
+	/** The sick time that ends the day (issue 200), in the colour of absence. */
+	sick?: WheelArc | null;
 	children: ReactNode;
 }) {
 	const running = arcs.find((a) => a.running);
@@ -57,6 +60,7 @@ export function Hjul({
 		<div className="hjul">
 			<svg className="hjul__ring" width="320" height="320" viewBox="0 0 320 320" aria-hidden="true">
 				<Arc className="spar" from={0} degrees={WHEEL_HOURS * DEGREES_PER_HOUR} round />
+				{sick && <Arc className="accent-kod-3" {...sick} round={false} />}
 				{arcs.map((arc, index) => (
 					<Arc
 						key={index}

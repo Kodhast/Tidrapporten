@@ -3,6 +3,13 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 2.10.0
+
+- Idag visar en pågående sjukskrivning (issue 200): ett märke med graden som öppnar den, hur mycket som är
+  kvar att jobba och sjuktiden sist på dagen, i listan och i hjulet. Medan timern går syns ungefär när
+  arbetet är klart. En hel sjukdag visas som förut, med märket.
+- Varningen om mer tid än schemat räknar också bort semester och annan frånvaro samma dag.
+
 ## 2.9.0
 
 - Semester resten av en delvis sjuk dag (issue 196): har dagen sjuktid från en sjukskrivning är Resten av

@@ -38,6 +38,8 @@ export interface DagRaderProps {
 	onOpenPause?: (row: PauseRow) => void;
 	/** The pause the timer is in, first (issue 115); its end is null while it is open. */
 	timerPause?: TimerPauseRow | null;
+	/** When a sick leave's part of the day begins (issue 200): "från cirka 14:00". */
+	sickWhen?: string | null;
 	/** A swipe to the left on an interval or a pause: the question before it is deleted (issue 115). */
 	onDelete?: (target: DeleteTarget) => void;
 }
@@ -51,26 +53,31 @@ export interface TimerPauseRow {
 }
 
 export function DagRader(props: DagRaderProps) {
+	const rowView = (row: DayRow) => (
+		<DayRowView
+			key={
+				row.kind === 'gap'
+					? `gap-${row.start}`
+					: row.kind === 'pause'
+						? `pause-${row.pause?.id ?? row.start}`
+						: row.entry.id
+			}
+			row={row}
+			{...props}
+		/>
+	);
+	// Newest first, the leaves' sick time ends the day and so stands above the pause (issue 200).
+	const other = props.rows.findIndex((r) => !(r.kind === 'duration' && isDerived(r.entry)));
+	const sickFirst = other < 0 ? props.rows.length : other;
 	return (
 		<div className="kh-card radlista">
+			{props.rows.slice(0, sickFirst).map(rowView)}
 			{props.timerPause && (
 				<Swiped target={{ kind: 'timerPause' }} onDelete={props.onDelete}>
 					<TimerPauseView pause={props.timerPause} />
 				</Swiped>
 			)}
-			{props.rows.map((row) => (
-				<DayRowView
-					key={
-						row.kind === 'gap'
-							? `gap-${row.start}`
-							: row.kind === 'pause'
-								? `pause-${row.pause?.id ?? row.start}`
-								: row.entry.id
-					}
-					row={row}
-					{...props}
-				/>
-			))}
+			{props.rows.slice(sickFirst).map(rowView)}
 		</div>
 	);
 }
@@ -85,17 +92,20 @@ function DayRowView({
 	onOpenPause,
 	onDelete,
 	rows,
-	runningId = null
+	runningId = null,
+	sickWhen = null
 }: { row: DayRow } & DagRaderProps) {
 	if ((row.kind === 'allDay' || row.kind === 'duration') && isDerived(row.entry)) {
 		// Which assignment the time is on is said only when the day has several.
 		const several =
 			rows.filter((r) => (r.kind === 'allDay' || r.kind === 'duration') && isDerived(r.entry))
 				.length > 1;
+		const note =
+			row.kind === 'duration' && sickWhen ? `${row.entry.note}, ${sickWhen}` : row.entry.note;
 		return (
 			<Row
 				title="Sjuk"
-				subtitle={several ? `${row.entry.note} · ${describe(row.entry)}` : row.entry.note}
+				subtitle={several ? `${note} · ${describe(row.entry)}` : note}
 				accentClass={accent(row.entry)}
 				trailing={
 					<span className="kh-text-item-subtitle tabular">
