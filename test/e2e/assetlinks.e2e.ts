@@ -10,7 +10,6 @@ test('assetlinks.json is served as JSON', async ({ request }) => {
 	expect(response.headers()['content-type']).toContain('application/json');
 	const statements = (await response.json()) as { target: { package_name: string } }[];
 	expect(statements.map((statement) => statement.target.package_name)).toEqual([
-		'se.kodhast.tidrapporten',
-		'se.kodhast.tidrapporten.test'
+		'se.kodhast.tidrapporten'
 	]);
 });

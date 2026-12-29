@@ -370,29 +370,27 @@ före varje skrivning.
 ## Android-appen
 
 Ett TWA-skal runt PWA:n (beslut 0023, issue 129): Chrome visar webbappen utan adressfält, och
-skalet har ingen egen logik. Gradle-projektet ligger i `android/` och har två varianter som kan
-vara installerade samtidigt:
+skalet har ingen egen logik. Gradle-projektet ligger i `android/` och har en variant, `drift`
+(beslut 0028):
 
-| Variant | Paketnamn                      | Öppnar                 | Namn på hemskärmen |
-| ------- | ------------------------------ | ---------------------- | ------------------ |
-| `drift` | `se.kodhast.tidrapporten`      | `tid.kodhast.com`      | Tidrapporten       |
-| `prov`  | `se.kodhast.tidrapporten.test` | `test.tid.kodhast.com` | Tid test           |
+| Variant | Paketnamn                 | Öppnar            | Namn på hemskärmen |
+| ------- | ------------------------- | ----------------- | ------------------ |
+| `drift` | `se.kodhast.tidrapporten` | `tid.kodhast.com` | Tidrapporten       |
 
-Varianten för testmiljön heter `prov` i Gradle, eftersom Gradle inte tillåter namn som börjar på
-`test`. Skalet har en egen version i `android/version.properties`; höj `versionCode` och
+Skalet har en egen version i `android/version.properties`; höj `versionCode` och
 `versionName` när `android/` ändras. Webbappens version påverkas inte.
 
 **Bygga lokalt** (JDK 21 och Android SDK; i en molnsession finns SDK:n i `/opt/android-sdk`):
 
     cd android
     echo sdk.dir=/opt/android-sdk > local.properties
-    LC_ALL=C.UTF-8 ./gradlew assembleProvDebug assembleDriftDebug
+    LC_ALL=C.UTF-8 ./gradlew assembleDriftDebug
 
 Ett debugbygge är signerat med en debugnyckel som `assetlinks.json` inte känner till, så det öppnas
-med adressfält. Bara APK:erna från `android.yml` öppnas utan.
+med adressfält. Bara APK:n från `android.yml` öppnas utan.
 
 **Nyckeln** skapas en gång av ägaren, på den egna datorn eller i Cloud Shell, och passerar aldrig en
-Claude-session. Samma nyckel signerar båda varianterna. Tappas den går appen inte att uppdatera;
+Claude-session. Tappas den går appen inte att uppdatera;
 den måste avinstalleras och installeras om med en ny nyckel, så spara filen och lösenorden på ett
 säkert ställe (till exempel en lösenordshanterare).
 
@@ -407,23 +405,24 @@ Cloud Shells redigerare blev ofullständig första gången) som `SIGNING_KEYSTOR
 (samma om keytool bara frågade efter ett) och `tidrapporten` som `SIGNING_KEY_ALIAS`. Ta sedan bort
 `nyckel.txt` på båda ställena. `android.yml` säger direkt om nyckeln inte går att läsa.
 
-**Fingeravtrycket** (raden `SHA256:` ovan, versaler med kolon) är offentligt. Det ska stå i båda
-posterna i `public/.well-known/assetlinks.json`, mergat till main och publicerat på båda adresserna
-(test via `ci.yml`, drift vid nästa webbrelease) innan appen öppnas utan adressfält där. Prova:
+**Fingeravtrycket** (raden `SHA256:` ovan, versaler med kolon) är offentligt. Det ska stå i
+`public/.well-known/assetlinks.json`, mergat till main och publicerat med en webbrelease, innan appen
+öppnas utan adressfält. Prova:
 
-    curl -s https://test.tid.kodhast.com/.well-known/assetlinks.json
+    curl -s https://tid.kodhast.com/.well-known/assetlinks.json
 
 **Bygga och släppa:** Actions → Android → Run workflow på main. Med _Provkör_ (förvalt) byggs och
-signeras båda APK:erna och fingeravtrycket jämförs med `assetlinks.json`, men ingen release skapas.
+signeras APK:n och fingeravtrycket jämförs med `assetlinks.json`, men ingen release skapas.
 Utan _Provkör_ skapas taggen `android-v<versionName>` och en GitHub Release med
-`Tidrapporten-<version>-<datum>-<tid>.apk` och `Tidrapporten-test-<version>-<datum>-<tid>.apk` (samma mönster som Dagbokens, tid i UTC). Releasen markeras inte som senaste, så
+`Tidrapporten-<version>-<datum>-<tid>.apk` (samma mönster som Dagbokens, tid i UTC). Releasen markeras inte som senaste, så
 webbens releaser står kvar överst. Workflowen stoppar om nyckeln inte är den som filen nämner.
 
 **Installera:** öppna release-sidan i Chrome på telefonen, hämta APK:n och tillåt installation från
 Chrome när Android frågar. Är PWA:n redan installerad från Chrome finns två ikoner; ta bort den gamla
 (långt tryck → Avinstallera). Chrome måste vara standardwebbläsare, annars öppnas en vanlig flik.
 
-**Provet på telefonen**, med Tid test först och sedan Tidrapporten:
+**Provet på telefonen**. Skalet går bara att prova som den riktiga appen, så är något
+fel avinstalleras den och den förra APK:n installeras från sin release-sida:
 
 - Appen öppnas utan adressfält (adressfält = `assetlinks.json` stämmer inte med nyckeln).
 - Inloggad sedan tidigare utan ny inloggning, om PWA:n redan var inloggad i Chrome.
@@ -434,10 +433,10 @@ Chrome när Android frågar. Är PWA:n redan installerad från Chrome finns två
 - Långt tryck på ikonen: Starta timern och Stoppa timern gör det de säger.
 - Bakåtknappen och kantlös skärm ser rätt ut i ljust och mörkt.
 
-**Cloud Messaging (issue 169):** appen registreras som Android-app i båda Firebase-projekten
-(`se.kodhast.tidrapporten` i drift, `se.kodhast.tidrapporten.test` i test), och klientkonfigurationen
-checkas in som `android/app/src/drift/google-services.json` och `android/app/src/prov/google-services.json`.
-Filerna innehåller ingen hemlighet. Ägaren gjorde det 2026-12-21 i Cloud Shell med Firebase
+**Cloud Messaging (issue 169):** appen registreras som Android-app i Firebase-projektet
+(`se.kodhast.tidrapporten`), och klientkonfigurationen
+checkas in som `android/app/src/drift/google-services.json`.
+Filen innehåller ingen hemlighet. Ägaren gjorde det 2026-12-21 i Cloud Shell med Firebase
 Management API; görs det om (nytt projekt) är det samma anrop:
 
     T=$(gcloud auth print-access-token); P=<projekt>
@@ -448,6 +447,6 @@ Management API; görs det om (nytt projekt) är det samma anrop:
 och sedan `GET …/projects/-/androidApps/<appId>/config`, vars `configFileContents` (base64) är
 filen. Appen hämtar sin token vid varje start och lämnar den till webbappen i adressens fragment
 (`#android=<id>.<token>`), som sparar enheten `devices/android-<id>`.
-Prov på telefonen: öppna appen, och `devices` i test får en post med `kind: 'android'` (läses med
+Prov på telefonen: öppna appen, och `devices` får en post med `kind: 'android'` (läses med
 ägarens ok). Prova också att starta appen i flygplansläge (öppnas efter högst tre sekunder, utan
 koppling) och att vrida telefonen medan den startar (en app, inte två).

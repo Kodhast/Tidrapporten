@@ -2,8 +2,8 @@ import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
-    // Reads src/{drift,prov}/google-services.json: the client configuration of each Firebase
-    // project, checked in as in Dagboken (no secret; issue 169).
+    // Reads src/drift/google-services.json: the client configuration of the
+    // Firebase project, checked in as in Dagboken (no secret; issue 169).
     alias(libs.plugins.google.services)
 }
 
@@ -33,9 +33,8 @@ android {
         versionName = shellVersion.getProperty("versionName")
     }
 
-    // One app per environment (decision 0023): both can be installed side by side, and each is
-    // bound to its own address by /.well-known/assetlinks.json there. "prov" is the test
-    // environment: Gradle refuses flavour names that start with "test".
+    // One app per environment (decision 0023), bound to its address by /.well-known/assetlinks.json
+    // there. Drift is the only environment (decision 0028).
     flavorDimensions += "environment"
     productFlavors {
         create("drift") {
@@ -43,13 +42,6 @@ android {
             manifestPlaceholders["host"] = "tid.kodhast.com"
             resValue("string", "web_host", "tid.kodhast.com")
             resValue("string", "app_name", "Tidrapporten")
-        }
-        create("prov") {
-            dimension = "environment"
-            applicationIdSuffix = ".test"
-            manifestPlaceholders["host"] = "test.tid.kodhast.com"
-            resValue("string", "web_host", "test.tid.kodhast.com")
-            resValue("string", "app_name", "Tid test")
         }
     }
 

@@ -9,8 +9,7 @@ const KEY = 'tidrapporten.skal';
 /** A shell older than 0.4.0, which does not say its version. */
 export const OLDER = 'äldre';
 const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
-// The drift shell is se.kodhast.tidrapporten, the test one se.kodhast.tidrapporten.test.
-const REFERRER = /^android-app:\/\/se\.kodhast\.tidrapporten(\.test)?\/?$/;
+const REFERRER = /^android-app:\/\/se\.kodhast\.tidrapporten\/?$/;
 const RELEASES = 'https://api.github.com/repos/Kodhast/Tidrapporten/releases?per_page=30';
 const TAG = /^android-v(\d{1,4}\.\d{1,4}\.\d{1,4})$/;
 

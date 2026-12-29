@@ -3,15 +3,12 @@ import { describe, expect, it } from 'vitest';
 import assetLinks from '../public/.well-known/assetlinks.json' with { type: 'json' };
 import { appShortcuts } from '../vite.config.ts';
 
-// The Android shell around the PWA (decision 0023, issue 129). Each flavour is one app bound to one
-// address; assetlinks.json is the address's half of that bond. Read as text: the shell has no
+// The Android shell around the PWA (decision 0023, issue 129). Drift is the only flavour (decision 0028),
+// one app bound to one address; assetlinks.json is the address's half of that bond. Read as text: the shell has no
 // JavaScript, and Gradle is not run by `npm run verify`.
 const read = (file: string): string => readFileSync(`android/app/${file}`, 'utf8');
 
-const flavours = [
-	{ name: 'drift', host: 'tid.kodhast.com', pkg: 'se.kodhast.tidrapporten' },
-	{ name: 'prov', host: 'test.tid.kodhast.com', pkg: 'se.kodhast.tidrapporten.test' }
-];
+const flavours = [{ name: 'drift', host: 'tid.kodhast.com', pkg: 'se.kodhast.tidrapporten' }];
 
 const gradle = read('build.gradle.kts');
 /** The block of a flavour in build.gradle.kts, up to its closing brace. */
@@ -24,12 +21,16 @@ describe('the Android shell', () => {
 	it.each(flavours)('$name opens its own address under its own package', ({ name, host, pkg }) => {
 		const block = flavourBlock(name);
 		expect(block).toContain(`manifestPlaceholders["host"] = "${host}"`);
-		const suffix = pkg.slice('se.kodhast.tidrapporten'.length);
-		if (suffix) expect(block).toContain(`applicationIdSuffix = "${suffix}"`);
-		else expect(block).not.toContain('applicationIdSuffix');
-		expect(gradle).toContain('applicationId = "se.kodhast.tidrapporten"');
+		expect(gradle).not.toContain('applicationIdSuffix');
+		expect(gradle).toContain(`applicationId = "${pkg}"`);
 		const statements = read(`src/${name}/res/values/strings.xml`);
 		expect(statements).toContain(`\\"site\\": \\"https://${host}\\"`);
+	});
+
+	it('has no other flavour', () => {
+		expect(
+			[...gradle.matchAll(/create\("(\w+)"\) \{\s*dimension/g)].map(([, name]) => name)
+		).toEqual(flavours.map((flavour) => flavour.name));
 	});
 
 	it.each(flavours)('$name has the web manifest’s shortcuts', ({ name, host, pkg }) => {
@@ -57,7 +58,7 @@ describe('the Android shell', () => {
 });
 
 describe('assetlinks.json', () => {
-	it('binds exactly the two packages, each with the same well-formed fingerprints', () => {
+	it('binds exactly the drift package, with well-formed fingerprints', () => {
 		expect(assetLinks.map((link) => link.target.package_name).sort()).toEqual(
 			flavours.map((flavour) => flavour.pkg).sort()
 		);
@@ -66,9 +67,6 @@ describe('assetlinks.json', () => {
 			expect(link.target.namespace).toBe('android_app');
 			expect(link.target.sha256_cert_fingerprints.length).toBeGreaterThan(0);
 			for (const print of link.target.sha256_cert_fingerprints) expect(print).toMatch(FINGERPRINT);
-			expect(link.target.sha256_cert_fingerprints).toEqual(
-				assetLinks[0]!.target.sha256_cert_fingerprints
-			);
 		}
 	});
 });
@@ -89,11 +87,9 @@ describe('notification icon', () => {
 });
 
 describe('Cloud Messaging (issue 169)', () => {
-	// The client configuration of each Firebase project: the drift app talks to the project behind
-	// tid.kodhast.com, the test app to the one behind test.tid.kodhast.com.
+	// The client configuration: the app talks to the project behind tid.kodhast.com.
 	it.each([
-		{ name: 'drift', pkg: 'se.kodhast.tidrapporten', project: 'device-streaming-5b35f7b8' },
-		{ name: 'prov', pkg: 'se.kodhast.tidrapporten.test', project: 'dagboken-497114' }
+		{ name: 'drift', pkg: 'se.kodhast.tidrapporten', project: 'device-streaming-5b35f7b8' }
 	])('$name has its own project’s google-services.json', ({ name, pkg, project }) => {
 		const config = JSON.parse(read(`src/${name}/google-services.json`)) as {
 			project_info: { project_id: string };
