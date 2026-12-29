@@ -245,7 +245,7 @@ describe('reading', () => {
 	});
 
 	it('opens the emulator, never a real project, when the emulator host is set', async () => {
-		const tool = openDatabase('drift', {
+		const tool = openDatabase({
 			FIRESTORE_EMULATOR_HOST: process.env.FIRESTORE_EMULATOR_HOST
 		});
 		expect(Object.keys(await query(tool, ME, 'entries'))).toEqual(['entries/e1']);

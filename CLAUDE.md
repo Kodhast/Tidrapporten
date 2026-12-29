@@ -9,7 +9,7 @@ Cloudflare Pages. Planen för första versionen: issue 8. Varför saker är som 
 
 ## Kommandon
 
-    npm run dev        # utvecklingsserver
+    npm run dev        # utvecklingsserver mot emulatorerna (startas först, se docs/drift.md)
     npm run verify     # typkontroll + lint + enhetstester med täckning – kör före varje push (en hook spärrar)
     npm run test:e2e   # Playwright mot ett bygge och emulatorerna (Chrome på dator och Android; kräver Java 25)
     npm run format     # Prettier på allt
@@ -60,7 +60,8 @@ Skill `android:ai-model-choice` (enda källan) – för sessionen och varje agen
 ## Arbetssätt
 
 - En sak per PR, mot `main`, squash-merge. Tester skrivs i samma PR som koden. Ändras appen höjs
-  versionen och `CHANGELOG.md` får en rad (`/release`). Drift bara vid release.
+  versionen och `CHANGELOG.md` får en rad (`/release`). Drift är enda miljön och ändras bara vid
+  release (beslut 0028).
 - CI-budget: en PR kostar högst ett par Actions-minuter (`ci.yml`: `verify` och `e2e`).
 - Utseendet från `@kodhast/web-ui` och temat i `src/tema.css`; komponenter från web-ui-react
   (issue 13).

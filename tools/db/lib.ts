@@ -27,8 +27,6 @@ import { EMULATOR_PROJECT_ID, firebaseOptions } from '../../src/firebase/config.
 /** The environment variable that holds the service account's key (JSON, or base64 of it). */
 export const KEY_NAME = 'TIDRAPPORTEN_CLAUDE_KEY';
 
-export type Target = 'test' | 'drift';
-
 interface ServiceAccount {
 	project_id: string;
 	client_email: string;
@@ -60,15 +58,15 @@ export const parseKey = (value: string | undefined): ServiceAccount => {
 };
 
 /**
- * Firestore for the target. With FIRESTORE_EMULATOR_HOST set everything goes to the emulator's
+ * Firestore in drift. With FIRESTORE_EMULATOR_HOST set everything goes to the emulator's
  * demo project and the key is not read, so a test can never reach a real project.
  */
-export const openDatabase = (target: Target, env: NodeJS.ProcessEnv = process.env): Firestore => {
+export const openDatabase = (env: NodeJS.ProcessEnv = process.env): Firestore => {
 	if (env.FIRESTORE_EMULATOR_HOST) {
 		return getFirestore(initializeApp({ projectId: EMULATOR_PROJECT_ID }, 'tools-db'));
 	}
 	const account = parseKey(env[KEY_NAME]);
-	const projectId = firebaseOptions(target).projectId!;
+	const projectId = firebaseOptions('drift').projectId!;
 	const app = initializeApp(
 		{
 			projectId,

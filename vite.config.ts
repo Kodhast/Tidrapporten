@@ -3,6 +3,7 @@ import { VitePWA } from 'vite-plugin-pwa';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import pkg from './package.json' with { type: 'json' };
+import { environmentFor } from './src/firebase/config.ts';
 
 // Brand colours live in src/tema.css; the manifest needs its own copy because it is read
 // before any CSS. The look is provisional until the mockup in issue 16 settles it.
@@ -32,10 +33,20 @@ export const versionJson = (version: string): Plugin => ({
 	}
 });
 
+/** Stops a build that is neither drift nor the emulators' (decision 0028), before it exists. */
+export const checkEnvironment = (): Plugin => ({
+	name: 'check-environment',
+	apply: 'build',
+	config(_, { mode }) {
+		environmentFor(mode, process.env.VITE_FIREBASE_EMULATOR === 'true');
+	}
+});
+
 export default defineConfig({
 	// The version in the header and Om Tidrapporten (issue 66).
 	define: { __APP_VERSION__: JSON.stringify(pkg.version) },
 	plugins: [
+		checkEnvironment(),
 		react(),
 		versionJson(pkg.version),
 		VitePWA({

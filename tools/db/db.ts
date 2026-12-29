@@ -1,25 +1,17 @@
 #!/usr/bin/env node
 // Claude's tool for real data (issue 27); skill db-access says when it may be used. Run with
 // Node 24, which strips the types:
-//   node tools/db/db.ts stats [--miljo test|drift]
-//   node tools/db/db.ts query <samling> [--where fält==värde] [--limit n] [--uid u]
-//   node tools/db/db.ts export [--ut fil] [--uid u]
-//   node tools/db/db.ts fix <ändring.json> --skal "…" [--skriv] [--drift] [--last] [--uid u]
-// Reads need the owner's ok; fix writes only with --skriv, and in drift only with --drift too.
+//   node tools/db/db.ts stats --miljo drift
+//   node tools/db/db.ts query <samling> --miljo drift [--where fält==värde] [--limit n] [--uid u]
+//   node tools/db/db.ts export --miljo drift [--ut fil] [--uid u]
+//   node tools/db/db.ts fix <ändring.json> --skal "…" --miljo drift [--skriv] [--drift] [--last] [--uid u]
+// Drift is the only environment (decision 0028) and is always named, so that real data is never
+// read by a forgotten flag. Reads need the owner's ok; fix writes only with --skriv and --drift.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import type { ExportFile } from '../../src/data/exportformat.ts';
-import {
-	exportUser,
-	fix,
-	openDatabase,
-	parseChange,
-	pickUser,
-	query,
-	stats,
-	type Target
-} from './lib.ts';
+import { exportUser, fix, openDatabase, parseChange, pickUser, query, stats } from './lib.ts';
 
 const FLAGS = new Set(['skriv', 'drift', 'last']);
 const OPTIONS = new Set(['miljo', 'uid', 'where', 'limit', 'ut', 'skal', 'backup']);
@@ -40,16 +32,16 @@ export const parseArgs = (argv: string[]) => {
 		else if (OPTIONS.has(name) && i + 1 < argv.length) options[name] = argv[(i += 1)]!;
 		else throw new Error(`Okänt eller ofullständigt argument: ${arg}`);
 	}
-	const target = options.miljo ?? 'test';
-	if (target !== 'test' && target !== 'drift') throw new Error('--miljo är test eller drift.');
+	if (options.miljo !== 'drift')
+		throw new Error('Ange --miljo drift: kommandot gäller riktig data.');
 	const [command, ...rest] = positional;
-	return { command, rest, options, flags, target: target as Target };
+	return { command, rest, options, flags };
 };
 
-/** Writing in drift takes both --skriv and --drift, so that a write there is never by mistake. */
-export const writeAllowed = (target: Target, flags: Set<string>): boolean => {
+/** Writing takes both --skriv and --drift, so that a write is never by mistake. */
+export const writeAllowed = (flags: Set<string>): boolean => {
 	if (!flags.has('skriv')) return false;
-	if (target === 'drift' && !flags.has('drift')) {
+	if (!flags.has('drift')) {
 		throw new Error('En skrivning i drift kräver --drift, och ägarens ok på just den ändringen.');
 	}
 	return true;
@@ -79,10 +71,10 @@ const print = (value: unknown) => console.log(JSON.stringify(value, null, 2));
 const USAGE = 'Användning: node tools/db/db.ts stats|query|export|fix … (se filens början)';
 
 const main = async (argv: string[]) => {
-	const { command, rest, options, flags, target } = parseArgs(argv);
+	const { command, rest, options, flags } = parseArgs(argv);
 	if (!command || !['stats', 'query', 'export', 'fix'].includes(command)) throw new Error(USAGE);
-	const write = command === 'fix' && writeAllowed(target, flags);
-	const db = openDatabase(target);
+	const write = command === 'fix' && writeAllowed(flags);
+	const db = openDatabase();
 	if (command === 'stats') return print(await stats(db));
 	const uid = await pickUser(db, options.uid);
 	if (command === 'query') {
