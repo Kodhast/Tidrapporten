@@ -13,6 +13,7 @@ import { freeDaysByDate } from './helgdagar.ts';
 import {
 	absenceTypes,
 	absentAllDay,
+	absentFor,
 	absentBetween,
 	assignment,
 	at,
@@ -182,6 +183,16 @@ describe('timeByDay and absence', () => {
 		['semester', 240],
 		['komptid', 0],
 		['utbildning', 240]
+	])('four hours of %s without clock times count %i actual (ADR 0025)', (type, actual) => {
+		const result = day([absentFor('2026-11-25', 240, type)]);
+		expect(result?.actual).toBe(actual);
+		expect(result?.bySubject.get(type)).toEqual({ kind: 'absence', clocked: 240, wholeDay: 0 });
+	});
+
+	it.each([
+		['semester', 240],
+		['komptid', 0],
+		['utbildning', 240]
 	])('four hours of %s count %i actual', (type, actual) => {
 		const result = day([absentBetween('2026-11-25', '08:00', '12:00', type)]);
 		expect(result?.actual).toBe(actual);
@@ -198,6 +209,7 @@ describe('timeByDay and absence', () => {
 
 	it('counts an unknown absence type as filling the norm', () => {
 		expect(day([absentAllDay('2026-11-25', 'okänd')])?.actual).toBe(480);
+		expect(day([absentFor('2026-11-25', 90, 'okänd')])?.actual).toBe(90);
 	});
 
 	it('gives a whole day of absence on a weekend no time', () => {

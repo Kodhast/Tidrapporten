@@ -12,6 +12,7 @@ import {
 } from './lasning.ts';
 import {
 	absentAllDay,
+	absentFor,
 	assignment,
 	receiverReport,
 	report,
@@ -178,6 +179,7 @@ describe('locking by period (ADR 0024)', () => {
 	it('gives the days of an entry: one, or two over midnight', () => {
 		expect(datesOfEntry(thursday)).toEqual(['2026-12-31']);
 		expect(datesOfEntry(absentAllDay('2026-12-31', 'semester'))).toEqual(['2026-12-31']);
+		expect(datesOfEntry(absentFor('2026-12-31', 300, 'sjukdom'))).toEqual(['2026-12-31']);
 		expect(datesOfEntry(work('2026-12-31', '22:00', '02:00', 'c1', '2027-01-01'))).toEqual([
 			'2026-12-31',
 			'2027-01-01'

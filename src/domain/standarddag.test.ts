@@ -11,6 +11,7 @@ import {
 } from './standarddag.ts';
 import {
 	absentAllDay,
+	absentFor,
 	assignment,
 	at,
 	code,
@@ -291,6 +292,11 @@ describe('standardDayRest (issue 117)', () => {
 			(s) => [s.start, s.end]
 		);
 	const span = (start: string, end: string) => [at(MONDAY, start), at(MONDAY, end)];
+
+	it('is empty on a day the owner went home sick (issue 187)', () => {
+		const entries = [work(MONDAY, '08:00', '11:00'), absentFor(MONDAY, 300, 'sjukdom')];
+		expect(rest({ entries })).toEqual([]);
+	});
 
 	it('cuts the day’s time and the standard pause out of the passes', () => {
 		expect(rest({ entries: [work(MONDAY, '09:00', '10:30')] })).toEqual([

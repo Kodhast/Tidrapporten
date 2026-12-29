@@ -150,18 +150,26 @@ export function UnderlagVy(props: UnderlagVyProps) {
 													})}
 													title={
 														<span className="tabular">
-															{row.kind === 'allDay' ? 'Hela dagen' : spanLabel(row)}
+															{row.kind === 'allDay'
+																? 'Hela dagen'
+																: row.kind === 'duration'
+																	? 'Resten av dagen'
+																	: spanLabel(row)}
 														</span>
 													}
 													subtitle={[props.describe(row.entry), row.entry.note]
 														.filter(Boolean)
 														.join(' · ')}
 													trailing={
-														row.kind === 'interval' ? (
+														row.kind === 'allDay' ? undefined : (
 															<span className="kh-text-item-subtitle tabular">
-																{minutesLabel(Math.round((row.end - row.start) / 60_000))}
+																{minutesLabel(
+																	row.kind === 'duration'
+																		? row.minutes
+																		: Math.round((row.end - row.start) / 60_000)
+																)}
 															</span>
-														) : undefined
+														)
 													}
 												/>
 											))}

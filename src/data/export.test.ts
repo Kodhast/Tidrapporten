@@ -56,6 +56,7 @@ const collectionOf: Record<string, string> = {
 	'free day': 'freeDays',
 	'interval entry': 'entries',
 	'whole-day entry': 'entries',
+	'absence in minutes': 'entries',
 	timer: 'state',
 	'paused timer': 'state',
 	pause: 'pauses',

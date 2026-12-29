@@ -56,6 +56,16 @@ minutgränser så att delarna summerar exakt.
 | `flexWithdrawal` | 0 – normen står kvar, så flexen minskar   | längd, hel dag = normen |
 | `worked`         | intervallets längd, hel dag = dagens norm | samma                   |
 
+Frånvaro i minuter (`duration`, beslut 0025) räknas som ett intervall med samma längd, men har inga
+klockslag: den överlappar inget och ger ingen lucka.
+
+**Gå hem sjuk** (`sjuk.ts`): sjuktiden = dagens norm över arbetsgivarens uppdrag − all tid som redan
+ligger på dagen, också komptid, minst 0. Den är på minuten, så att flexen blir 0. Den delas mellan
+uppdragen efter deras norm i hela kvartar, och resten går till det med störst norm (`shareByNorm`);
+ett uppdrag vars norm redan är fylld den dagen får ingen. Går timern över midnatt fylls dagen den
+startade.
+Exempel: arbete 08:00–11:00 av 8 h ger 5 h sjuk; 4:53 över två uppdrag på 50 % ger 2:38 och 2:15.
+
 En frånvarotyp som inte finns i listan räknas som `fillsNorm`. Hel dags frånvaro på en ledig
 dag ger 0.
 

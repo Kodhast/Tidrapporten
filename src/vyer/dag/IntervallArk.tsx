@@ -1,6 +1,6 @@
 // The sheet where an interval is changed, added or deleted (mockup "Ändra intervall"): start and
 // end, the assignment as segments, the time code or absence type as chips, and "Hela dagen" for
-// absence. In a sent week the change needs a reason and is logged (issue 29, ADR 0012). A new
+// absence, or "Resten av dagen" with a length for sickness (issue 187). In a sent week the change needs a reason and is logged (issue 29, ADR 0012). A new
 // whole-day absence can be added on several workdays at once (issue 118).
 import {
 	BottomSheet,
@@ -25,6 +25,7 @@ import {
 	endWheelStart,
 	isOnDay,
 	listed,
+	minutesLabel,
 	overlapFix,
 	overlapping,
 	parseSpan,
@@ -33,8 +34,9 @@ import {
 import type { DaysAhead } from '../../data/dag.ts';
 import type { Span } from '../../domain/intervall.ts';
 import { entryChange, type LockSource } from '../../domain/lasning.ts';
-import { clockOf, dateOf } from '../../domain/tid.ts';
+import { clockOf, clockToMinutes, dateOf, minutesToClock } from '../../domain/tid.ts';
 import { PAUSE_NAMES, type CodeGroup, type PauseKind } from '../../domain/timer.ts';
+import { absenceInMinutes, restOfDay, SICK_TYPE_ID, employedTogether } from '../../domain/sjuk.ts';
 import type { AbsenceType, Assignment, Entry, Id, IsoDate } from '../../domain/types.ts';
 import { ErrandIcon, LunchIcon, OfflineIcon, WarningIcon } from '../ikoner';
 
@@ -102,6 +104,10 @@ interface Form {
 	assignmentId: Id;
 	subject: string;
 	allDay: boolean;
+	/** Absence in minutes, without clock times (ADR 0025). */
+	rest: boolean;
+	/** Its length as "HH:MM"; null while it follows what is left of the day's norm. */
+	length: string | null;
 	start: string;
 	end: string;
 	note: string;
@@ -116,7 +122,9 @@ const initialForm = ({ entry, span, choice, groups }: IntervallArkProps): Form =
 		return {
 			assignmentId: entry.assignmentId,
 			subject: subjectKey(entry),
-			allDay: time === null,
+			allDay: entry.time.kind === 'allDay',
+			rest: entry.time.kind === 'duration',
+			length: entry.time.kind === 'duration' ? minutesToClock(entry.time.minutes) : null,
 			start: time ? clockOf(time.start) : '',
 			end: time ? clockOf(time.end) : '',
 			note: entry.note,
@@ -129,6 +137,8 @@ const initialForm = ({ entry, span, choice, groups }: IntervallArkProps): Form =
 		assignmentId: choice?.assignmentId ?? group?.assignment.id ?? '',
 		subject: `code:${choice?.codeId ?? group?.codes[0]?.id ?? ''}`,
 		allDay: false,
+		rest: false,
+		length: null,
 		start: span ? clockOf(span.start) : '',
 		end: span ? clockOf(span.end) : '',
 		note: '',
@@ -147,10 +157,13 @@ export function IntervallArk(props: IntervallArkProps) {
 	const absence = form.subject.startsWith('absence:');
 	const allDay = absence && form.allDay;
 	const subjectId = form.subject.slice(form.subject.indexOf(':') + 1);
+	// The rest of the day is offered for sickness, and stays for an entry that already is one.
+	const offersRest = absence && (subjectId === SICK_TYPE_ID || entry?.time.kind === 'duration');
+	const rest = offersRest && form.rest;
 	// A saved interval keeps the day it starts on: one from the evening before, opened on its
 	// second day, must not move a day on.
 	const startDay = entry?.time.kind === 'interval' ? dateOf(entry.time.start) : date;
-	const parsed = allDay ? null : parseSpan(startDay, form.start, form.end);
+	const parsed = allDay || rest ? null : parseSpan(startDay, form.start, form.end);
 	const span = parsed && 'span' in parsed ? parsed.span : null;
 	// An empty field is not wrong yet; Spara stays off until both are times.
 	const fieldError = (field: 'start' | 'end') =>
@@ -167,28 +180,47 @@ export function IntervallArk(props: IntervallArkProps) {
 			: null;
 	const fixes = fix && fixing === fix.other.id ? fix.changes : [];
 
+	// A new absence that is a whole day or the rest of one reads the days ahead: the days off, the
+	// entries and what locks them.
+	const daysAhead = !entry && (allDay || rest) ? (props.ahead ?? null) : null;
+	const sick =
+		rest && group && daysAhead
+			? {
+					chosen: group.assignment,
+					own: employedTogether(group.assignment, props.employment),
+					freeDays: daysAhead.freeDays
+				}
+			: null;
+	const left = sick ? restOfDay(sick.own, entries, date, sick.freeDays) : 0;
+	const length = form.length ?? (left > 0 ? minutesToClock(left) : '');
+	const minutes = rest && length ? clockToMinutes(length) : 0;
+
 	const after: Entry | null =
-		group && subjectId && (allDay || span)
+		group && subjectId && (allDay || minutes > 0 || span)
 			? {
 					id: entry?.id ?? newId,
 					assignmentId: form.assignmentId,
 					subject: absence
 						? { kind: 'absence', absenceTypeId: subjectId }
 						: { kind: 'code', codeId: subjectId },
-					time: allDay ? { kind: 'allDay', date } : { kind: 'interval', ...span! },
+					time: allDay
+						? { kind: 'allDay', date: startDay }
+						: rest
+							? { kind: 'duration', date: startDay, minutes }
+							: { kind: 'interval', ...span! },
 					note: form.note.trim()
 				}
 			: null;
 
 	// Several days: only for a new whole-day absence, once the days ahead are known.
-	const ahead = !entry && allDay ? (props.ahead ?? null) : null;
+	const ahead = allDay ? daysAhead : null;
 	// On the employment (ADR 0024) the absence belongs to the employer's assignments together.
 	const employerId = group?.assignment.employerId ?? null;
-	const sharing = ahead !== null && props.employment !== undefined && employerId !== null;
+	const sharing = daysAhead !== null && props.employment !== undefined && employerId !== null;
 	const employed = !group
 		? []
 		: sharing
-			? props.employment!.filter((a) => !a.archived && a.employerId === employerId)
+			? employedTogether(group.assignment, props.employment)
 			: [group.assignment];
 	const several =
 		ahead && group && form.days > 1
@@ -196,34 +228,46 @@ export function IntervallArk(props: IntervallArkProps) {
 			: null;
 	// A day's absence goes on each of them with a norm that day. Another assignment than the
 	// chosen one is passed over when it already has an entry the day, so nothing is doubled.
-	const sharedOn = (d: IsoDate): Assignment[] =>
+	const sharedOn = (d: IsoDate): readonly Assignment[] =>
 		!group || !sharing
 			? employed
-			: absenceAssignments(employed, group.assignment, d, ahead.freeDays).filter(
+			: absenceAssignments(employed, group.assignment, d, daysAhead.freeDays).filter(
 					(a) =>
 						a.id === group.assignment.id ||
-						!ahead.entries.some((e) => e.assignmentId === a.id && isOnDay(e, d))
+						!daysAhead.entries.some((e) => e.assignmentId === a.id && isOnDay(e, d))
 				);
 	// With one employer there is nothing to choose once the absence is shared.
 	const noChoice = sharing && groups.every((g) => g.assignment.employerId === employerId);
 	// One entry per day and assignment.
-	const many =
-		after && (several || sharing)
-			? (several ? several.dates : [date]).flatMap((d) =>
-					sharedOn(d).map((a): Entry => ({
-						...after,
-						assignmentId: a.id,
-						time: { kind: 'allDay', date: d }
-					}))
-				)
-			: null;
+	const many = !after
+		? null
+		: sick && sharing
+			? absenceInMinutes({
+					template: after,
+					minutes,
+					chosen: sick.chosen,
+					assignments: sick.own,
+					entries,
+					date,
+					freeDays: sick.freeDays,
+					newId: () => newId
+				})
+			: several || sharing
+				? (several ? several.dates : [date]).flatMap((d) =>
+						sharedOn(d).map((a): Entry => ({
+							...after,
+							assignmentId: a.id,
+							time: { kind: 'allDay', date: d }
+						}))
+					)
+				: null;
 
 	const logged = (target: Entry | null) => entryChange(entry, target, props.reports).logged;
 	// A change in a sent week is logged with a reason, and needs the network so that the log goes
 	// with it (the batch would otherwise be queued without anyone knowing).
 	// What locks the days: the sent weeks they fall in, so that the sheet can say which need the
 	// reason, and whether a sent period does (ADR 0024).
-	const dayChanges = many ? many.map((e) => entryChange(null, e, ahead!.reports)) : [];
+	const dayChanges = many ? many.map((e) => entryChange(null, e, daysAhead!.reports)) : [];
 	const sentWeeks = [...new Set(dayChanges.flatMap((c) => (c.week ? [c.week] : [])))];
 	const locked = many
 		? dayChanges.some((c) => c.logged)
@@ -238,7 +282,7 @@ export function IntervallArk(props: IntervallArkProps) {
 		? employed.filter((a) => many?.some((e) => e.assignmentId === a.id)).map((a) => a.name)
 		: [];
 	// On the employment, which assignments get the absence is known once the days ahead are.
-	const waiting = !entry && allDay && props.employment !== undefined && !props.ahead;
+	const waiting = !entry && (allDay || rest) && props.employment !== undefined && !props.ahead;
 
 	const save = (target: Entry | null) => {
 		if (many && target) props.onSaveDays?.(many, form.reason.trim());
@@ -281,7 +325,28 @@ export function IntervallArk(props: IntervallArkProps) {
 					title="Hela dagen"
 					subtitle="Räknas som dagens norm"
 					isSelected={form.allDay}
-					onChange={(on) => set('allDay', on)}
+					onChange={(on) => setForm((f) => ({ ...f, allDay: on, rest: false }))}
+				/>
+			)}
+			{offersRest && (
+				<SwitchRow
+					title="Resten av dagen"
+					subtitle="Sjuktid utan klockslag"
+					isSelected={form.rest}
+					onChange={(on) => setForm((f) => ({ ...f, rest: on, allDay: false }))}
+				/>
+			)}
+			{rest && (
+				<TimeField
+					label="Sjuktid, timmar och minuter"
+					step={ACTUAL_TIME_STEP}
+					pickerStart="04:00"
+					pickLabel="Välj sjuktid"
+					value={length}
+					onChange={(v) => set('length', v)}
+					description={
+						sick && left > 0 ? `${minutesLabel(left)} återstår av dagens norm` : undefined
+					}
 				/>
 			)}
 			{ahead && (
@@ -318,7 +383,7 @@ export function IntervallArk(props: IntervallArkProps) {
 					Läggs på {listed(sharedNames)}, efter omfattningen.
 				</p>
 			)}
-			{!allDay && (
+			{!allDay && !rest && (
 				<div className="falt-par">
 					<TimeField
 						label="Start"

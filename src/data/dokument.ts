@@ -188,12 +188,13 @@ const subjectFromData = (value: unknown): EntrySubject => {
 const timeToData = (time: EntryTime): DocumentData =>
 	time.kind === 'interval'
 		? { kind: 'interval', start: timestamp(time.start), end: timestamp(time.end) }
-		: { kind: 'allDay', date: time.date };
+		: { ...time };
 
 const timeFromData = (value: unknown): EntryTime => {
 	const t = asRecord(value);
-	return t.kind === 'allDay'
-		? { kind: 'allDay', date: str(t.date) }
+	if (t.kind === 'allDay') return { kind: 'allDay', date: str(t.date) };
+	return t.kind === 'duration'
+		? { kind: 'duration', date: str(t.date), minutes: int(t.minutes) }
 		: { kind: 'interval', start: millis(t.start), end: millis(t.end) };
 };
 

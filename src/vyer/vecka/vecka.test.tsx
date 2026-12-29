@@ -9,6 +9,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import {
 	absenceTypes,
 	absentAllDay,
+	absentFor,
 	assignment,
 	at,
 	code,
@@ -473,6 +474,17 @@ describe('UnderlagRutt', () => {
 		const row = screen.getByText('Exempelkonsult AB · Vecka 47 · 16–22 nov').closest('.kh-row')!;
 		expect(row.textContent).toContain('Faktisk 16,5 h · rapporterad 16 h · skickad mån 23 nov');
 		expect(row.textContent).toContain('−0,5 h');
+	});
+
+	it('shows absence in minutes with its length, and in the day’s sum (issue 187)', () => {
+		render(<UnderlagRutt db={{} as Firestore} uid="testperson-1" week={WEEK} online />);
+		feed();
+		act(() =>
+			feeds.entries([work('2026-11-18', '08:00', '11:00'), absentFor('2026-11-18', 300, 'sjukdom')])
+		);
+		const row = screen.getByText('Resten av dagen').closest('.kh-row')!;
+		expect(row.textContent).toContain('5 h');
+		expect(screen.getByRole('heading', { name: 'Onsdag 18 november · 8 h' })).toBeTruthy();
 	});
 
 	it('says that nothing is sent, not that there is no time, for a week without a sent period', () => {

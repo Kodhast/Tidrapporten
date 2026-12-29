@@ -30,7 +30,7 @@ export const absenceCountings = (types: readonly AbsenceType[]): AbsenceCounting
 /** One internal code's or absence type's time on a day, as a report shows it. */
 export interface SubjectTime {
 	kind: 'code' | 'absence';
-	/** Time from intervals. */
+	/** Time from intervals and absence without clock times. */
 	clocked: Minutes;
 	/** Whole-day absence, counted as the day's norm; never rounded. */
 	wholeDay: Minutes;
@@ -83,6 +83,9 @@ export const timeByDay = (
 		if (entry.time.kind === 'allDay') {
 			const norm = normMinutes(assignment, entry.time.date, freeDays);
 			add(entry.time.date, entry, 'wholeDay', norm, counts(norm));
+		} else if (entry.time.kind === 'duration') {
+			const { date, minutes } = entry.time;
+			add(date, entry, 'clocked', minutes, counts(minutes));
 		} else {
 			for (const part of splitByDay(entry.time)) {
 				add(part.date, entry, 'clocked', part.minutes, counts(part.minutes));

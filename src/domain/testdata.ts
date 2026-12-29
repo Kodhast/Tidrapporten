@@ -107,6 +107,12 @@ export const absentBetween = (
 	time: { kind: 'interval', start: at(date, start), end: at(date, end) }
 });
 
+/** Absence in minutes, without clock times (ADR 0025). */
+export const absentFor = (date: IsoDate, minutes: number, absenceTypeId: Id): Entry => ({
+	...absentAllDay(date, absenceTypeId),
+	time: { kind: 'duration', date, minutes }
+});
+
 export const receiver = (overrides: Partial<LegacyReceiver> = {}): LegacyReceiver => ({
 	id: 'r1',
 	assignmentId: 'a1',

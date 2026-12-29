@@ -86,7 +86,7 @@ export const SHORTEST_REST: Minutes = 15;
 /**
  * What is left of the standard day on a begun day (issue 117): its passes, with their pauses cut
  * out as for an empty day, without the time the day's intervals and pauses already cover. Parts shorter than 15 minutes are left out. Empty for an
- * empty day (standardDaySuggestion offers the whole day), a day with whole-day absence, a day
+ * empty day (standardDaySuggestion offers the whole day), a day with whole-day absence or absence in minutes, a day
  * whose time is already the standard day's or more, a day the running timer has reached (it may
  * be yesterday's, forgotten overnight), and the cases
  * standardDaySuggestion leaves out (free day, later than today, sent week, archived code).
@@ -98,7 +98,7 @@ export const standardDayRest = (
 	}
 ): SuggestedInterval[] => {
 	const { date, entries } = input;
-	if (entries.length === 0 || entries.some((e) => e.time.kind === 'allDay')) return [];
+	if (entries.length === 0 || entries.some((e) => e.time.kind !== 'interval')) return [];
 	if (input.timerStart !== null && input.timerStart < atLocalTime(addDays(date, 1), 0)) return [];
 	const whole = standardDaySuggestion(input, true);
 	const length = (spans: readonly Span[]) =>

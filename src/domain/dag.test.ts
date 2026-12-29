@@ -22,7 +22,7 @@ import {
 } from './dag.ts';
 import { freeDaysByDate } from './helgdagar.ts';
 import type { DayPauses } from './pauser.ts';
-import { absentAllDay, absentBetween, assignment, at, work } from './testdata.ts';
+import { absentAllDay, absentBetween, absentFor, assignment, at, work } from './testdata.ts';
 import type { Entry } from './types.ts';
 
 const DAY = '2026-11-24';
@@ -31,11 +31,13 @@ const kinds = (entries: Entry[], pauses?: DayPauses) =>
 	dayRows(entries, DAY, pauses).map((row) =>
 		row.kind === 'allDay'
 			? 'heldag'
-			: row.kind === 'gap'
-				? `lucka ${spanLabel(row)} ${row.minutes}`
-				: row.kind === 'pause'
-					? `${pauseRowName(row)} ${spanLabel(row)} ${row.minutes}`
-					: `${spanLabel(row)}${row.overlap ? ' överlapp' : ''}`
+			: row.kind === 'duration'
+				? `utan klockslag ${row.minutes}`
+				: row.kind === 'gap'
+					? `lucka ${spanLabel(row)} ${row.minutes}`
+					: row.kind === 'pause'
+						? `${pauseRowName(row)} ${spanLabel(row)} ${row.minutes}`
+						: `${spanLabel(row)}${row.overlap ? ' överlapp' : ''}`
 	);
 
 const lunch = (start: string, end: string, day = DAY) => ({
@@ -145,6 +147,18 @@ describe('dayRows', () => {
 	});
 });
 
+describe('absence in minutes (ADR 0025)', () => {
+	it('is last on its day, without overlaps or gaps', () => {
+		const entries = [
+			absentFor(DAY, 300, 'sjukdom'),
+			work(DAY, '08:00', '11:00'),
+			absentFor('2026-11-25', 60, 'sjukdom')
+		];
+		expect(kinds(entries)).toEqual(['08:00–11:00', 'utan klockslag 300']);
+		expect(firstOverlap(entries, DAY)).toBeNull();
+	});
+});
+
 describe('firstOverlap', () => {
 	it('names the first overlapping pair in order of start', () => {
 		const pair = firstOverlap([work(DAY, '09:30', '10:15'), work(DAY, '09:00', '10:00')], DAY);
@@ -189,6 +203,8 @@ describe('daySum', () => {
 
 	it('counts absence with clock times as interval time', () => {
 		expect(daySum([absentBetween(DAY, '13:00', '15:00', 'semester')], DAY).total).toBe(120);
+		expect(daySum([absentFor(DAY, 300, 'sjukdom')], DAY).total).toBe(300);
+		expect(daySum([absentFor('2026-11-25', 300, 'sjukdom')], DAY).total).toBe(0);
 	});
 });
 

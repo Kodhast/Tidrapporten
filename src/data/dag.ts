@@ -25,7 +25,7 @@ const DAY_BEFORE = 24 * 60 * 60_000;
 /**
  * Follows the entries from local day `from` up to, not including, `to`: intervals that start from
  * 24 hours before `from` (an interval is at most 24 hours, so one from the evening before is found)
- * and whole-day absence in the span. The caller leaves out what is not on its days.
+ * and absence on a day (whole or in minutes) in the span. The caller leaves out what is not on its days.
  */
 export const watchEntriesIn = (
 	db: Firestore,
