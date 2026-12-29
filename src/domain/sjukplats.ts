@@ -60,7 +60,7 @@ export const lengthAfter = (
  * Absence that counts as worked, such as training, is worked time. An interval over midnight belongs
  * to the day it starts, and is not cut but goes.
  *
- * After `keepAfter`, absence beside the leave's time that would go because the day becomes sick as a
+ * After `keepAfter`, absence that filled the day beside the leave's time and would go because the day becomes sick as a
  * whole is made a whole day instead, which goes before the sick time: a vacation months ahead is not
  * lost to a leave without an end.
  */
@@ -122,7 +122,11 @@ export const leaveEffects = (
 				more: on(is) - on(was)
 			};
 		});
-		const norm = days.reduce((sum, d) => sum + d.norm, 0);
+		// An assignment with whole-day absence that stays has no sick time to fill it.
+		const taken = days.filter((d) =>
+			all.some((e) => !others.includes(e) && e.assignmentId === d.id)
+		);
+		const norm = total(days, (d) => d.norm) - total(taken, (d) => d.norm);
 		const whole = sick >= norm;
 		const lengths = others.map((e) => lengthOf([e], context));
 		if (whole) lengths.fill(0);
@@ -133,7 +137,14 @@ export const leaveEffects = (
 			if (lengths[i] === lengthOf([entry], context)) return [];
 			const own = days.find((d) => d.id === entry.assignmentId)!;
 			const allDay = { ...entry, time: { kind: 'allDay' as const, date } };
-			if (whole && hadSick && keepAfter !== null && date > keepAfter && !kept.has(own.id)) {
+			if (
+				whole &&
+				hadSick &&
+				own.room <= 0 &&
+				keepAfter !== null &&
+				date > keepAfter &&
+				!kept.has(own.id)
+			) {
 				kept.add(own.id);
 				return [[entry, allDay]];
 			}

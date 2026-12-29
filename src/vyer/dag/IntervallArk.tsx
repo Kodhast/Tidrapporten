@@ -54,6 +54,8 @@ export interface IntervallArkProps {
 	newId: Id;
 	/** A new entry's time, e.g. a gap that is filled. */
 	span: Span | null;
+	/** `span` is a gap the owner pressed, not only a suggestion. */
+	fillsGap?: boolean;
 	/** A new entry's assignment and code. */
 	choice: { assignmentId: Id; codeId: Id } | null;
 	groups: readonly CodeGroup[];
@@ -127,7 +129,7 @@ interface Form {
 	days: number;
 }
 
-const initialForm = ({ entry, span, choice, groups }: IntervallArkProps): Form => {
+const initialForm = ({ entry, span, fillsGap, choice, groups }: IntervallArkProps): Form => {
 	if (entry) {
 		const time = entry.time.kind === 'interval' ? entry.time : null;
 		return {
@@ -149,7 +151,7 @@ const initialForm = ({ entry, span, choice, groups }: IntervallArkProps): Form =
 		subject: `code:${choice?.codeId ?? group?.codes[0]?.id ?? ''}`,
 		allDay: false,
 		// A gap that is filled keeps its clock times.
-		rest: span ? false : null,
+		rest: fillsGap ? false : null,
 		length: null,
 		start: span ? clockOf(span.start) : '',
 		end: span ? clockOf(span.end) : '',

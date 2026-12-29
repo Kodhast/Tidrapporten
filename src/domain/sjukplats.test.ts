@@ -215,6 +215,18 @@ describe('less sick time lengthens absence that filled the day', () => {
 			[summer, { ...summer, time: { kind: 'allDay', date: '2027-07-05' } }]
 		]);
 		expect(list(null)[0]!.changes).toEqual([[summer, null]]);
+		// Also beside a whole day on another assignment, but not an hour that did not fill the day.
+		const july = (entry: Entry, on = [half1, half2]) =>
+			leaveEffects(
+				sick(120),
+				sick(null),
+				[absentAllDay('2027-07-05', 'semester'), entry],
+				absenceTypes,
+				{ assignments: on, freeDays },
+				'2027-01-25'
+			).adjusted[0]!.changes[0]![1];
+		expect(july(on('a2', absentFor('2027-07-05', 120, 'semester')))?.time.kind).toBe('allDay');
+		expect(july(on('a2', absentFor('2027-07-05', 60, 'semester')))).toBeNull();
 	});
 
 	it('not when the day was not full, the absence has clock times or is the whole day', () => {

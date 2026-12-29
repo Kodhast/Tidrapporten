@@ -587,9 +587,12 @@ describe('IntervallArk', () => {
 			assignments = [own('a1', 'Uppdrag A')],
 			overrides: Partial<IntervallArkProps> = {}
 		) => {
+			// As Lägg till intervall opens it: the times are only suggested.
+			const span = { start: at(MON, '08:00'), end: at(MON, '12:00') };
 			const freeDays = freeDaysByDate([]);
 			return sheet({
 				date: MON,
+				span,
 				absenceTypes: types,
 				groups: timerCodeGroups(assignments, { a1: [code('c1')], a2: [] }, MON),
 				entries: stored,
@@ -656,7 +659,9 @@ describe('IntervallArk', () => {
 
 		it('keeps a gap’s clock times, and those set before the absence was chosen', async () => {
 			const span = { start: at(MON, '10:00'), end: at(MON, '11:00') };
-			const { unmount } = render(<IntervallArk {...beside([], undefined, { span })} />);
+			const { unmount } = render(
+				<IntervallArk {...beside([], undefined, { span, fillsGap: true })} />
+			);
 			await choose('Semester');
 			expect(screen.getByLabelText<HTMLInputElement>('Start').value).toBe('10:00');
 			unmount();

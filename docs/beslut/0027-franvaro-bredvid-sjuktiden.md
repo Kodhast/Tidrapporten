@@ -28,10 +28,10 @@ Annan frånvaro ändras lika mycket som sjuktiden, så att dagens tid och flexen
 - **Formen:** kortad frånvaro sparas i minuter utan klockslag (`duration`, 0025), också när den hade
   klockslag. Fyller den hela dagen igen blir den heldag. Ett intervall över midnatt kortas inte utan
   raderas när det inte får plats.
-- **Flera uppdrag:** varje uppdrags frånvaro ändras först efter uppdragets egen del av sjuktiden. Är
-  dagen ändå för lång, som när ett annat uppdrag är fullt av arbete, kortas frånvaron där den finns.
-- **Långt fram:** blir dagarna hela sjukdagar i en sjukskrivning utan slutdatum tas frånvaro mer än 14
-  dagar fram inte bort. Den blir heldag och går före sjuktiden, tills den ändras.
+- **Flera uppdrag:** platsen räknas först för varje uppdrag mot dess egen norm och egen del av sjuktiden.
+  Är dagen ändå för lång, som när ett annat uppdrag är fullt av arbete, kortas frånvaron där den finns.
+- **Långt fram:** blir dagarna hela sjukdagar i en sjukskrivning utan slutdatum tas frånvaro som fyllde
+  dagen inte bort mer än 14 dagar fram. Den blir heldag och går före sjuktiden, tills den ändras.
 - **Loggen:** tidposterna skrivs i samma batch som sjukskrivningen. Är dagen skickad krävs skäl och
   varje ändrad tidpost loggas (0012, 0024).
 
