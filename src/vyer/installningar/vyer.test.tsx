@@ -304,7 +304,9 @@ describe('PaminnelserVy', () => {
 		expect(markup).toContain('fredag 15:00');
 		expect(markup).toContain('±20 h');
 		expect(markup).toContain('Skicka en provnotis');
-		expect(markup).toContain('Notiserna visar inga uppdrag eller mottagare, bara tider och antal.');
+		expect(markup).toContain(
+			'Notiserna visar inga uppdrag eller mottagare och nämner inte att du är sjuk'
+		);
 	});
 
 	it('shows a reminder that is off without a value, and no test button without a device', () => {

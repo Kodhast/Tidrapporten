@@ -294,6 +294,11 @@ export interface Settings {
 	 * whole day while the timer runs (silent, without an icon in the status bar). Default pauses.
 	 */
 	timerNotice: TimerNotice;
+	/** The reminders of a sick leave (issue 187), all on by default. */
+	remindOverSchedule: boolean; // more work on the day than the leave's schedule leaves
+	remindCertificate: boolean; // the day before day 8
+	remindSickPayEnd: boolean; // the employer's last day of sick pay, day 14
+	remindSickLeaveEnd: boolean; // the workday before the last sick day
 }
 
 export type TimerNotice = 'pauses' | 'allDay';

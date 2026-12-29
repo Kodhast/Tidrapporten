@@ -108,7 +108,11 @@ export const settings: Settings = {
 	...DEFAULT_SETTINGS,
 	noTimerBy: null,
 	flexWarning: 600,
-	timerNotice: 'allDay'
+	timerNotice: 'allDay',
+	remindOverSchedule: false,
+	remindCertificate: false,
+	remindSickPayEnd: false,
+	remindSickLeaveEnd: false
 };
 
 // [name, codec, value, id, parent id]

@@ -93,6 +93,28 @@ describe('the reminder function against Firestore', () => {
 		expect(titles()).toContain('Ingen timer igång');
 	});
 
+	it('reminds of more work than the schedule with the timer running, once (issue 187)', async () => {
+		await put('assignments/a1', assignmentCodec.toData(assignment({ employerId: 'g1' })));
+		await put('devices/d1', { fcmToken: 'token-1', label: 'Chrome på Android' });
+		const steps = [{ from: '2026-09-21', percent: 50, weekdays: [240, 240, 240, 240, 240] }];
+		await put('sickLeaves/s1', sickLeaveCodec.toData(sickLeave({ from: '2026-09-21', steps })));
+		const send = vi.fn<ReminderEffects['send']>(async () => []);
+		const effects = { ...reminderEffects, send, info: vi.fn(), error: vi.fn() };
+		const load = vi.spyOn(effects, 'load');
+		// Without the timer nothing is loaded.
+		await runReminders(at('2026-09-29', '12:05'), effects);
+		expect(load).not.toHaveBeenCalled();
+		await put('state/timer', {
+			assignmentId: 'a1',
+			subject: { kind: 'code', codeId: 'c1' },
+			start: Timestamp.fromMillis(at('2026-09-29', '08:00'))
+		});
+		expect(await runReminders(at('2026-09-29', '12:35'), effects)).toBe(1);
+		expect(effects.error).not.toHaveBeenCalled();
+		expect(send.mock.calls[0]![1].body).toBe('35 min över dagens schema.');
+		expect(await runReminders(at('2026-09-29', '12:50'), effects)).toBe(0);
+	});
+
 	it('reminds of a period on its last workday, with both kinds of report in the collection (ADR 0024)', async () => {
 		await put('assignments/a1', assignmentCodec.toData(assignment({ employerId: 'g1' })));
 		await put('assignments/a1/receivers/r1', legacyReceiverCodec.toData(receiver()));

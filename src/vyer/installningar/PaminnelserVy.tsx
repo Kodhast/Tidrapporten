@@ -47,6 +47,34 @@ const TITLES: Record<Field, string> = {
 	flexWarning: 'Flexsaldo över'
 };
 
+/** The reminders of a sick leave (issue 187); all but the first come at the morning's time. */
+const SICK_REMINDERS: readonly {
+	field: 'remindOverSchedule' | 'remindCertificate' | 'remindSickPayEnd' | 'remindSickLeaveEnd';
+	title: string;
+	subtitle: (morning: string) => string;
+}[] = [
+	{
+		field: 'remindOverSchedule',
+		title: 'Mer arbete än schemat',
+		subtitle: () => 'Medan timern är igång'
+	},
+	{
+		field: 'remindCertificate',
+		title: 'Läkarintyg behövs',
+		subtitle: (at) => `Dagen före dag 8, kl. ${at}`
+	},
+	{
+		field: 'remindSickPayEnd',
+		title: 'Sjuklönen tar slut',
+		subtitle: (at) => `Dag 14, kl. ${at}`
+	},
+	{
+		field: 'remindSickLeaveEnd',
+		title: 'Slutdatumet närmar sig',
+		subtitle: (at) => `Arbetsdagen före, kl. ${at}`
+	}
+];
+
 const FLEX_ERROR = 'Skriv timmar, till exempel 20 eller 12,5';
 
 /** The sheet's state: the reminder it changes and the text typed. */
@@ -228,6 +256,21 @@ export function PaminnelserVy({
 							{ flexWarning: 0 }
 						)}
 					</div>
+				</section>
+				<section className="sektion">
+					<h2 className="kh-text-section-title">Under en sjukskrivning</h2>
+					<div className="kh-card radlista">
+						{SICK_REMINDERS.map(({ field, title, subtitle }) => (
+							<SwitchRow
+								key={field}
+								title={title}
+								subtitle={subtitle(settings.noTimerBy ?? DEFAULT_SETTINGS.noTimerBy!)}
+								isSelected={settings[field]}
+								isDisabled={disabled}
+								onChange={(on) => void change({ [field]: on })}
+							/>
+						))}
+					</div>
 					{device !== null && (
 						<div>
 							<Button
@@ -246,7 +289,8 @@ export function PaminnelserVy({
 						</p>
 					)}
 					<p className="kh-text-item-subtitle dampad">
-						Notiserna visar inga uppdrag eller mottagare, bara tider och antal.
+						Notiserna visar inga uppdrag eller mottagare och nämner inte att du är sjuk, bara tider,
+						antal och dagar.
 					</p>
 				</section>
 			</div>

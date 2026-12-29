@@ -23,7 +23,7 @@ import {
 } from '../../src/data/dokument.ts';
 import { absenceCountings } from '../../src/domain/flex.ts';
 import { freeDaysByDate } from '../../src/domain/helgdagar.ts';
-import { SICK_LEAVE_AHEAD, withSickLeaves } from '../../src/domain/sjukskrivning.ts';
+import { hasSickTime, SICK_LEAVE_AHEAD, withSickLeaves } from '../../src/domain/sjukskrivning.ts';
 import { addDays, dateOf } from '../../src/domain/tid.ts';
 import type { LegacyReceiver, LegacyReport, Report } from '../../src/domain/types.ts';
 import type { ReminderEffects } from './paminnelser.ts';
@@ -82,6 +82,11 @@ export const reminderEffects: ReminderEffects = {
 				.select()
 				.get()
 		).empty,
+	sickAtWork: async (uid, now) => {
+		if (!(await userDoc(uid, 'state/timer').get()).exists) return false;
+		const leaves = await all(`users/${uid}/sickLeaves`, sickLeaveCodec);
+		return leaves.some((l) => hasSickTime(l, dateOf(now)));
+	},
 	load: async (uid, now) => {
 		const base = `users/${uid}`;
 		const [
@@ -134,6 +139,7 @@ export const reminderEffects: ReminderEffects = {
 				{ assignments, freeDays: days },
 				addDays(dateOf(now), SICK_LEAVE_AHEAD)
 			),
+			sickLeaves,
 			reports,
 			scopedReceivers,
 			periodReports,

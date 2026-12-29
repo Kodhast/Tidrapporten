@@ -2,9 +2,10 @@
 // user with a device: the reminders that are due (src/domain/paminnelser.ts) are marked handled
 // first and then sent, so a send that fails is not repeated and none comes twice. One user's
 // failure is logged and does not stop the others. Firestore and Cloud Messaging are injected
-// (index.ts), so that this runs in Vitest. The log has the uid and the reminders' kinds, nothing
-// of what they say.
+// (index.ts), so that this runs in Vitest. The log has the uid and how many, nothing of
+// which reminders they are or what they say.
 import {
+	asksOverSchedule,
 	dueChecks,
 	flexSentKey,
 	isReportTime,
@@ -25,6 +26,8 @@ export interface ReminderEffects {
 	saveHandled(uid: string, handled: Record<string, UtcMillis>): Promise<void>;
 	/** Whether the user has a receiver on the top level that is not archived (ADR 0024). */
 	usesPeriods(uid: string): Promise<boolean>;
+	/** Whether the timer is there, running or paused, on a day with sick time from a leave (issue 187). */
+	sickAtWork(uid: string, now: UtcMillis): Promise<boolean>;
 	load(uid: string, now: UtcMillis): Promise<ReminderData>;
 	devices(uid: string): Promise<Device[]>;
 	/** Sends to each token; returns the tokens Cloud Messaging no longer knows. */
@@ -61,20 +64,30 @@ export async function runReminders(now: UtcMillis, effects: ReminderEffects): Pr
 			const [settings, handled] = await Promise.all([effects.settings(uid), effects.handled(uid)]);
 			// Asked only at the report's time: one small read instead of loading everything each day.
 			const periods = isReportTime(now, settings) && (await effects.usesPeriods(uid));
-			const checks = dueChecks(now, settings, new Set(Object.keys(handled)), periods);
+			const keys = new Set(Object.keys(handled));
+			// Looked at in every run, so first with the timer: one read on a day without it.
+			const sickAtWork =
+				asksOverSchedule(now, settings, keys) && (await effects.sickAtWork(uid, now));
+			const checks = dueChecks(now, settings, keys, periods, sickAtWork);
 			if (checks.length === 0) continue;
 			const data = await effects.load(uid, now);
 			const notices = checks
 				.map((check) => reminderNotice(check, data, settings))
 				.filter((notice): notice is Notice => notice !== null);
-			const marks: Record<string, UtcMillis> = Object.fromEntries(checks.map((c) => [c.key, now]));
+			// More work than the schedule can come later in the day: handled only when it is sent.
+			const done = checks.filter(
+				(c) => c.kind !== 'overSchedule' || notices.some((n) => n.kind === c.kind)
+			);
+			if (done.length === 0) continue;
+			const marks: Record<string, UtcMillis> = Object.fromEntries(done.map((c) => [c.key, now]));
 			if (notices.some((n) => n.kind === 'flex')) marks[flexSentKey(isoWeekOf(dateOf(now)))] = now;
 			await effects.saveHandled(uid, keepHandled({ ...handled, ...marks }, now));
 			if (notices.length === 0) continue;
 			const result = await sendToDevices(uid, notices, effects);
 			effects.info('paminnelser: skickade', {
 				uid,
-				kinds: notices.map((n) => n.kind),
+				// Not which: some come only in a sick leave (ADR 0025).
+				count: notices.length,
 				...result
 			});
 			sent += notices.length;

@@ -914,6 +914,7 @@ describe('PaminnelserVy', () => {
 	it('saves the default when a reminder is turned on again', async () => {
 		const user = userEvent.setup();
 		const off = {
+			...DEFAULT_SETTINGS,
 			noTimerBy: null,
 			timerRunningAt: null,
 			remindEmptyDay: false,
@@ -930,6 +931,22 @@ describe('PaminnelserVy', () => {
 		expect(onSave).toHaveBeenLastCalledWith({ ...off, reportReminderFridayAt: '15:00' });
 		await user.click(screen.getByRole('switch', { name: /^Dag utan tid/ }));
 		expect(onSave).toHaveBeenLastCalledWith({ ...off, remindEmptyDay: true });
+	});
+
+	it.each([
+		['Mer arbete än schemat', 'remindOverSchedule'],
+		['Läkarintyg behövs', 'remindCertificate'],
+		['Sjuklönen tar slut', 'remindSickPayEnd'],
+		['Slutdatumet närmar sig', 'remindSickLeaveEnd']
+	] as const)('turns off "%s" of a sick leave, and on again (issue 187)', async (name, field) => {
+		const user = userEvent.setup();
+		const { onSave } = setup();
+		await user.click(screen.getByRole('switch', { name: new RegExp(`^${name}`) }));
+		expect(onSave).toHaveBeenLastCalledWith({ ...DEFAULT_SETTINGS, [field]: false });
+		cleanup();
+		const again = setup({ settings: { ...DEFAULT_SETTINGS, [field]: false } });
+		await user.click(screen.getByRole('switch', { name: new RegExp(`^${name}`) }));
+		expect(again.onSave).toHaveBeenLastCalledWith(DEFAULT_SETTINGS);
 	});
 
 	it('saves the Android notice for the whole day, offered only with the app paired (issue 169)', async () => {

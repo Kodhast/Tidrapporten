@@ -73,7 +73,9 @@ rules_version = '2';
 // system/budget (outside users/): percent, cost, budget, currency, month 'YYYY-MM',
 //   schemaVersion, updatedAt; written only by the budget function, read by the signed-in user.
 // state/settings: noTimerBy, timerRunningAt, reportReminderFridayAt: clock|null,
-//   remindEmptyDay bool, flexWarning int ≥ 0, timerNotice 'pauses'|'allDay' (missing before issue 169)
+//   remindEmptyDay bool, flexWarning int ≥ 0, timerNotice 'pauses'|'allDay' (missing before issue 169),
+//   remindOverSchedule, remindCertificate, remindSickPayEnd, remindSickLeaveEnd bool (missing
+//   before issue 193)
 // state/reminders: written and read only by the reminder function (issue 22); no rule, so the
 //   app can neither read nor write it.
 //
@@ -366,7 +368,12 @@ service cloud.firestore {
 
     function isValidSettings() {
       return hasExactlyOrOlder(['noTimerBy', 'timerRunningAt', 'remindEmptyDay',
-          'reportReminderFridayAt', 'flexWarning'], ['timerNotice'])
+          'reportReminderFridayAt', 'flexWarning'], ['timerNotice', 'remindOverSchedule',
+          'remindCertificate', 'remindSickPayEnd', 'remindSickLeaveEnd'])
+        && data().get('remindOverSchedule', true) is bool
+        && data().get('remindCertificate', true) is bool
+        && data().get('remindSickPayEnd', true) is bool
+        && data().get('remindSickLeaveEnd', true) is bool
         && (!('timerNotice' in data()) || data().timerNotice in ['pauses', 'allDay'])
         && isClockOrNull(data().noTimerBy)
         && isClockOrNull(data().timerRunningAt)
