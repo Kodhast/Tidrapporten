@@ -93,4 +93,4 @@ jobs:
         uses: ./.github/actions/android
       - if: steps.filter.outputs.android == 'true'
         working-directory: android
-        run: ./gradlew --no-daemon assembleProvDebug assembleDriftDebug testProvDebugUnitTest
+        run: ./gradlew --no-daemon assembleDriftDebug testDriftDebugUnitTest

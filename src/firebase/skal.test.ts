@@ -41,11 +41,9 @@ describe('takeShellVersion', () => {
 		expect(shellVersion(storage)).toBe('0.5.0');
 	});
 
-	it('marks a page opened by an older shell, drift or test', () => {
+	it('marks a page opened by an older shell, and by no other app', () => {
 		expect(shellVersion(take('', 'android-app://se.kodhast.tidrapporten/').storage)).toBe(OLDER);
-		expect(shellVersion(take('', 'android-app://se.kodhast.tidrapporten.test').storage)).toBe(
-			OLDER
-		);
+		expect(shellVersion(take('', 'android-app://se.kodhast.tidrapporten.test').storage)).toBeNull();
 	});
 
 	it('keeps a known version when the referrer comes without one', () => {

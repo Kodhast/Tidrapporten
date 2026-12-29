@@ -1,9 +1,8 @@
 name: Android
 
 # Started by hand from the Actions tab (decision 0023, issue 129). Builds and signs the Android
-# shell for drift (Tidrapporten) and the test environment (Tid test) from main, checks that the key
-# that signed them is the one public/.well-known/assetlinks.json names, and publishes both APKs as
-# the GitHub Release android-v<versionName>. The web app's release.yml is not involved.
+# shell from main, checks that the key that signed it is the one
+# public/.well-known/assetlinks.json names, and publishes the APK as the GitHub Release android-v<versionName>. The web app's release.yml is not involved.
 on:
   workflow_dispatch:
     inputs:
@@ -85,7 +84,7 @@ jobs:
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
-        run: ./gradlew --no-daemon assembleDriftRelease assembleProvRelease
+        run: ./gradlew --no-daemon assembleDriftRelease
 
       # An APK whose key assetlinks.json does not name opens with an address bar, so it is never
       # published. The fingerprint is public; the error says what to put in the file.
@@ -97,17 +96,14 @@ jobs:
           mkdir -p ut
           # Named like the other apps' APKs (Dagboken-4.32.0-20261212-1543.apk): app, version, UTC time.
           built=$(date -u +%Y%m%d-%H%M)
-          for flavour in drift prov; do
-            apk=$(ls android/app/build/outputs/apk/$flavour/release/*.apk)
-            print=$("$apksigner" verify --print-certs "$apk" | grep -m1 'SHA-256 digest' | awk '{print $NF}' \
-              | tr 'a-f' 'A-F' | sed 's/../&:/g; s/:$//')
-            if [ -z "$print" ] || ! grep -q "\"$print\"" public/.well-known/assetlinks.json; then
-              echo "::error::APK:n är signerad med $print, som saknas i public/.well-known/assetlinks.json. Lägg in fingeravtrycket i båda posterna och merga först."
-              exit 1
-            fi
-            name=$([ "$flavour" = drift ] && echo Tidrapporten || echo Tidrapporten-test)
-            cp "$apk" "ut/$name-$VERSION-$built.apk"
-          done
+          apk=$(ls android/app/build/outputs/apk/drift/release/*.apk)
+          print=$("$apksigner" verify --print-certs "$apk" | grep -m1 'SHA-256 digest' | awk '{print $NF}' \
+            | tr 'a-f' 'A-F' | sed 's/../&:/g; s/:$//')
+          if [ -z "$print" ] || ! grep -q "\"$print\"" public/.well-known/assetlinks.json; then
+            echo "::error::APK:n är signerad med $print, som saknas i public/.well-known/assetlinks.json. Lägg in fingeravtrycket och merga först."
+            exit 1
+          fi
+          cp "$apk" "ut/Tidrapporten-$VERSION-$built.apk"
           echo "Fingeravtryck: $print" >> "$GITHUB_STEP_SUMMARY"
 
       # Not marked as latest: the web app's releases (release.yml) stay the repository's latest.
@@ -118,7 +114,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$TAG" ut/*.apk --target "$GITHUB_SHA" --title "Android $TAG" --latest=false \
-            --notes "Android-skalet (beslut 0023). Tidrapporten-*.apk öppnar tid.kodhast.com, Tidrapporten-test-*.apk test.tid.kodhast.com."
+            --notes "Android-skalet (beslut 0023). Öppnar tid.kodhast.com."
 
       - name: Ta bort nyckeln
         if: always()
