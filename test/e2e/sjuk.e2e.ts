@@ -40,6 +40,8 @@ test('half sick by a schedule, then a quarter, then well', async ({ page, reques
 	await page.getByLabel('Från och med').fill('2026-11-23');
 	await page.getByText('50 %', { exact: true }).click();
 	await expect(page.getByText('Jobbar 4 h')).toHaveCount(5);
+	// A quarter a press.
+	await page.getByRole('button', { name: 'Minska sjuktid fredag' }).click();
 	await page.getByRole('button', { name: 'Minska sjuktid fredag' }).click();
 	await expect(
 		page.getByText('19 h 30 min sjuk av 40 h i veckan. Det är 49 %, inte 50 %.')
