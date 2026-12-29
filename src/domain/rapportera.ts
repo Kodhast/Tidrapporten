@@ -1,8 +1,8 @@
 // The guide that reports a period (ADR 0024, issue 149): the days to look over before the time
 // goes into a report, what the week tab offers to report, and a receiver's report as a table.
-import { firstOverlap, isOnDay, listed, spanLabel as clockSpan } from './dag.ts';
+import { firstOverlap, isOnDay, spanLabel as clockSpan } from './dag.ts';
 import { timeByDay, type AbsenceCountings } from './flex.ts';
-import type { FreeDays } from './helgdagar.ts';
+import { dayOffName, type FreeDays } from './helgdagar.ts';
 import { formatHours } from './installningar.ts';
 import { clipToDay, type Span } from './intervall.ts';
 import { ABSENCE_GROUP, sourcesOfRow, type RowSource } from './mottagare.ts';
@@ -43,6 +43,8 @@ export interface ReconcileDay {
 	actual: Minutes;
 	/** The assignments' norm for the day. */
 	norm: Minutes;
+	/** Why the day is off: `Nyårsafton`, `Helg`; null on a workday. */
+	dayOff: string | null;
 	/** From the first start to the last end of the day's intervals; null without intervals. */
 	span: Span | null;
 	/** Time between them that is not worked. */
@@ -117,6 +119,7 @@ export const reconcileDays = (input: ReconcileInput): ReconcileDay[] => {
 			date,
 			actual,
 			norm,
+			dayOff: dayOffName(date, input.freeDays),
 			span,
 			pause: span ? Math.max(0, Math.round((span.end - span.start - worked) / 60_000)) : 0,
 			issues,
@@ -127,7 +130,6 @@ export const reconcileDays = (input: ReconcileInput): ReconcileDay[] => {
 };
 
 const WEEKDAYS = ['Mån', 'Tis', 'Ons', 'Tors', 'Fre', 'Lör', 'Sön'];
-const WEEKDAY_NAMES = ['Måndag', 'Tisdag', 'Onsdag', 'Torsdag', 'Fredag', 'Lördag', 'Söndag'];
 
 /** `Mån 14 dec`. */
 export const shortDay = (date: IsoDate): string =>
@@ -135,33 +137,26 @@ export const shortDay = (date: IsoDate): string =>
 
 const hours = (minutes: Minutes) => `${formatHours(minutes)} h`;
 
-/** A day's line in the guide: `8,25 h av 8 h · 07:45–16:45, paus 45 min`. */
+/** Whether the day has neither a norm nor anything on it, as a holiday usually is. */
+export const isIdleDay = (day: ReconcileDay): boolean =>
+	day.norm === 0 && day.actual === 0 && day.span === null && day.issues.length === 0;
+
+/**
+ * A day's line in the guide: `8,25 h av 8 h · 07:45–16:45, paus 45 min`. A day off says why it is
+ * off, also with time on it: `Ledig · Nyårsafton`, `2 h · Ledig · Helg · 10:00–12:00`.
+ */
 export const reconcileText = (day: ReconcileDay): string => {
 	if (day.issues.includes('empty')) return `Ingen tid, normen är ${hours(day.norm)}`;
-	const parts = [`${hours(day.actual)} av ${hours(day.norm)}`];
+	const off = day.dayOff === null ? [] : ['Ledig', day.dayOff];
+	if (isIdleDay(day)) return off.length > 0 ? off.join(' · ') : 'Ingen arbetstid';
+	const parts =
+		day.norm === 0 ? [hours(day.actual), ...off] : [`${hours(day.actual)} av ${hours(day.norm)}`];
 	if (day.issues.includes('running')) parts.push('timern går');
 	else if (day.overlap) parts.push(`överlapp ${clockSpan(day.overlap)}`);
 	else if (day.gap) parts.push(`lucka ${clockSpan(day.gap)}`);
 	else if (day.span)
 		parts.push(clockSpan(day.span) + (day.pause > 0 ? `, paus ${day.pause} min` : ''));
 	return parts.join(' · ');
-};
-
-/** The days the guide lists: those with a norm or with time. */
-export const listedDays = (days: readonly ReconcileDay[]): ReconcileDay[] =>
-	days.filter((d) => d.norm > 0 || d.actual > 0 || d.span !== null || d.issues.length > 0);
-
-/** `Lördag och söndag har ingen tid.` for the days that are not listed, or null. */
-export const restText = (days: readonly ReconcileDay[]): string | null => {
-	const shown = new Set(listedDays(days).map((d) => d.date));
-	const rest = days.filter((d) => !shown.has(d.date));
-	if (rest.length === 0) return null;
-	// A long period names each day once: "Lördag och söndag", not twice.
-	const names = [...new Set(rest.map((d) => weekday(d.date)))]
-		.sort((a, b) => a - b)
-		.map((n) => WEEKDAY_NAMES[n - 1]!);
-	const text = listed(names.map((n, i) => (i === 0 ? n : n.toLowerCase())));
-	return `${text} har ingen tid.`;
 };
 
 /** A period of a receiver as the week tab lists it. */

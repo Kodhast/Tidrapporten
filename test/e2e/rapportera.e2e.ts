@@ -224,3 +224,36 @@ test('veckan som är slut rapporteras till arbetsgivaren och kunden, låses upp 
 		'unlock'
 	]);
 });
+
+test('en ledig dag syns och en frånvarotyp utan rad får en i guiden', async ({ page, request }) => {
+	const user = uid('rad');
+	await seedAccount(request, user);
+	await seed(request, user, 'absenceTypes/utbildning', {
+		name: 'Utbildning',
+		counting: 'fillsNorm',
+		archived: false,
+		order: 0,
+		...common()
+	});
+	await seed(request, user, 'entries/2026-12-18', {
+		assignmentId: 'a1',
+		subject: { kind: 'absence', absenceTypeId: 'utbildning' },
+		time: { kind: 'allDay', date: '2026-12-18' },
+		note: '',
+		...common()
+	});
+	await page.clock.setFixedTime(NOW);
+	await signIn(page, user);
+	await page.goto('/#/rapportera/m1/2026-12-14');
+
+	await expect(page.getByRole('link', { name: /Lör 19 dec/ })).toContainText('Ledig · Helg');
+	await expect(page.getByText('Tid utan rad hos Exempelkonsult AB')).toBeVisible();
+	await page.getByRole('button', { name: 'Lägg till rad för Utbildning' }).click();
+	const sheet = page.getByRole('dialog', { name: 'Rad för Utbildning' });
+	await sheet.getByLabel('Kod och namn').fill('900 Utbildning');
+	await sheet.getByRole('button', { name: 'Lägg till raden' }).click();
+	await expect(sheet).toBeHidden();
+	await expect(page.getByText('All tid har en rad hos Exempelkonsult AB.')).toBeVisible();
+	await page.getByRole('button', { name: 'Fortsätt till Exempelkonsult AB' }).click();
+	await expect(page.getByRole('button', { name: /^900 Utbildning fre 18 dec/ })).toHaveText('8');
+});

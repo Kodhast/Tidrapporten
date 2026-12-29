@@ -3,6 +3,13 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 2.11.0
+
+- När du rapporterar syns periodens alla dagar (issue 208): en ledig dag står med skälet, till exempel
+  Ledig · Nyårsafton eller Ledig · Helg. Samma sak i listan på Veckan.
+- Saknar en tidkod eller frånvaro rad i rapporten lägger du till den direkt i guiden: en ny rad med namnet
+  ifyllt, eller en rad som redan finns. Raden gäller också kommande rapporter.
+
 ## 2.10.0
 
 - Idag visar en pågående sjukskrivning (issue 200): ett märke med graden som öppnar den, hur mycket som är
