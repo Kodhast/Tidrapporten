@@ -225,6 +225,53 @@ describe('DagRutt', () => {
 			});
 		});
 
+		it('writes the gap before the running timer as a pause on a day with the old mark', async () => {
+			vi.spyOn(Date, 'now').mockReturnValue(at(DAY, '15:00'));
+			harness();
+			const pauses = { breaks: [], marked: true };
+			feed([work(DAY, '08:00', '12:00')], [], [], pauses);
+			act(() =>
+				feeds.timer({
+					assignmentId: 'a1',
+					subject: { kind: 'code', codeId: 'c1' },
+					start: at(DAY, '13:00')
+				})
+			);
+			const sheet = await openSheet();
+			await userEvent.click(sheet.getByRole('button', { name: 'Spara' }));
+			expect(writes.saveEntries.mock.calls[0]![5].marked).toEqual({
+				date: DAY,
+				gaps: [{ start: at(DAY, '12:00'), end: at(DAY, '13:00') }]
+			});
+			vi.restoreAllMocks();
+		});
+
+		it('an interval saved over a pause is saved beside it', async () => {
+			harness();
+			const lunch = {
+				id: 'p1',
+				kind: 'lunch' as const,
+				start: at(DAY, '11:30'),
+				end: at(DAY, '12:00')
+			};
+			const entry = { ...work(DAY, '08:00', '16:30'), note: 'Möte' };
+			feed([entry], [], [], { breaks: [lunch], marked: false });
+			await userEvent.click(screen.getByRole('button', { name: /^08:00–16:30/ }));
+			expect(
+				screen.getByText('Pausen räknas av: det blir 08:00–11:30 och 12:00–16:30.')
+			).toBeTruthy();
+			await userEvent.click(screen.getByRole('button', { name: 'Spara' }));
+			const time = (start: string, end: string) => ({
+				kind: 'interval',
+				start: at(DAY, start),
+				end: at(DAY, end)
+			});
+			expect(writes.saveEntries.mock.calls[0]![2]).toEqual([
+				[entry, { ...entry, time: time('08:00', '11:30') }],
+				[null, { ...entry, id: 'ny-1', time: time('12:00', '16:30'), note: '' }]
+			]);
+		});
+
 		it('waits for the timer and the day’s pauses', () => {
 			harness();
 			feed([]);

@@ -733,8 +733,8 @@ describe('useStart', () => {
 				before: null,
 				after: {
 					id: 'paus-1',
-					start: at('2026-11-25', '11:30'),
-					end: at('2026-11-25', '12:00'),
+					start: at('2026-11-25', '09:17'),
+					end: at('2026-11-25', '09:47'),
 					kind: 'lunch'
 				},
 				marked: null

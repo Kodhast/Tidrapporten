@@ -3,7 +3,7 @@
 // pause of its own with its kind (ADR 0022), as from the timer. Also a pause added to a day as such
 // (issue 210), whether it lies in work or not.
 import { CLOCK_ERROR, listed, parseClock, spanLabel } from './dag.ts';
-import { clipToDay, type Span } from './intervall.ts';
+import { clipToDay, isTimerForgotten, subtract, type Span } from './intervall.ts';
 import { pauseSpans, type DayPauses } from './pauser.ts';
 import { addDays, atLocalTime, clockOf, dateOf } from './tid.ts';
 import { isPaused, PAUSE_END_ERROR, timerEntry, type PauseResult } from './timer.ts';
@@ -94,6 +94,16 @@ export const splitForPause = (
 	];
 };
 
+/**
+ * What an interval over pauses of their own is saved as (issue 210): the parts beside them, since a
+ * pause may not overlap work (ADR 0022). The interval as it is when no pause lies in it, and when
+ * the pauses leave nothing of it: then it is meant instead of them.
+ */
+export const besidePauses = (interval: Span, breaks: readonly Span[]): Span[] => {
+	const parts = subtract(interval, breaks).filter((p) => p.end - p.start >= MINUTE);
+	return parts.length > 0 ? parts : [interval];
+};
+
 /** What a pause of its own on a day does (issue 210): to which intervals, or to the timer. */
 export interface PausePlan {
 	span: Span;
@@ -117,6 +127,8 @@ export interface PausePlanInput {
 	newId: () => Id;
 }
 
+const FUTURE_ERROR = 'Pausen kan inte börja senare än nu';
+
 const withoutRunning = (entries: readonly Entry[], timer: Timer | null) => {
 	const running = timer && timerEntry(timer, timer.start).id;
 	return entries.filter((e) => e.id !== running);
@@ -137,7 +149,9 @@ export const planPause = (
 	if (!startClock) return fail('start', CLOCK_ERROR);
 	const endClock = parseClock(input.end);
 	if (!endClock) return fail('end', CLOCK_ERROR);
-	const span = { start: atLocalTime(date, startClock), end: atLocalTime(date, endClock) };
+	// 00:00 as the end is the midnight the day ends at.
+	const lastDay = endClock === '00:00' ? addDays(date, 1) : date;
+	const span = { start: atLocalTime(date, startClock), end: atLocalTime(lastDay, endClock) };
 	if (span.end <= span.start) return fail('end', PAUSE_END_ERROR);
 
 	const intervals = withoutRunning(input.entries, timer).filter(isIntervalEntry);
@@ -145,7 +159,6 @@ export const planPause = (
 	for (const { time } of intervals) {
 		// Within the minute the pause begins or ends in, an interval's end or start is its edge.
 		if (floorMinute(time.end) === typed.start) span.start = Math.max(span.start, time.end);
-		if (ceilMinute(time.start) === typed.end) span.end = Math.min(span.end, time.start);
 		// What would be left of an interval is at least a minute.
 		const before = typed.start - time.start;
 		if (before > 0 && before < MINUTE) span.start = Math.min(span.start, time.start);
@@ -155,7 +168,13 @@ export const planPause = (
 	const taken = pauseSpans(input.entries, input.pauses, date);
 	for (const pause of taken) {
 		if (floorMinute(pause.end) === typed.start) span.start = Math.max(span.start, pause.end);
-		if (ceilMinute(pause.start) === typed.end) span.end = Math.min(span.end, pause.start);
+	}
+	// What begins within the minute the pause ends in, or the one before, begins where it ends: the
+	// day shows its start without the seconds.
+	const starts = [...intervals.map((e) => e.time.start), ...taken.map((p) => p.start)];
+	if (timer) starts.push(timer.start);
+	for (const start of starts) {
+		if (floorMinute(start) === typed.end || ceilMinute(start) === typed.end) span.end = start;
 	}
 	// Nothing is left between two edges within the same minute.
 	if (span.end - span.start < MINUTE / 2) return fail('end', PAUSE_END_ERROR);
@@ -178,14 +197,19 @@ export const planPause = (
 
 	// The timer's day alone: a pause planned for a later day is not the timer's.
 	if (!timer || span.end <= timer.start || date > dateOf(now)) {
+		// A pause ahead of the work would lie in the time of a timer started before it.
+		if (span.start > now && changes.length === 0) return fail('start', FUTURE_ERROR);
 		return { span, changes, onTimer: false };
 	}
 	if (isPaused(timer, now)) return fail('end', 'Timern är i en paus. Ändra den på Idag.');
+	if (isTimerForgotten(timer, now)) {
+		return fail('end', 'Timern har gått i över tio timmar. Ange först på Idag när du slutade.');
+	}
 	const earliest = timer.start + MINUTE;
 	if (span.start < earliest) {
 		return fail('start', `Pausen kan börja tidigast ${clockOf(ceilMinute(earliest))}`);
 	}
-	if (span.start > now) return fail('start', 'Pausen kan inte börja senare än nu');
+	if (span.start > now) return fail('start', FUTURE_ERROR);
 	const under = changes[0]?.[0];
 	if (under)
 		return fail('end', `Timern överlappar ${spanLabel(under.time as Span)}. Rätta det först.`);
@@ -194,7 +218,8 @@ export const planPause = (
 
 /**
  * The times a new pause opens with (issue 210): in the day's longest interval with a code, the
- * running timer's included, as `intervalPauseStart`; on a day without one, from 11:30. Another
+ * running timer's included, as `intervalPauseStart`; on a day without one, from 11:30, or up to
+ * now when it is earlier. Another
  * pause in the way moves it on.
  */
 export const newPauseSpan = (
@@ -212,6 +237,8 @@ export const newPauseSpan = (
 	const longest = spans.sort((a, b) => b.end - b.start - (a.end - a.start))[0];
 	let start = longest ? intervalPauseStart(kind, longest, minutes) : atLocalTime(date, LUNCH_START);
 	if (!longest) {
+		const latest = floorMinute(now) - minutes * MINUTE;
+		start = Math.max(atLocalTime(date, 0), Math.min(start, latest));
 		for (const p of pauseSpans(entries, pauses, date)) {
 			if (p.start < start + minutes * MINUTE && start < p.end) start = ceilMinute(p.end);
 		}

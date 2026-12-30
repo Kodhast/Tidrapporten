@@ -8,6 +8,7 @@ Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör �
 - Lägg till paus på Idag och Dagen (issue 210): välj Lunch, Ärende eller Paus och tiderna, också en dag utan
   arbetstid. Ligger pausen i ett intervall delas det runt pausen, och går timern räknas den av från timern.
   Arket säger innan du sparar vad pausen dras av från. Visa dagen ligger nu under knapparna på Idag.
+- Ett intervall som läggs över en paus sparas på var sida om den, så att pausen räknas av oavsett ordning.
 
 ## 2.11.0
 

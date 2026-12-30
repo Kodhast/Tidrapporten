@@ -3,12 +3,20 @@
 // row opens the day view's sheet (issue 102), which logs a change in a sent week.
 import type { Firestore } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
+import { watchBreaksIn } from '../../data/dag.ts';
 import { entryCodec } from '../../data/dokument.ts';
 import { watchWeekChangeLog } from '../../data/reports.ts';
 import { watchReportsFrom } from '../../data/timer.ts';
 import { entryName } from '../../domain/dag.ts';
 import { addDays, dateOf, daysOfWeek, isoWeekOf } from '../../domain/tid.ts';
-import type { ChangeLogEntry, Entry, Id, IsoWeek, LegacyReport } from '../../domain/types.ts';
+import type {
+	Break,
+	ChangeLogEntry,
+	Entry,
+	Id,
+	IsoWeek,
+	LegacyReport
+} from '../../domain/types.ts';
 import { usesReceivers } from '../../domain/mottagare.ts';
 import { periodLabel } from '../../domain/rapportperiod.ts';
 import { changeSubject, movedBasis, periodBasis } from '../../domain/underlag.ts';
@@ -69,6 +77,21 @@ export function UnderlagRutt({ db, uid, week, online }: UnderlagRuttProps) {
 		data.view === null ? null : data.assignments,
 		() => setLogFailed(true)
 	);
+	// An interval that is changed here is saved beside the pauses too (issue 210); one from Sunday
+	// evening reaches the day after the week.
+	const [breaks, setBreaks] = useState<{ week: IsoWeek; value: Break[] } | null>(null);
+	useEffect(() => {
+		const days = daysOfWeek(week);
+		return watchBreaksIn(
+			db,
+			uid,
+			days[0]!,
+			addDays(days[6]!, 1),
+			(value) => setBreaks({ week, value }),
+			() => setLogFailed(true)
+		);
+	}, [db, uid, week]);
+	const weekBreaks = breaks?.week === week ? breaks.value : null;
 	// The week a save failed in, so that another week does not say it.
 	const [saveFailed, setSaveFailed] = useState<IsoWeek | null>(null);
 	const sheet = useIntervallArk({
@@ -79,6 +102,7 @@ export function UnderlagRutt({ db, uid, week, online }: UnderlagRuttProps) {
 		absenceTypes: data.absenceTypes,
 		entries: data.entries,
 		sickLeaves: data.sickLeaves ?? [],
+		breaks: weekBreaks ?? [],
 		reports: knownReports ?? [],
 		online,
 		write: (save) => {
@@ -121,7 +145,7 @@ export function UnderlagRutt({ db, uid, week, online }: UnderlagRuttProps) {
 			failed={data.failed || logFailed}
 			saveFailed={saveFailed === week}
 			// Only with the reports known, so that a sent week asks for a reason.
-			onOpen={knownReports ? (entry, date) => sheet.open(date, entry) : undefined}
+			onOpen={weekBreaks && knownReports ? (entry, date) => sheet.open(date, entry) : undefined}
 			sheet={sheet.sheet}
 			describe={describe}
 			onWeek={(step) => replaceRoute({ view: 'underlag', week: otherWeek(week, step) })}

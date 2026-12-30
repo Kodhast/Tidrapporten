@@ -354,6 +354,23 @@ test('Lägg till paus splits an interval, and works beside absence without times
 	await expect(page.getByRole('button', { name: /Lunch 11:30–12:00/ })).toBeVisible();
 	await expect.poll(async () => (await stored(request, user, 'breaks')).length).toBe(2);
 	expect((await stored(request, user, 'entries')).length).toBe(3);
+
+	// Work added over the pause afterwards is saved beside it.
+	await page.getByRole('button', { name: 'Lägg till intervall' }).click();
+	const added = page.getByRole('dialog', { name: 'Nytt intervall' });
+	await pickTime(page, added, 'Start', '09:00');
+	await pickTime(page, added, 'Slut', '15:00');
+	await expect(added.getByText('det blir 09:00–11:30 och 12:00–15:00')).toBeVisible();
+	await added.getByRole('button', { name: 'Spara' }).click();
+	await expect(page.getByRole('button', { name: /09:00–11:30/ })).toBeVisible();
+	await expect.poll(async () => (await stored(request, user, 'entries')).length).toBe(5);
+
+	// So is an interval changed from the basis for the week.
+	await page.goto('/#/underlag/2026-W48');
+	await page.getByRole('button', { name: /12:00–15:00/ }).click();
+	const change = page.getByRole('dialog', { name: 'Ändra intervall' });
+	await pickTime(page, change, 'Start', '11:00');
+	await expect(change.getByText('det blir 11:00–11:30 och 12:00–15:00')).toBeVisible();
 });
 
 test('an errand in a sent week needs a reason and is logged (issue 168)', async ({

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	besidePauses,
 	intervalPauseStart,
 	newPauseSpan,
 	isIntervalEntry,
@@ -317,7 +318,66 @@ describe('a pause added to a day (issue 210)', () => {
 	});
 
 	it('a pause on a later day is not the timer’s', () => {
-		expect(ok('11:30', '12:00', { timer, date: '2026-11-25' }).onTimer).toBe(false);
+		const next = '2026-11-25';
+		const entries = [work(next, '08:00', '16:30')];
+		expect(ok('11:30', '12:00', { timer, date: next, entries }).onTimer).toBe(false);
+	});
+
+	it('refuses a pause ahead of the work, which a timer could run over', () => {
+		const error = { field: 'start', message: 'Pausen kan inte börja senare än nu' };
+		expect(plan('17:30', '18:00')).toEqual({ error });
+		expect(ok('17:30', '18:00', { entries: [interval('08:00', '19:00')] }).changes).toHaveLength(2);
+	});
+
+	it('refuses a pause on a forgotten timer, which it would hide', () => {
+		const forgotten = { ...timer, start: at(DAY, '06:00') };
+		expect(plan('11:30', '12:00', { timer: forgotten })).toEqual({
+			error: {
+				field: 'end',
+				message: 'Timern har gått i över tio timmar. Ange först på Idag när du slutade.'
+			}
+		});
+		// An open pause that long is still a pause.
+		const paused = { ...forgotten, pausedSince: forgotten.start };
+		expect(plan('11:30', '12:00', { timer: paused })).toEqual({
+			error: { field: 'end', message: 'Timern är i en paus. Ändra den på Idag.' }
+		});
+		// Before the timer started it is as on any day.
+		expect(ok('05:00', '05:30', { timer: forgotten }).onTimer).toBe(false);
+	});
+
+	it('fills the gap up to an interval or a timer that begins on a second of its own', () => {
+		const start = at(DAY, '13:00') + 40_000;
+		const next = { ...day, time: { ...day.time, start } };
+		expect(ok('12:00', '13:00', { entries: [next] })).toMatchObject({
+			span: { start: at(DAY, '12:00'), end: start },
+			changes: []
+		});
+		expect(ok('12:00', '13:00', { timer: { ...timer, start } })).toMatchObject({
+			span: { start: at(DAY, '12:00'), end: start },
+			onTimer: false
+		});
+	});
+
+	it('ends at midnight', () => {
+		const night = interval('23:30', '02:00', '2026-11-25');
+		const planned = ok('23:30', '00:00', { entries: [night], now: at('2026-11-25', '08:00') });
+		expect(planned.span).toEqual({ start: at(DAY, '23:30'), end: at('2026-11-25', '00:00') });
+		expect(planned.changes.map(([, after]) => after.time)).toEqual([
+			{ kind: 'interval', start: at('2026-11-25', '00:00'), end: at('2026-11-25', '02:00') }
+		]);
+	});
+
+	it('an interval over pauses is saved beside them', () => {
+		const breaks = [span('11:30', '12:00'), span('14:00', '14:15')];
+		expect(besidePauses(span('08:00', '16:30'), breaks)).toEqual([
+			span('08:00', '11:30'),
+			span('12:00', '14:00'),
+			span('14:15', '16:30')
+		]);
+		expect(besidePauses(span('08:00', '11:30'), breaks)).toEqual([span('08:00', '11:30')]);
+		// Filled in instead of the pause.
+		expect(besidePauses(span('11:30', '12:00'), breaks)).toEqual([span('11:30', '12:00')]);
 	});
 
 	describe('newPauseSpan', () => {

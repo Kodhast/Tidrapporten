@@ -182,7 +182,9 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 		uid,
 		reports: knownReports ?? [],
 		online,
-		day: pauseDay,
+		// With the running timer's time: on a day with the old mark, the gap before it is a pause.
+		day:
+			running && isOnDay(running, date) ? { ...pauseDay, entries: [...shown, running] } : pauseDay,
 		timer: timer ?? null,
 		now,
 		write
