@@ -42,7 +42,8 @@ import { absenceInMinutes, restOfDay, SICK_TYPE_ID, employedTogether } from '../
 import { normMinutes } from '../../domain/norm.ts';
 import { isDerived, partSickOn, storedOnly } from '../../domain/sjukskrivning.ts';
 import type { AbsenceType, Assignment, Entry, Id, IsoDate } from '../../domain/types.ts';
-import { ErrandIcon, LunchIcon, OfflineIcon, WarningIcon } from '../ikoner';
+import { ErrandIcon, LunchIcon, WarningIcon } from '../ikoner';
+import { SkickadTid } from './SkickadTid';
 
 export interface IntervallArkProps {
 	isOpen: boolean;
@@ -577,19 +578,7 @@ export function IntervallArk(props: IntervallArkProps) {
 				description="Frivillig. Syns i underlaget, inte i rapporten."
 			/>
 			{locked && (
-				<>
-					<Notice
-						tone="ton-las"
-						icon={props.online ? <WarningIcon /> : <OfflineIcon />}
-						title="Tiden är skickad"
-						detail={
-							props.online
-								? 'Ändringen skrivs i ändringsloggen med skälet. Flexen ändras, rapporten inte.'
-								: 'En ändring i skickad tid sparas bara med nät, så att den loggas.'
-						}
-					/>
-					<TextField label="Skäl" value={form.reason} onChange={(v) => set('reason', v)} />
-				</>
+				<SkickadTid online={props.online} reason={form.reason} onReason={(v) => set('reason', v)} />
 			)}
 		</BottomSheet>
 	);

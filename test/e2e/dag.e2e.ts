@@ -315,6 +315,47 @@ test('a lunch is put into a saved interval afterwards, which is split around it 
 		.toEqual([{ stringValue: 'lunch' }]);
 });
 
+test('Lägg till paus splits an interval, and works beside absence without times (issue 210)', async ({
+	page,
+	request
+}) => {
+	const user = uid('lagg-till-paus');
+	await seedAssignment(request, user, ['Utveckling']);
+	await seedEntry(request, user, 'e1', '08:00', '16:30');
+	await seed(request, user, 'entries/f1', {
+		assignmentId: 'a1',
+		subject: { kind: 'absence', absenceTypeId: 'semester' },
+		time: { kind: 'duration', date: '2026-11-25', minutes: 360 },
+		note: '',
+		schemaVersion: 1,
+		createdAt: new Date(),
+		updatedAt: new Date()
+	});
+	await signIn(page, user);
+	await openDay(page);
+
+	const sheet = page.getByRole('dialog', { name: 'Ny paus' });
+	await page.getByRole('button', { name: 'Lägg till paus' }).click();
+	await expect(
+		sheet.getByText('Dras av från 08:00–16:30, som delas i 08:00–11:30 och 12:00–16:30.')
+	).toBeVisible();
+	await sheet.getByRole('button', { name: 'Spara' }).click();
+	await expect(sheet).toBeHidden();
+	await expect(page.getByRole('button', { name: /08:00–11:30/ })).toBeVisible();
+	await expect(page.getByRole('button', { name: /Lunch 11:30–12:00/ })).toBeVisible();
+	await expect(page.getByRole('button', { name: /12:00–16:30/ })).toBeVisible();
+	await expect(page.locator('.summa')).toContainText('8 h');
+	await expect.poll(async () => (await stored(request, user, 'entries')).length).toBe(3);
+
+	await page.getByRole('button', { name: 'Nästa dag' }).click();
+	await expect(page.getByRole('button', { name: /Resten av dagen/ })).toBeVisible();
+	await page.getByRole('button', { name: 'Lägg till paus' }).click();
+	await sheet.getByRole('button', { name: 'Spara' }).click();
+	await expect(page.getByRole('button', { name: /Lunch 11:30–12:00/ })).toBeVisible();
+	await expect.poll(async () => (await stored(request, user, 'breaks')).length).toBe(2);
+	expect((await stored(request, user, 'entries')).length).toBe(3);
+});
+
 test('an errand in a sent week needs a reason and is logged (issue 168)', async ({
 	page,
 	request

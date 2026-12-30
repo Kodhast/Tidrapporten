@@ -2,7 +2,7 @@
 // How the day view joins Firestore (issue 29), with the data layer replaced: the listeners are fed
 // made-up values and the writes are recorded. The same flows run against the emulators in
 // test/e2e/dag.e2e.ts.
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Firestore } from 'firebase/firestore';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -91,7 +91,9 @@ vi.mock('../../data/installningar.ts', () => ({
 const writes = vi.hoisted(() => ({
 	saveEntry: vi.fn(),
 	addEntries: vi.fn(),
-	savePauses: vi.fn()
+	savePauses: vi.fn(),
+	saveEntries: vi.fn(),
+	pauseTimer: vi.fn()
 }));
 vi.mock('../../data/skrivning.ts', () => writes);
 
@@ -110,6 +112,8 @@ beforeEach(() => {
 	writes.saveEntry.mockReset().mockResolvedValue(undefined);
 	writes.addEntries.mockReset().mockResolvedValue(undefined);
 	writes.savePauses.mockReset().mockResolvedValue(undefined);
+	writes.saveEntries.mockReset().mockResolvedValue(undefined);
+	writes.pauseTimer.mockReset().mockResolvedValue(undefined);
 	feeds.collections.clear();
 });
 
@@ -164,6 +168,117 @@ describe('DagRutt', () => {
 		expect(document.querySelector('.summa')!.textContent).toContain('8 h');
 		await userEvent.click(screen.getByRole('button', { name: /Sjukskrivning 50 %/ }));
 		expect(location.hash).toBe('#/sjuk/s1');
+	});
+
+	describe('Lägg till paus (issue 210)', () => {
+		beforeEach(() => localStorage.clear());
+		const openSheet = async () => {
+			await userEvent.click(screen.getByRole('button', { name: 'Lägg till paus' }));
+			return within(screen.getByRole('dialog', { name: 'Ny paus' }));
+		};
+		const pause = (start: string, end: string, kind: string) => ({
+			before: null,
+			after: { id: 'paus-1', start: at(DAY, start), end: at(DAY, end), kind },
+			marked: null
+		});
+
+		it('saves a lunch alone on a day without work', async () => {
+			harness();
+			feed([]);
+			const sheet = await openSheet();
+			expect(sheet.getByText(/Ligger utanför arbetstiden/)).toBeTruthy();
+			await userEvent.click(sheet.getByRole('button', { name: 'Spara' }));
+			expect(writes.savePauses).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.anything(),
+				pause('11:30', '12:00', 'lunch')
+			);
+			expect(writes.saveEntries).not.toHaveBeenCalled();
+			expect(screen.queryByRole('dialog', { name: 'Ny paus' })).toBeNull();
+		});
+
+		it('splits the interval, and the kind moves the suggestion', async () => {
+			harness();
+			const entry = work(DAY, '08:00', '16:00');
+			feed([entry]);
+			const sheet = await openSheet();
+			await userEvent.click(sheet.getByRole('radio', { name: 'Paus' }));
+			expect(
+				sheet.getByText('Dras av från 08:00–16:00, som delas i 08:00–11:45 och 12:15–16:00.')
+			).toBeTruthy();
+			await userEvent.click(sheet.getByRole('button', { name: 'Spara' }));
+			const [, , changes, , reason, added] = writes.saveEntries.mock.calls[0]!;
+			expect(changes).toHaveLength(2);
+			expect(reason).toBe('');
+			expect(added).toEqual(pause('11:45', '12:15', 'other'));
+		});
+
+		it('writes the other gaps of a day with the old mark as pauses', async () => {
+			harness();
+			const entries = [work(DAY, '08:00', '09:00'), { ...work(DAY, '09:30', '16:00'), id: 'e2' }];
+			feed(entries, [], [], { breaks: [], marked: true });
+			const sheet = await openSheet();
+			await userEvent.click(sheet.getByRole('button', { name: 'Spara' }));
+			expect(writes.saveEntries.mock.calls[0]![5].marked).toEqual({
+				date: DAY,
+				gaps: [{ start: at(DAY, '09:00'), end: at(DAY, '09:30') }]
+			});
+		});
+
+		it('waits for the timer and the day’s pauses', () => {
+			harness();
+			feed([]);
+			const button = () => screen.getByRole('button', { name: 'Lägg till paus' });
+			expect(button()).toHaveProperty('disabled', false);
+			// Everything but the timer has come, then everything but the pauses.
+			for (const missing of ['timer', 'pause'] as const) {
+				cleanup();
+				harness();
+				const late = feeds[missing];
+				feeds[missing] = () => {};
+				feed([]);
+				expect(button()).toHaveProperty('disabled', true);
+				act(() => {
+					if (missing === 'timer') (late as typeof feeds.timer)(null);
+					else (late as typeof feeds.pause)({ breaks: [], marked: false });
+				});
+				expect(button()).toHaveProperty('disabled', false);
+			}
+		});
+
+		it('keeps the rest of the standard day on offer on a day with only a pause', () => {
+			harness();
+			feed([], [], [{ codeId: 'c1', start: '08:00', end: '16:00' }], {
+				breaks: [{ id: 'p1', kind: 'lunch', start: at(DAY, '11:30'), end: at(DAY, '12:00') }],
+				marked: false
+			});
+			expect(screen.getByText('FÖRSLAG · RESTEN AV STANDARDDAGEN')).toBeTruthy();
+			expect(screen.getByText('08:00–11:30')).toBeTruthy();
+			expect(screen.getByText('12:00–16:00')).toBeTruthy();
+		});
+
+		it('offline, sent time is not changed', async () => {
+			harness(false);
+			feed([work(DAY, '08:00', '16:00')], [report('2026-W48', 'sent', [0, 0, 0, 0, 0, 0, 0])]);
+			const sheet = await openSheet();
+			await userEvent.type(sheet.getByRole('textbox', { name: 'Skäl' }), 'Glömd lunch');
+			expect(sheet.getByRole('button', { name: 'Spara' })).toHaveProperty('disabled', true);
+		});
+
+		it('needs a reason when it changes sent time, but not beside it', async () => {
+			harness();
+			const sent = report('2026-W48', 'sent', [480, 480, 480, 480, 480, 0, 0]);
+			feed([work(DAY, '08:00', '16:00')], [sent]);
+			const sheet = await openSheet();
+			const save = sheet.getByRole('button', { name: 'Spara' });
+			expect(save).toHaveProperty('disabled', true);
+			await userEvent.type(sheet.getByRole('textbox', { name: 'Skäl' }), 'Glömd lunch');
+			await userEvent.click(save);
+			expect(writes.saveEntries.mock.calls[0]![4]).toBe('Glömd lunch');
+			act(() => feeds.day([]));
+			const alone = await openSheet();
+			expect(alone.queryByRole('textbox', { name: 'Skäl' })).toBeNull();
+		});
 	});
 
 	it('offers the rest of the standard day on a begun day and adds it (issue 117)', async () => {

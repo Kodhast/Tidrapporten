@@ -3,14 +3,7 @@
 // timer goes on by itself when the pause ends. The pause the timer is in changes in AndraPaus. The
 // same sheet puts a lunch or an errand into a saved interval afterwards (issue 168), with a reason
 // when the interval is in sent time.
-import {
-	BottomSheet,
-	Button,
-	Notice,
-	SegmentedChoice,
-	TextField,
-	TimeField
-} from '@kodhast/web-ui-react';
+import { BottomSheet, Button, SegmentedChoice, TimeField } from '@kodhast/web-ui-react';
 import { useState } from 'react';
 import { ACTUAL_TIME_STEP, minutesLabel } from '../../domain/dag.ts';
 import { clockOf } from '../../domain/tid.ts';
@@ -25,7 +18,7 @@ import {
 	type PauseResult
 } from '../../domain/timer.ts';
 import type { UtcMillis } from '../../domain/types.ts';
-import { OfflineIcon, WarningIcon } from '../ikoner';
+import { SkickadTid } from '../dag/SkickadTid';
 
 const MINUTE = 60_000;
 
@@ -52,7 +45,9 @@ export const lastLength = (kind: PauseKind): number => {
 	}
 };
 
-const rememberLength = (kind: PauseKind, minutes: number) => {
+/** Remembers a length chosen for the kind, for the next time. */
+export const rememberLength = (kind: PauseKind, minutes: number) => {
+	if (!isRemembered(minutes)) return;
 	try {
 		localStorage.setItem(storageKey(kind), String(minutes));
 	} catch {
@@ -107,7 +102,7 @@ export function PausArk(props: PausArkProps) {
 						isDisabled={'error' in result || endError !== undefined || held}
 						onPress={() => {
 							if (!('pause' in result) || endError || held) return;
-							if (isRemembered(minutes)) rememberLength(kind, minutes);
+							rememberLength(kind, minutes);
 							onSave(result.pause, reason.trim());
 							onClose();
 						}}
@@ -149,21 +144,7 @@ export function PausArk(props: PausArkProps) {
 					onChange={(value) => setMinutes(Number(value))}
 				/>
 			</section>
-			{locked && (
-				<>
-					<Notice
-						tone="ton-las"
-						icon={online ? <WarningIcon /> : <OfflineIcon />}
-						title="Tiden är skickad"
-						detail={
-							online
-								? 'Ändringen skrivs i ändringsloggen med skälet. Flexen ändras, rapporten inte.'
-								: 'En ändring i skickad tid sparas bara med nät, så att den loggas.'
-						}
-					/>
-					<TextField label="Skäl" value={reason} onChange={setReason} />
-				</>
-			)}
+			{locked && <SkickadTid online={online} reason={reason} onReason={setReason} />}
 		</BottomSheet>
 	);
 }

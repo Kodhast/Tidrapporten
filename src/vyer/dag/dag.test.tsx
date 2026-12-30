@@ -83,6 +83,7 @@ const day = (entries: Entry[], overrides: Partial<DagVyProps> = {}): DagVyProps 
 	onOpen: () => {},
 	onFill: () => {},
 	onPause: () => {},
+	onAddPause: () => {},
 	onAdd: () => {},
 	...overrides
 });

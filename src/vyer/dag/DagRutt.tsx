@@ -60,6 +60,7 @@ import { useCodes, useLocks, useNow, useSickLeaves } from '../lyssnare.ts';
 import { replaceRoute } from '../rutter.ts';
 import { DagVy } from './DagVy';
 import { useIntervallArk } from './useIntervallArk';
+import { useNyPaus } from './useNyPaus';
 import { newPause, usePausEfterhand } from './usePausEfterhand';
 import { useRadera } from './useRadera';
 
@@ -176,6 +177,16 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 		write,
 		onFill: fill
 	});
+	const addPause = useNyPaus({
+		db,
+		uid,
+		reports: knownReports ?? [],
+		online,
+		day: pauseDay,
+		timer: timer ?? null,
+		now,
+		write
+	});
 	const radera = useRadera({
 		db,
 		uid,
@@ -207,8 +218,9 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 					freeDays: freeDaysByDate(freeDays),
 					reports: knownReports
 				};
-	// An empty day gets the whole standard day, a begun one what is left of it (issue 117).
-	const rest = shown.length > 0;
+	// An empty day gets the whole standard day, a begun one what is left of it (issue 117), also when
+	// it only has a pause (issue 210).
+	const rest = shown.length > 0 || daysPauses.length > 0;
 	const suggested = !suggestionInput
 		? []
 		: (rest
@@ -296,8 +308,11 @@ export function DagRutt({ db, uid, date, online }: DagRuttProps) {
 					choice
 				);
 			}}
+			onAddPause={addPause.open}
+			// What the pause is taken from is known once the timer and the day's pauses are read.
+			addPauseDisabled={loading || timer === undefined || dayPauses?.date !== date}
 			addDisabled={loading || groups.length === 0}
-			sheet={radera.dialog ?? sheet.sheet ?? pauseSheet.sheet}
+			sheet={radera.dialog ?? sheet.sheet ?? pauseSheet.sheet ?? addPause.sheet}
 			suggestion={suggestion}
 			onAcceptSuggestion={acceptSuggestion}
 		/>

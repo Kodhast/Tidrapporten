@@ -5,14 +5,7 @@
 // alone, within the gap it may not overlap (ADR 0022). Fyll i gives the time an interval of its own,
 // and Ingen paus i dag takes away a day's old mark. The pause's kind is chosen here too, so that a
 // gap made a pause can be a lunch or an errand (issue 168).
-import {
-	BottomSheet,
-	Button,
-	Notice,
-	SegmentedChoice,
-	TextField,
-	TimeField
-} from '@kodhast/web-ui-react';
+import { BottomSheet, Button, Notice, SegmentedChoice, TimeField } from '@kodhast/web-ui-react';
 import { useState } from 'react';
 import {
 	ACTUAL_TIME_STEP,
@@ -25,10 +18,11 @@ import {
 } from '../../domain/dag.ts';
 import type { Span } from '../../domain/intervall.ts';
 import { entryChange, type LockSource } from '../../domain/lasning.ts';
-import { BREAK_NAMES } from '../../domain/pauser.ts';
+import { BREAK_KINDS, BREAK_NAMES } from '../../domain/pauser.ts';
 import { clockOf, dateOf } from '../../domain/tid.ts';
 import type { BreakKind, Entry, UtcMillis } from '../../domain/types.ts';
-import { OfflineIcon, WarningIcon } from '../ikoner';
+import { OfflineIcon } from '../ikoner';
+import { SkickadTid } from './SkickadTid';
 
 type Interval = Entry & { time: Span };
 
@@ -53,8 +47,6 @@ export interface PausEfterhandProps {
 	onUnmark?: () => void;
 	onClose: () => void;
 }
-
-const KINDS: readonly BreakKind[] = ['lunch', 'errand', 'other'];
 
 const withStart = (entry: Interval, start: UtcMillis): Entry => ({
 	...entry,
@@ -166,7 +158,7 @@ export function PausEfterhand({
 				</span>
 				<SegmentedChoice
 					aria-labelledby="paus-sort"
-					options={KINDS.map((value) => ({ value, label: BREAK_NAMES[value] }))}
+					options={BREAK_KINDS.map((value) => ({ value, label: BREAK_NAMES[value] }))}
 					value={kind}
 					onChange={(value) => setKind(value as BreakKind)}
 				/>
@@ -199,21 +191,7 @@ export function PausEfterhand({
 					)}
 				</div>
 			)}
-			{locked && (
-				<>
-					<Notice
-						tone="ton-las"
-						icon={online ? <WarningIcon /> : <OfflineIcon />}
-						title="Tiden är skickad"
-						detail={
-							online
-								? 'Ändringen skrivs i ändringsloggen med skälet. Flexen ändras, rapporten inte.'
-								: 'En ändring i skickad tid sparas bara med nät, så att den loggas.'
-						}
-					/>
-					<TextField label="Skäl" value={reason} onChange={setReason} />
-				</>
-			)}
+			{locked && <SkickadTid online={online} reason={reason} onReason={setReason} />}
 			{!locked && blocked && (
 				<Notice
 					icon={<OfflineIcon />}

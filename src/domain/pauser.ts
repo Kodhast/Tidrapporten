@@ -54,6 +54,9 @@ export const BREAK_NAMES: Record<BreakKind, string> = {
 	other: 'Paus'
 };
 
+/** The kinds in the order a sheet offers them. */
+export const BREAK_KINDS: readonly BreakKind[] = ['lunch', 'errand', 'other'];
+
 /** The first pause other than `exceptId` that overlaps the span, for the sheet's check. */
 export const overlappingBreak = (
 	breaks: readonly Break[],
