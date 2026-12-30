@@ -33,7 +33,7 @@ export interface SuggestionInput {
 	codes: Readonly<Record<Id, readonly TimeCode[]>>;
 	/** The entries on the day, absence included. */
 	entries: readonly Entry[];
-	/** The day's pauses (pauseSpans, ADR 0022): a day with one gets no suggestion. */
+	/** The day's pauses (pauseSpans, ADR 0022): a day with one gets the rest, not the whole day. */
 	pauses: readonly Span[];
 	freeDays: FreeDays;
 	reports: LockSource;
@@ -86,7 +86,7 @@ export const SHORTEST_REST: Minutes = 15;
 /**
  * What is left of the standard day on a begun day (issue 117): its passes, with their pauses cut
  * out as for an empty day, without the time the day's intervals and pauses already cover. Parts shorter than 15 minutes are left out. Empty for an
- * empty day (standardDaySuggestion offers the whole day), a day with whole-day absence or absence in minutes, a day
+ * empty day (standardDaySuggestion offers the whole day; a day with only a pause is begun, issue 210), a day with whole-day absence or absence in minutes, a day
  * whose time is already the standard day's or more, a day the running timer has reached (it may
  * be yesterday's, forgotten overnight), and the cases
  * standardDaySuggestion leaves out (free day, later than today, sent week, archived code).
@@ -98,7 +98,8 @@ export const standardDayRest = (
 	}
 ): SuggestedInterval[] => {
 	const { date, entries } = input;
-	if (entries.length === 0 || entries.some((e) => e.time.kind !== 'interval')) return [];
+	if (entries.length === 0 && input.pauses.length === 0) return [];
+	if (entries.some((e) => e.time.kind !== 'interval')) return [];
 	if (input.timerStart !== null && input.timerStart < atLocalTime(addDays(date, 1), 0)) return [];
 	const whole = standardDaySuggestion(input, true);
 	const length = (spans: readonly Span[]) =>

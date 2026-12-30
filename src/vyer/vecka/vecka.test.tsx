@@ -40,6 +40,10 @@ vi.mock('../../data/dag.ts', () => ({
 	watchEntriesIn: (...args: unknown[]) => {
 		feeds.entries = args[4] as typeof feeds.entries;
 		return () => {};
+	},
+	watchBreaksIn: (...args: unknown[]) => {
+		(args[4] as (breaks: unknown[]) => void)([]);
+		return () => {};
 	}
 }));
 

@@ -107,6 +107,8 @@ export interface StartVyProps {
 	pause?: TimerPause | null;
 	/** "Lägg till intervall" (issue 117); none while there is nothing to add with. */
 	onAdd?: (() => void) | null;
+	/** "Lägg till paus" (issue 210), also on a day without intervals. */
+	onAddPause?: (() => void) | null;
 	/** "Gå hem sjuk" (issue 187); none while no timer runs or there is no sickness to register. */
 	onSick?: (() => void) | null;
 	/**
@@ -191,6 +193,7 @@ export function StartVy({
 	onPauseTimer = null,
 	pause = null,
 	onAdd = null,
+	onAddPause = null,
 	onSick = null,
 	stopped = null
 }: StartVyProps) {
@@ -370,12 +373,21 @@ export function StartVy({
 								</a>
 							</div>
 						)}
-						<div className="knapprad isar">
-							{onAdd && (
-								<Button variant="tonal" onPress={onAdd}>
-									Lägg till intervall
-								</Button>
-							)}
+						{(onAdd || onAddPause) && (
+							<div className="knappar-lika">
+								{onAdd && (
+									<Button variant="tonal" onPress={onAdd}>
+										Lägg till intervall
+									</Button>
+								)}
+								{onAddPause && (
+									<Button variant="tonal" onPress={onAddPause}>
+										Lägg till paus
+									</Button>
+								)}
+							</div>
+						)}
+						<div className="knapprad centrerad">
 							<a
 								className={buttonClass({ variant: 'text' })}
 								href={href({ view: 'dag', date: today })}

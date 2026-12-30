@@ -44,6 +44,9 @@ export interface DagVyProps {
 	/** A swipe on an interval or a pause: the question before it is deleted (issue 115). */
 	onDelete?: (target: DeleteTarget) => void;
 	onAdd: () => void;
+	/** "Lägg till paus" (issue 210), also on a day without intervals. */
+	onAddPause: () => void;
+	addPauseDisabled?: boolean;
 	/** Nothing to add with yet: the day is loading, or there is no assignment with codes. */
 	addDisabled?: boolean;
 	/** The interval sheet, when open. */
@@ -136,8 +139,11 @@ export function DagVy(props: DagVyProps) {
 					</>
 				)}
 			</div>
-			<div className="dag-fot">
-				<Button variant="primary" block isDisabled={props.addDisabled} onPress={props.onAdd}>
+			<div className="dag-fot knappar-lika">
+				<Button variant="tonal" isDisabled={props.addPauseDisabled} onPress={props.onAddPause}>
+					Lägg till paus
+				</Button>
+				<Button variant="primary" isDisabled={props.addDisabled} onPress={props.onAdd}>
 					Lägg till intervall
 				</Button>
 			</div>

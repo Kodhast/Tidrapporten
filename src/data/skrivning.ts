@@ -32,6 +32,7 @@ import {
 } from '../domain/timer.ts';
 import type {
 	Break,
+	BreakKind,
 	ChangeAction,
 	Entry,
 	Id,
@@ -590,7 +591,7 @@ export const pauseTimer = async (
 	uid: Id,
 	timer: Timer,
 	pause: Pause,
-	kind: PauseKind,
+	kind: BreakKind,
 	reports: LockSource = [],
 	marked: MarkedDay | null = null
 ): Promise<Timer> => {

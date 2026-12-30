@@ -30,6 +30,7 @@ import {
 import type {
 	AbsenceType,
 	Assignment,
+	Break,
 	Entry,
 	Id,
 	IsoDate,
@@ -75,6 +76,8 @@ export interface IntervallArkInput {
 	 * Ärende (issue 168). Without it, no pause is offered.
 	 */
 	pauseDay?: PauseDay;
+	/** The pauses of their own an interval is saved beside (issue 210), where there is no `pauseDay`. */
+	breaks?: readonly Break[];
 }
 
 /** A lunch or an errand that is put into a saved interval (issue 168). */
@@ -219,6 +222,8 @@ export function useIntervallArk(input: IntervallArkInput) {
 			reports={input.reports}
 			online={input.online}
 			splitId={sheet.splitId}
+			breaks={pauseDay?.pauses.breaks ?? input.breaks}
+			newPartId={() => newEntryId(db, uid)}
 			runningId={input.runningId ?? null}
 			besideSick={besideSick}
 			onSave={(before, after, reason, others) =>

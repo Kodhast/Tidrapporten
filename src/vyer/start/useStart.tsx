@@ -97,6 +97,7 @@ import type {
 } from '../../domain/types.ts';
 import { useCodes, useLocks, useNow, useReceivers, useSickLeaves } from '../lyssnare.ts';
 import { employmentOf, useIntervallArk } from '../dag/useIntervallArk';
+import { useNyPaus } from '../dag/useNyPaus';
 import { newPause, usePausEfterhand } from '../dag/usePausEfterhand';
 import { useRadera } from '../dag/useRadera';
 import { markedDay, NO_PAUSES, timerBreak, type DayPauses } from '../../domain/pauser.ts';
@@ -551,6 +552,7 @@ export function useStart(
 		day: pauseDay,
 		onFill: fill
 	});
+	const addPause = useNyPaus({ ...sheetInput, day: pauseDay, timer: timer ?? null, now });
 	const radera = useRadera({
 		...sheetInput,
 		describe: (entry) => entryName(entry, assignments, codes, absenceTypes ?? []),
@@ -624,6 +626,7 @@ export function useStart(
 							}
 						: null
 				}
+				onAddPause={dayPauses?.date === today ? addPause.open : null}
 				onSick={
 					timer && !forgotten && timerAssignment && freeDays && canBeSick
 						? () => goHomeSick(timer, timerAssignment, freeDaysByDate(freeDays), Date.now())
@@ -751,7 +754,7 @@ export function useStart(
 							onClose={() => setMoving(null)}
 						/>
 					) : (
-						(intervalSheet.sheet ?? pauseSheet.sheet)
+						(intervalSheet.sheet ?? pauseSheet.sheet ?? addPause.sheet)
 					))
 				}
 				forgotten={

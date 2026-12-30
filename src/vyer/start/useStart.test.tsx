@@ -722,6 +722,62 @@ describe('useStart', () => {
 			);
 		});
 
+		it('adds a lunch on a day without work (issue 210)', async () => {
+			localStorage.clear();
+			const u = user();
+			render(<Harness />);
+			feed({ entries: [] });
+			await u.click(screen.getByRole('button', { name: 'Lägg till paus' }));
+			await u.click(screen.getByRole('button', { name: 'Spara' }));
+			expect(writes.savePauses).toHaveBeenCalledWith({}, 'testperson-1', {
+				before: null,
+				after: {
+					id: 'paus-1',
+					start: at('2026-11-25', '09:17'),
+					end: at('2026-11-25', '09:47'),
+					kind: 'lunch'
+				},
+				marked: null
+			});
+		});
+
+		it('adds a pause on the running timer (issue 210)', async () => {
+			localStorage.clear();
+			const u = user();
+			render(<Harness />);
+			const timer = running(at('2026-11-25', '08:05'));
+			feed({ timer });
+			await u.click(screen.getByRole('button', { name: 'Lägg till paus' }));
+			const sheet = screen.getByRole('dialog', { name: 'Ny paus' });
+			expect(
+				within(sheet).getByText('Dras av från timern, som går vidare från 09:47.')
+			).toBeTruthy();
+			await u.click(within(sheet).getByRole('button', { name: 'Spara' }));
+			expect(writes.pauseTimer).toHaveBeenCalledWith(
+				{},
+				'testperson-1',
+				timer,
+				{ from: at('2026-11-25', '09:17'), until: at('2026-11-25', '09:47') },
+				'lunch',
+				[],
+				null
+			);
+		});
+
+		it('offline, a pause on a timer in sent time is not saved (issue 210)', async () => {
+			localStorage.clear();
+			const u = user();
+			render(<Harness online={false} />);
+			feed({
+				timer: running(at('2026-11-25', '08:05')),
+				reports: [report('2026-W48', 'sent', [0, 0, 0, 0, 0, 0, 0])]
+			});
+			await u.click(screen.getByRole('button', { name: 'Lägg till paus' }));
+			const sheet = screen.getByRole('dialog', { name: 'Ny paus' });
+			expect(within(sheet).getByText('Ingen uppkoppling')).toBeTruthy();
+			expect(within(sheet).getByRole('button', { name: 'Spara' })).toHaveProperty('disabled', true);
+		});
+
 		it('puts a lunch into a saved interval afterwards, which is split around it (issue 168)', async () => {
 			localStorage.clear();
 			const u = user();

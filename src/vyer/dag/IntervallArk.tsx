@@ -35,6 +35,7 @@ import {
 } from '../../domain/dag.ts';
 import type { DaysAhead } from '../../data/dag.ts';
 import type { Span } from '../../domain/intervall.ts';
+import { besidePauses } from '../../domain/pausefterhand.ts';
 import { entryChange, type LockSource } from '../../domain/lasning.ts';
 import { clockOf, clockToMinutes, dateOf, minutesToClock } from '../../domain/tid.ts';
 import { PAUSE_NAMES, type CodeGroup, type PauseKind } from '../../domain/timer.ts';
@@ -42,7 +43,8 @@ import { absenceInMinutes, restOfDay, SICK_TYPE_ID, employedTogether } from '../
 import { normMinutes } from '../../domain/norm.ts';
 import { isDerived, partSickOn, storedOnly } from '../../domain/sjukskrivning.ts';
 import type { AbsenceType, Assignment, Entry, Id, IsoDate } from '../../domain/types.ts';
-import { ErrandIcon, LunchIcon, OfflineIcon, WarningIcon } from '../ikoner';
+import { ErrandIcon, LunchIcon, WarningIcon } from '../ikoner';
+import { SkickadTid } from './SkickadTid';
 
 export interface IntervallArkProps {
 	isOpen: boolean;
@@ -66,6 +68,10 @@ export interface IntervallArkProps {
 	online: boolean;
 	/** The id the second part of a split interval gets (issue 117). */
 	splitId?: Id;
+	/** The pauses of their own around the day: an interval with a code is saved beside them (issue 210). */
+	breaks?: readonly Span[];
+	/** An id for each part after the first of an interval saved beside pauses. */
+	newPartId?: () => Id;
 	/** A saved entry's day has part of its time from a sick leave (issue 196). */
 	besideSick?: boolean;
 	/** The running timer's entry among `entries`, which an overlap cannot change. */
@@ -104,6 +110,8 @@ export interface IntervallArkProps {
 
 /** The longest note the rules take (ADR 0012). */
 const NOTE_MAX = 500;
+
+const sameSpan = (a: Span, b: Span) => a.start === b.start && a.end === b.end;
 
 const subjectKey = (entry: Entry) =>
 	entry.subject.kind === 'code'
@@ -220,6 +228,8 @@ export function IntervallArk(props: IntervallArkProps) {
 			? overlapFix(entries, span, entry?.id ?? null, props.splitId, props.runningId ?? null)
 			: null;
 	const fixes = fix && fixing === fix.other.id ? fix.changes : [];
+	const parts = span && !absence ? besidePauses(span, props.breaks ?? []) : [];
+	const cut = parts.length > 1 || (span && parts[0] && !sameSpan(parts[0], span));
 
 	// A new absence that is a whole day or the rest of one reads the days ahead: the days off, the
 	// entries and what locks them.
@@ -347,7 +357,13 @@ export function IntervallArk(props: IntervallArkProps) {
 
 	const save = (target: Entry | null) => {
 		if (many && target) props.onSaveDays?.(many, form.reason.trim());
-		else props.onSave(entry, target, form.reason.trim(), target ? fixes : []);
+		else if (target && cut) {
+			const part = (at: Span): Entry => ({ ...target, time: { kind: 'interval', ...at } });
+			const later = parts
+				.slice(1)
+				.map((p): [null, Entry] => [null, { ...part(p), id: props.newPartId!(), note: '' }]);
+			props.onSave(entry, part(parts[0]!), form.reason.trim(), [...later, ...fixes]);
+		} else props.onSave(entry, target, form.reason.trim(), target ? fixes : []);
 		onOpenChange(false);
 	};
 	const count = several?.dates.length ?? 1;
@@ -492,6 +508,11 @@ export function IntervallArk(props: IntervallArkProps) {
 					/>
 				</div>
 			)}
+			{cut && listed(parts.map(spanLabel)) !== spanLabel(span!) && (
+				<p className="kh-text-item-subtitle dampad" role="status">
+					Pausen räknas av: det blir {listed(parts.map(spanLabel))}.
+				</p>
+			)}
 			{props.onPause && (
 				<section className="sektion">
 					<span className="kh-text-caption dampad">PAUS I INTERVALLET</span>
@@ -577,19 +598,7 @@ export function IntervallArk(props: IntervallArkProps) {
 				description="Frivillig. Syns i underlaget, inte i rapporten."
 			/>
 			{locked && (
-				<>
-					<Notice
-						tone="ton-las"
-						icon={props.online ? <WarningIcon /> : <OfflineIcon />}
-						title="Tiden är skickad"
-						detail={
-							props.online
-								? 'Ändringen skrivs i ändringsloggen med skälet. Flexen ändras, rapporten inte.'
-								: 'En ändring i skickad tid sparas bara med nät, så att den loggas.'
-						}
-					/>
-					<TextField label="Skäl" value={form.reason} onChange={(v) => set('reason', v)} />
-				</>
+				<SkickadTid online={props.online} reason={form.reason} onReason={(v) => set('reason', v)} />
 			)}
 		</BottomSheet>
 	);
