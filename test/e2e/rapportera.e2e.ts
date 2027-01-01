@@ -223,6 +223,12 @@ test('veckan som är slut rapporteras till arbetsgivaren och kunden, låses upp 
 		'send',
 		'unlock'
 	]);
+
+	// The week's basis says both, with the reason (issue 218).
+	await page.goto('/#/underlag/2026-W51');
+	await expect(page.getByText(/Rapport upplåst$/)).toBeVisible();
+	await expect(page.getByText(/Rapport skickad$/)).toBeVisible();
+	await expect(page.getByText(/Skäl: Fel timmar på måndagen/)).toHaveCount(2);
 });
 
 test('en ledig dag syns och en frånvarotyp utan rad får en i guiden', async ({ page, request }) => {

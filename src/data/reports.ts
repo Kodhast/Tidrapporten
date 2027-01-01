@@ -1,7 +1,17 @@
 // The week's reports (issue 20): following them, sending and unlocking. The writes go through
 // saveReport, which runs as a transaction (so it fails offline instead of being queued) and logs
 // every locked change (ADR 0012).
-import { collection, getDoc, onSnapshot, query, where, type Firestore } from 'firebase/firestore';
+import {
+	collection,
+	getDoc,
+	onSnapshot,
+	query,
+	where,
+	type Firestore,
+	type QueryConstraint
+} from 'firebase/firestore';
+import { MAX_PERIOD_DAYS } from '../domain/rapportperiod.ts';
+import { addDays, daysOfWeek } from '../domain/tid.ts';
 import type { ChangeLogEntry, Id, IsoWeek, LegacyReport } from '../domain/types.ts';
 import { changeLogCodec, legacyReportCodec } from './dokument.ts';
 import { saveReport, userDoc, userPath } from './skrivning.ts';
@@ -20,19 +30,43 @@ export const watchWeekReports = (
 		onError
 	);
 
-/** Follows the change log's entries for the week (issue 25), in no particular order. */
+/**
+ * Follows the change log's entries that may be the week's (issue 25), in no particular order: those
+ * of the week, and those of a period (ADR 0024) that begins early enough to end in it. Which of the
+ * periods share a day with the week is for `weekChanges`. Waits for both, so that the log does not
+ * show half.
+ */
 export const watchWeekChangeLog = (
 	db: Firestore,
 	uid: Id,
 	week: IsoWeek,
 	onChange: (log: ChangeLogEntry[]) => void,
 	onError?: () => void
-) =>
-	onSnapshot(
-		query(collection(db, 'users', uid, 'changeLog'), where('week', '==', week)),
-		(snapshot) => onChange(snapshot.docs.map((d) => changeLogCodec.fromData(d.id, d.data()))),
-		onError
-	);
+) => {
+	const days = daysOfWeek(week);
+	const log = collection(db, 'users', uid, 'changeLog');
+	const parts: (ChangeLogEntry[] | null)[] = [null, null];
+	const follow = (index: number, ...filters: QueryConstraint[]) =>
+		onSnapshot(
+			query(log, ...filters),
+			(snapshot) => {
+				parts[index] = snapshot.docs.map((d) => changeLogCodec.fromData(d.id, d.data()));
+				const [ofWeek, ofPeriods] = parts;
+				// An entry has a week or a period, never both (firestore.rules), so none comes twice.
+				if (ofWeek && ofPeriods) onChange([...ofWeek, ...ofPeriods]);
+			},
+			onError
+		);
+	const stops = [
+		follow(0, where('week', '==', week)),
+		follow(
+			1,
+			where('from', '>=', addDays(days[0]!, 1 - MAX_PERIOD_DAYS)),
+			where('from', '<=', days[6]!)
+		)
+	];
+	return () => stops.forEach((stop) => stop());
+};
 
 /** Said in the log when the unlock's own reason cannot be read. */
 export const CHANGED_AFTER_UNLOCK = 'Ändrad efter upplåsning';

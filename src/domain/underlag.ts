@@ -174,6 +174,17 @@ export const entryChangeDetail = (before: Entry | null, after: Entry | null): st
 	return one ? entryTime(one) : null;
 };
 
-/** The week's log entries, oldest first. */
-export const weekChanges = (log: readonly ChangeLogEntry[], week: IsoWeek): ChangeLogEntry[] =>
-	log.filter((l) => l.week === week).sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
+/**
+ * The week's log entries, oldest first: those of the week, and those of a period (ADR 0024) that
+ * shares a day with it.
+ */
+export const weekChanges = (log: readonly ChangeLogEntry[], week: IsoWeek): ChangeLogEntry[] => {
+	const dates = daysOfWeek(week);
+	const span = { from: dates[0]!, to: dates[6]! };
+	return log
+		.filter(
+			({ week: own, from, to }) =>
+				own === week || (from !== undefined && to !== undefined && spansOverlap({ from, to }, span))
+		)
+		.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
+};

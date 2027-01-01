@@ -19,6 +19,8 @@ Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör �
   är skickade räknas om, uppåt där intern tid rapporterats.
 - Fyll mot normen tar med den interna tiden i arbetsgivarens rapport, upp till anställningens norm, också en
   vecka utan kunduppdrag. En lång dag på ett deltidsuppdrag kommer med på samma sätt.
+- Underlag visar ändringarna i en skickad period (issue 218): upplåsningen med skälet, det som ändrats och den
+  nya sändningen, i varje vecka som perioden rör.
 
 ## 2.12.0
 

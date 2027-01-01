@@ -562,6 +562,30 @@ describe('UnderlagRutt', () => {
 		expect(screen.getByText('Inget är skickat för veckan.')).toBeTruthy();
 	});
 
+	it('shows an unlocked period with its reason among the week’s changes (issue 218)', () => {
+		render(<UnderlagRutt db={{} as Firestore} uid="testperson-1" week={WEEK} online />);
+		feed([]);
+		act(() =>
+			feeds.log([
+				{
+					id: 'l1',
+					at: Date.UTC(2026, 10, 23, 7, 40),
+					path: 'reports/m1_2026-11-16',
+					action: 'unlock',
+					week: null,
+					from: '2026-11-16',
+					to: '2026-11-22',
+					before: null,
+					after: null,
+					reason: 'Fel tidkod',
+					by: 'app'
+				}
+			])
+		);
+		expect(screen.getByText('mån 23 nov 08:40 · Rapport upplåst')).toBeTruthy();
+		expect(screen.getByText(/Skäl: Fel tidkod/)).toBeTruthy();
+	});
+
 	it('shows actual against reported, the days and the week’s changes, and prints', async () => {
 		const print = vi.spyOn(window, 'print').mockImplementation(() => {});
 		render(<UnderlagRutt db={{} as Firestore} uid="testperson-1" week={WEEK} online />);
