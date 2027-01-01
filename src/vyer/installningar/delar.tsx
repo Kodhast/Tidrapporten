@@ -109,6 +109,8 @@ export interface ArchiveDeleteProps {
 	confirmText: string;
 	/** Whether the buttons can be used: online and nothing else saving. */
 	enabled: boolean;
+	/** What archiving needs is being read. */
+	archiving?: boolean;
 	onArchive: () => void;
 	/** Deletes; gives the reason when it may not (something uses it), else null. */
 	onDelete: () => Promise<string | null>;
@@ -126,6 +128,7 @@ export function ArchiveDelete({
 	hint,
 	confirmText,
 	enabled,
+	archiving = false,
 	onArchive,
 	onDelete
 }: ArchiveDeleteProps) {
@@ -139,6 +142,7 @@ export function ArchiveDelete({
 				<Button
 					variant={archived ? 'tonal' : 'destructiveText'}
 					isDisabled={!enabled || removing.pending}
+					isPending={archiving}
 					onPress={onArchive}
 				>
 					{archived ? `Återställ ${noun}` : `Arkivera ${noun}`}
@@ -163,7 +167,7 @@ export function ArchiveDelete({
 			<div>
 				<Button
 					variant="destructiveText"
-					isDisabled={!enabled}
+					isDisabled={!enabled || archiving}
 					isPending={removing.pending}
 					onPress={() => setAsk(true)}
 				>

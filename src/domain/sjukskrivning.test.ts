@@ -17,6 +17,7 @@ import {
 	scheduleLabel,
 	scopeOf,
 	sickLeaveIdOf,
+	sickDaysOf,
 	spanProblem,
 	stepStartError,
 	storedOnly,
@@ -536,4 +537,48 @@ describe('day 8 and day 14', () => {
 		const long = sickLeave({ id: 's0', from: '2026-12-01', to: '2027-01-08' });
 		expect(last(sickLeave(), [long])).toBe('2026-12-14');
 	});
+});
+
+it('puts all sick time on the active assignment once the archived one has its end (issue 217)', () => {
+	const active = assignment({ id: 'a1', employerId: 'g1' });
+	const archived = assignment({ id: 'a2', employerId: 'g1', archived: true });
+	const half = sickLeave({
+		to: MONDAY,
+		steps: [{ from: MONDAY, percent: 50, weekdays: [240, 240, 240, 240, 240] }]
+	});
+	const minutes = (gone: Assignment) =>
+		withSickLeaves([], [half], { assignments: [active, gone], freeDays: none }, MONDAY).map((e) => [
+			e.assignmentId,
+			e.time.kind === 'duration' && e.time.minutes
+		]);
+	expect(minutes(archived)).toEqual([
+		['a1', 120],
+		['a2', 120]
+	]);
+	expect(minutes({ ...archived, endDate: '2027-01-08' })).toEqual([['a1', 240]]);
+});
+
+it('gives an assignment the sick days only it carries, for its last day (issue 217)', () => {
+	const own = assignment({ id: 'a1', employerId: 'g1' });
+	const next = assignment({
+		id: 'a2',
+		employerId: 'g1',
+		startDate: '2027-01-13',
+		terms: [{ from: '2027-01-13', scopePercent: 100, workdayMinutes: 480 }]
+	});
+	const days = (assignments: Assignment[], to = '2027-01-15') => {
+		const { own: alone, sharedTo } = sickDaysOf(
+			own,
+			[sickLeave()],
+			{ assignments, freeDays: none },
+			to
+		);
+		return [brief(alone).map(([d]) => d), sharedTo];
+	};
+	const week = ['11', '12', '13', '14', '15'];
+	expect(days([own])).toEqual([week, null]);
+	expect(days([own], '2027-01-12')).toEqual([['11', '12'], null]);
+	expect(days([own, next])).toEqual([['11', '12'], '2027-01-15']);
+	expect(days([own, { ...next, archived: true }])).toEqual([week, null]);
+	expect(days([own, { ...next, employerId: 'g2' }])).toEqual([week, null]);
 });

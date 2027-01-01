@@ -304,6 +304,7 @@ describe('UppdragVy with receivers on the top level', () => {
 		today: '2026-11-26',
 		online: true,
 		onDelete: vi.fn(),
+		onLastDay: vi.fn(),
 		onDeleteCode: vi.fn()
 	};
 	const spara = () => screen.getByRole('button', { name: 'Spara' });

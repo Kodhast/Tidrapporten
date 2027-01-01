@@ -2,6 +2,7 @@
 // them, validating the forms, new terms from a chosen day and the receivers' code mapping.
 import { daysOffOf, type FreeDays } from './helgdagar.ts';
 import { DEFAULT_WORKDAY_MINUTES, termsOn } from './norm.ts';
+import { dateOf } from './tid.ts';
 import type {
 	AbsenceCounting,
 	AbsenceType,
@@ -9,13 +10,15 @@ import type {
 	AssignmentTerms,
 	Customer,
 	Employer,
+	Entry,
 	Id,
 	IsoDate,
 	Minutes,
 	LegacyReceiver,
 	ReceiverParty,
 	SuggestionMode,
-	TimeCode
+	TimeCode,
+	Timer
 } from './types.ts';
 import type { Periods } from './perioder.ts';
 
@@ -280,6 +283,51 @@ export const assignmentAfter = (
 	internal: before?.internal ?? false
 });
 
+/**
+ * The last day with time on the assignment, or null without any: its entries, absence too, and
+ * today when the timer runs on it, since that time lands on today. An interval over midnight
+ * reaches the day it ends.
+ */
+export const lastDayWithTime = (
+	assignmentId: Id,
+	entries: readonly Pick<Entry, 'assignmentId' | 'time'>[],
+	timer: Pick<Timer, 'assignmentId'> | null,
+	today: IsoDate
+): IsoDate | null => {
+	const days = entries
+		.filter((e) => e.assignmentId === assignmentId)
+		.map(({ time }) => (time.kind === 'interval' ? dateOf(time.end - 1) : time.date));
+	if (timer?.assignmentId === assignmentId) days.push(today);
+	return days.reduce<IsoDate | null>((last, d) => (last === null || d > last ? d : last), null);
+};
+
+/** The earliest day the assignment can end: where its last period starts (issue 217). */
+export const earliestEnd = ({ startDate, terms }: Assignment): IsoDate =>
+	terms.reduce((last, t) => (t.from > last ? t.from : last), startDate);
+
+/**
+ * The end suggested when the assignment is archived (issue 217): its last day with time, else
+ * today, but not before its last period starts. Without an end its norm runs on, in the reports,
+ * the flex and the split of sick time.
+ */
+export const suggestedEnd = (
+	assignment: Assignment,
+	lastDay: IsoDate | null,
+	today: IsoDate
+): { date: IsoDate; from: 'time' | 'today' | 'period' } => {
+	const earliest = earliestEnd(assignment);
+	const date = lastDay ?? today;
+	if (date < earliest) return { date: earliest, from: 'period' };
+	return { date, from: lastDay ? 'time' : 'today' };
+};
+
+/** What is wrong with an end typed by the owner, or null. */
+export const endError = (assignment: Assignment, end: string): string | null => {
+	if (!isIsoDate(end)) return 'Välj ett datum';
+	const earliest = earliestEnd(assignment);
+	return end < earliest ? `Tidigast ${fullDate(earliest)}, då sista perioden börjar.` : null;
+};
+
 /** The name the built-in internal assignment is stored with, also with several employers. */
 export const INTERNAL_NAME = 'Internt';
 
@@ -450,6 +498,15 @@ export const longDate = (date: IsoDate): string => {
 	}).format(new Date(`${date}T12:00:00Z`));
 	return text.charAt(0).toUpperCase() + text.slice(1);
 };
+
+/** `2026-12-18` → `18 december 2026`. */
+export const fullDate = (date: IsoDate): string =>
+	new Intl.DateTimeFormat('sv-SE', {
+		day: 'numeric',
+		month: 'long',
+		year: 'numeric',
+		timeZone: 'UTC'
+	}).format(new Date(`${date}T12:00:00Z`));
 
 /** Swedish genitive: `Kund A` → `Kund A:s`, `Arbetsgivaren` → `Arbetsgivarens`, `Lars` → `Lars`. */
 /** A count with its noun: `1 tidkod`, `3 tidkoder`. */

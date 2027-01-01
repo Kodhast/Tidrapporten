@@ -122,6 +122,7 @@ describe('UppdragVy', () => {
 		online: true,
 		onSave: noSave,
 		onDelete: () => Promise.resolve(null),
+		onLastDay: () => Promise.resolve({ day: null, sharedSickTo: null }),
 		onDeleteCode: () => Promise.resolve(null)
 	};
 

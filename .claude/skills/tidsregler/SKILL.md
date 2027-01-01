@@ -115,7 +115,9 @@ uppdraget arbetsgivare, läggs frånvaron på det valda uppdraget.
   per vecka Σ uppdragens veckoflex − den norm uppdragen lämnar otäckt. Otäckt norm en dag =
   anställningens norm hittills − Σ uppdragens norm hittills, där "hittills" är som för öppen vecka
   (hel norm före i dag, `min(norm, faktisk)` i dag, 0 efter). Uppdrag som ber om mer än
-  anställningen ger otäckt norm under noll, alltså plus. Arkiverade uppdrag räknas med.
+  anställningen ger otäckt norm under noll, alltså plus. Arkiverade uppdrag räknas med till
+  sitt slutdatum, som sätts när uppdraget arkiveras (issue 217); norm, flex,
+  rapport och sjuktid frågar aldrig efter `archived`.
   Saldot = arbetsgivarens `openingFlex` + veckorna från första perioden till i dag eller `endDate`;
   uppdragens ingående saldon ingår inte. Uppdragens flex räknas i hela veckor, också den första
   och den sista, så `openingFlex` är saldot i början av veckan då första perioden börjar; den

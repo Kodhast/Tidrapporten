@@ -37,6 +37,9 @@ import { readAll } from '../../data/export.ts';
 import { moveToReceivers } from '../../data/flytt.ts';
 import { saveScopedReceiver, scopedReceiversPath } from '../../data/periodrapporter.ts';
 import { deleteAssignment, deletePart, emptyAccount } from '../../data/radering.ts';
+import { readLastDay } from '../../data/timer.ts';
+import { freeDaysByDate } from '../../domain/helgdagar.ts';
+import { sickDaysOf } from '../../domain/sjukskrivning.ts';
 import { exportFile, exportFileName } from '../../data/exportformat.ts';
 import {
 	INTERNAL_NAME,
@@ -305,6 +308,14 @@ export function InstallningarRutt({ db, functions, uid, route, online }: Install
 					onSave={async (before, after, codeChanges, firstReceivers, rowChanges) => {
 						await saveAssignment(db, uid, before, after, codeChanges, firstReceivers, rowChanges);
 						if (!before) replaceRoute({ view: 'uppdrag', id: after.id });
+					}}
+					onLastDay={async (ending) => {
+						// An empty list would suggest a too early day.
+						if (sickLeavesFailed) throw new Error('sick leaves not read');
+						const context = { assignments, freeDays: freeDaysByDate(freeDays) };
+						const sick = sickDaysOf(ending, sickLeaves, context, today);
+						const day = await readLastDay(db, uid, ending.id, sick.own);
+						return { day, sharedSickTo: sick.sharedTo };
 					}}
 					onDelete={async (id) => {
 						const refused = await deleteAssignment(functions, id);

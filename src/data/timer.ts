@@ -1,7 +1,17 @@
 // Following what the start page and the day view need (issues 18, 19 and 29): the running timer,
 // the entries and the reports. Reading only; the writes are in skrivning.ts.
-import { collection, onSnapshot, query, where, type Firestore } from 'firebase/firestore';
-import type { Entry, Id, IsoWeek, LegacyReport, Timer } from '../domain/types.ts';
+import {
+	collection,
+	getDocFromServer,
+	getDocsFromServer,
+	onSnapshot,
+	query,
+	where,
+	type Firestore
+} from 'firebase/firestore';
+import { lastDayWithTime } from '../domain/installningar.ts';
+import { dateOf } from '../domain/tid.ts';
+import type { Entry, Id, IsoDate, IsoWeek, LegacyReport, Timer } from '../domain/types.ts';
 import { entryCodec, legacyReportCodec, timerCodec } from './dokument.ts';
 import { userDoc, userPath } from './skrivning.ts';
 
@@ -31,6 +41,32 @@ export const watchEntries = (
 		(snapshot) => onChange(snapshot.docs.map((d) => entryCodec.fromData(d.id, d.data()))),
 		onError
 	);
+
+/**
+ * The last day with time on the assignment, or null without any. Reads all its entries, once, when
+ * the assignment is archived (issue 217): the two kinds of time would otherwise need an index each.
+ * From the server, so that a cache with less gives an error and not a too early day. `derived` are
+ * days that are not stored as entries: the sick leaves'.
+ */
+export const readLastDay = async (
+	db: Firestore,
+	uid: Id,
+	assignmentId: Id,
+	derived: readonly Entry[]
+): Promise<IsoDate | null> => {
+	const [entries, timer] = await Promise.all([
+		getDocsFromServer(
+			query(collection(db, 'users', uid, 'entries'), where('assignmentId', '==', assignmentId))
+		),
+		getDocFromServer(userDoc(db, uid, userPath('state', 'timer')))
+	]);
+	return lastDayWithTime(
+		assignmentId,
+		[...derived, ...entries.docs.map((d) => entryCodec.fromData(d.id, d.data()))],
+		timer.exists() ? timerCodec.fromData(timer.id, timer.data()) : null,
+		dateOf(Date.now())
+	);
+};
 
 /** Follows every report per week: flex, the unsent reports and the lock of the timer's weeks. */
 export const watchReports = (

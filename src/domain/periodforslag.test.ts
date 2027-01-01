@@ -467,3 +467,27 @@ describe('draftReport and sentReport', () => {
 		expect(sentReport(draft, r, s, 1_000).snapshot?.rowNames['R-borta']).toBe('R-borta');
 	});
 });
+
+it('suggests 8 h a day, not 16, once an archived assignment has its end (issue 217)', () => {
+	const active = assignment({ id: 'a1', employerId: 'g1' });
+	const week = [14, 15, 16, 17, 18].map((day) => on('a1', workFor(`2026-12-${day}`, '8:00')));
+	const reported = (archived: Assignment) => {
+		const both = [active, archived];
+		const s = suggestPeriod({
+			receiver: scopedReceiver(),
+			from: '2026-12-14',
+			to: '2026-12-20',
+			assignments: both,
+			employers: [
+				employer({ terms: [{ from: '2026-01-01', scopePercent: 100, workdayMinutes: 480 }] })
+			],
+			days: daysOf(both, week),
+			freeDays: none,
+			mode: 'fillNorm'
+		});
+		return suggestedMinutes(s, 'R-arbete', '2026-12-14');
+	};
+	const archived = assignment({ id: 'a2', employerId: 'g1', archived: true });
+	expect(reported(archived)).toBe(960);
+	expect(reported({ ...archived, endDate: '2026-12-11' })).toBe(480);
+});
