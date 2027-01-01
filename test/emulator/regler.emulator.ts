@@ -673,6 +673,22 @@ describe('the change log', () => {
 		).resolves.toBeUndefined();
 	});
 
+	it('can be asked for by the period’s first day, by the owner only (issue 218)', async () => {
+		const period = { week: null, from: '2026-12-14', to: '2026-12-20' };
+		await setDoc(at(owner(), 'changeLog/l1'), log(period));
+		await setDoc(at(owner(), 'changeLog/l2'), log());
+		const asked = (db: Firestore) =>
+			getDocs(
+				query(
+					collection(db, `users/${OWNER}/changeLog`),
+					where('from', '>=', '2026-12-01'),
+					where('from', '<=', '2026-12-20')
+				)
+			);
+		expect((await asked(owner())).docs.map((d) => d.id)).toEqual(['l1']);
+		await denied(asked(other()));
+	});
+
 	it('can never be changed or deleted', async () => {
 		await setDoc(at(owner(), 'changeLog/l1'), log());
 		await denied(updateDoc(at(owner(), 'changeLog/l1'), { reason: 'ändrad', ...updateMeta() }));

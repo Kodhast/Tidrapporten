@@ -151,6 +151,24 @@ describe('the change log', () => {
 		expect(result.map((l) => l.id)).toEqual(['a', 'b']);
 	});
 
+	it('takes the entries of a period that shares a day with the week (issue 218)', () => {
+		const period = (id: string, from?: string, to?: string) =>
+			log({ id, week: null, ...(from && { from }), ...(to && { to }) });
+		const entries = [
+			period('inside', '2026-11-16', '2026-11-22'),
+			period('from-before', '2026-11-09', '2026-11-22'), // 14 days
+			period('last-day', '2026-11-03', '2026-11-16'),
+			period('first-day', '2026-11-22', '2026-11-30'),
+			period('ends-before', '2026-11-09', '2026-11-15'),
+			period('begins-after', '2026-11-23', '2026-11-29'),
+			period('no-end', '2026-11-16'),
+			period('neither')
+		];
+		const ids = (week: string) => weekChanges(entries, week).map((l) => l.id);
+		expect(ids(WEEK)).toEqual(['first-day', 'from-before', 'inside', 'last-day']);
+		expect(ids('2026-W46')).toEqual(['ends-before', 'from-before', 'last-day']);
+	});
+
 	it('names what changed', () => {
 		expect(changeLabel({ path: 'entries/e1', action: 'update' })).toBe('Tid ändrad');
 		expect(changeLabel({ path: 'reports/a1_r1_2026-W47', action: 'send' })).toBe('Rapport skickad');
