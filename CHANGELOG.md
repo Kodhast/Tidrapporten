@@ -18,7 +18,7 @@ Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör �
 - Saldot sjunker inte längre när en rapport med intern tid skickas (issue 216). Saldot för perioder som redan
   är skickade räknas om, uppåt där intern tid rapporterats.
 - Fyll mot normen tar med den interna tiden i arbetsgivarens rapport, upp till anställningens norm, också en
-  vecka utan kunduppdrag.
+  vecka utan kunduppdrag. En lång dag på ett deltidsuppdrag kommer med på samma sätt.
 
 ## 2.12.0
 

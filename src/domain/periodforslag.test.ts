@@ -165,6 +165,14 @@ describe('suggestPeriod', () => {
 			expect(fill([on('a1', workFor('2026-12-14', '4:00', 'c1'))])).toEqual({ a1: 240, int: 0 });
 		});
 
+		it('reports a customer’s long day to the employer, whose day has room for it', () => {
+			// Six hours at half time and nothing internal: the employer gets 6 h, the customer 4 h.
+			const long = [on('a1', workFor('2026-12-14', '6:00', 'c1'))];
+			expect(fill(long)).toEqual({ a1: 360, int: 0 });
+			const customer = scopedReceiver({ scope: { kind: 'customer', id: 'k1' } });
+			expect(fill(long, [g1], customer)).toEqual({ a1: 240 });
+		});
+
 		it('reports nothing on a day off, and fills as before for an employer without periods', () => {
 			expect(fill([on('int', workFor('2026-12-19', '2:00', 'i1'))])).toEqual({ a1: 0, int: 0 });
 			expect(fill(day('4:00', '4:00'), [employer()])).toEqual({ a1: 0, int: 240 });

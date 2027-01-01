@@ -127,5 +127,9 @@ Intern tid har ingen egen norm, och därför räknades den fel på två ställen
   att ojämna dagar ger samma saldo före och efter att rapporten skickas.
 - **Förslaget till arbetsgivaren** med `fillNorm` fylls mot det största av uppdragens normer och
   dagens tid, den senare högst anställningens norm. Kunder och andra mottagare fylls som förut.
+  En lång dag för en kund på deltid rapporteras därför i sin helhet till arbetsgivaren men till kundens
+  norm hos kunden.
+- Rapporteras mindre än uppdragens norm gäller som förut faktisk tid minus rapporterad tid: den
+  saknade normen i uppdraget drar inte ner saldot när perioden är skickad.
 - Saldot för redan skickade perioder med intern tid räknas om, eftersom flexen alltid räknas fram.
   Inget sparat ändras.

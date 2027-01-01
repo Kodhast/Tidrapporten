@@ -83,8 +83,9 @@ const SEPARATOR = '|';
  * The period's suggestion. Each day is taken as a whole over the scope: every assignment's time
  * per time code and absence type is rounded to quarters and, when the mode fills the norm, made
  * to equal the day's target by changing the codes with the most time. The target is the sum of the
- * assignments' norms that day. To the employer it is at least the day's time, up to the employment's
- * norm: internal time has no norm of its own and would otherwise give way or not be reported. Then each code and absence type goes to its row.
+ * assignments' norms that day. To the employer it is at least the day's time, up to the
+ * employment's norm: internal time has no norm of its own and would otherwise give way or not be
+ * reported. Then each code and absence type goes to its row.
  */
 export const suggestPeriod = ({
 	receiver,
