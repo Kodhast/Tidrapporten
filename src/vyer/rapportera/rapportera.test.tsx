@@ -17,7 +17,7 @@ import {
 	work,
 	sickLeave
 } from '../../domain/testdata.ts';
-import type { Break, Entry, Report, Timer } from '../../domain/types.ts';
+import type { Break, Employer, Entry, Report, Timer } from '../../domain/types.ts';
 import { VeckaRutt } from '../vecka/VeckaRutt';
 import { PeriodArk } from './PeriodArk';
 import { RapporteraRutt } from './RapporteraRutt';
@@ -153,11 +153,13 @@ const entries = ['14', '15', '16', '17'].map((d) => work(`2026-12-${d}`, '08:00'
 const feed = (
 	reports: Report[] = [before],
 	receivers = [m1],
-	codes = [code('c1', { name: 'Utveckling' })]
+	codes = [code('c1', { name: 'Utveckling' })],
+	employers: Employer[] = [employer()]
 ) => {
 	act(() => {
 		feeds.collections.get('assignments')?.([a1]);
 		feeds.collections.get('customers')?.([customer()]);
+		feeds.collections.get('employers')?.(employers);
 		feeds.collections.get('absenceTypes')?.(absenceTypes);
 		feeds.collections.get('freeDays')?.([]);
 		feeds.collections.get('receivers')?.(receivers);
@@ -349,6 +351,18 @@ describe('RapporteraRutt', () => {
 		expect(screen.getByRole('button', { name: 'Fortsätt till Exempelkonsult AB' })).toBeTruthy();
 	});
 
+	it('fills the employer’s report against the employment’s day (issue 216)', async () => {
+		const user = userEvent.setup();
+		render(guide());
+		// The assignment's day is 8 h and the employment's 8,5 h, which is what was worked.
+		const terms = [{ from: '2026-01-01', scopePercent: 100, workdayMinutes: 510 }];
+		const draft = receiverReport('2026-12-14', '2026-12-20', 'draft');
+		feed([before, draft], undefined, undefined, [employer({ terms })]);
+		await user.click(screen.getByRole('button', { name: 'Fortsätt till Exempelkonsult AB' }));
+		expect(screen.getByRole('radio', { name: 'Fyll mot normen' }).ariaChecked).toBe('true');
+		expect(screen.getAllByText('34 h')).toHaveLength(2);
+	});
+
 	it('suggests a sick leave’s time in the report (ADR 0025)', () => {
 		render(<RapporteraRutt db={db} uid="testperson-1" receiverId="m1" from="2026-12-14" online />);
 		feed();
@@ -407,7 +421,6 @@ describe('RapporteraRutt', () => {
 		render(guide());
 		feed([before, sent]);
 		act(() => {
-			feeds.collections.get('employers')?.([employer()]);
 			(feeds.collections.get('allEntries') as unknown as (e: Entry[]) => void)(entries);
 			feeds.collections.get('allReports')?.([]);
 		});

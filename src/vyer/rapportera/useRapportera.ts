@@ -7,12 +7,14 @@ import {
 	absenceTypeCodec,
 	assignmentCodec,
 	customerCodec,
+	employerCodec,
 	freeDayCodec
 } from '../../data/dokument.ts';
 import {
 	absenceTypesPath,
 	assignmentsPath,
 	customersPath,
+	employersPath,
 	freeDaysPath,
 	watchCollection
 } from '../../data/installningar.ts';
@@ -27,6 +29,7 @@ import type {
 	Assignment,
 	Break,
 	Customer,
+	Employer,
 	Entry,
 	FreeDay,
 	Id,
@@ -50,6 +53,7 @@ export interface PeriodData {
 	assignments: Assignment[];
 	codes: Record<Id, TimeCode[]>;
 	customers: Customer[];
+	employers: Employer[];
 	absenceTypes: AbsenceType[];
 	freeDays: ReturnType<typeof freeDaysByDate>;
 	/** The period's entries, with the sick leaves' days in it. */
@@ -75,6 +79,7 @@ interface Of<T> {
 export function useRapportera(db: Firestore, uid: Id, receiverId: Id, from: IsoDate): Rapportera {
 	const [assignments, setAssignments] = useState<Assignment[] | null>(null);
 	const [customers, setCustomers] = useState<Customer[] | null>(null);
+	const [employers, setEmployers] = useState<Employer[] | null>(null);
 	const [absenceTypes, setAbsenceTypes] = useState<AbsenceType[] | null>(null);
 	const [freeDays, setFreeDays] = useState<FreeDay[] | null>(null);
 	const [entries, setEntries] = useState<Of<Entry[]> | null>(null);
@@ -88,6 +93,7 @@ export function useRapportera(db: Firestore, uid: Id, receiverId: Id, from: IsoD
 		[db, uid]
 	);
 	useEffect(() => watchCollection(db, uid, customersPath, customerCodec, setCustomers), [db, uid]);
+	useEffect(() => watchCollection(db, uid, employersPath, employerCodec, setEmployers), [db, uid]);
 	useEffect(
 		() => watchCollection(db, uid, absenceTypesPath, absenceTypeCodec, setAbsenceTypes),
 		[db, uid]
@@ -130,6 +136,7 @@ export function useRapportera(db: Firestore, uid: Id, receiverId: Id, from: IsoD
 		to === null ||
 		!assignments ||
 		!customers ||
+		!employers ||
 		!absenceTypes ||
 		!freeDays ||
 		!sickLeaves ||
@@ -150,6 +157,7 @@ export function useRapportera(db: Firestore, uid: Id, receiverId: Id, from: IsoD
 			assignments,
 			codes,
 			customers,
+			employers,
 			absenceTypes,
 			freeDays: days,
 			entries: withSickLeaves(entries.value, sickLeaves, { assignments, freeDays: days }, to, from),

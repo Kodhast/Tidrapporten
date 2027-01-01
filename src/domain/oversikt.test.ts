@@ -319,6 +319,31 @@ describe('overview with receivers on the top level (ADR 0024)', () => {
 		expect(at47('2026-12-31').total).toBe(0);
 	});
 
+	it('counts reported internal time against the employment once the period is sent (issue 216)', () => {
+		const terms = [{ from: '2026-11-16', scopePercent: 0, workdayMinutes: 480 }];
+		const bench = { ...employed, terms, startDate: '2026-11-16', internal: true };
+		const result = (reports: OverviewInput['periodReports']) =>
+			overview(
+				periods({
+					assignments: [bench],
+					employers: [employer({ terms: [{ ...terms[0]!, scopePercent: 100 }] })],
+					entries: [16, 17, 18, 19, 20].map((d) => work(`2026-11-${d}`, '08:00', '16:00')),
+					periodReports: reports,
+					timer: null,
+					now: at('2026-11-22', '23:59')
+				})
+			).total;
+		expect(result([])).toBe(0);
+		expect(
+			result([
+				receiverReport('2026-11-16', '2026-11-22', 'sent', {
+					lines: [{ rowId: 'R-internt', minutesPerDay: [480, 480, 480, 480, 480, 0, 0] }],
+					byAssignment: { a1: hm('40:00') }
+				})
+			])
+		).toBe(0);
+	});
+
 	it('begins with this week before the receiver’s first sent report', () => {
 		expect(overview(periods({ periodReports: [] })).unsent).toBe(0);
 	});

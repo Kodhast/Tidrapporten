@@ -17,6 +17,7 @@ import {
 	absenceTypes,
 	absentAllDay,
 	assignment,
+	employer,
 	receiver,
 	scopedReceiver,
 	workFor
@@ -59,6 +60,7 @@ const suggest = (
 		from,
 		to,
 		assignments: all,
+		employers: [],
 		days: daysOf(all, entries),
 		freeDays: none,
 		mode
@@ -121,6 +123,57 @@ describe('suggestPeriod', () => {
 			'fillNorm'
 		);
 		expect(suggestedMinutes(s, 'R-internt', '2026-12-15')).toBe(480);
+	});
+
+	describe('with the employment’s norm (issue 216)', () => {
+		const g1 = employer({
+			terms: [{ from: '2026-01-01', scopePercent: 100, workdayMinutes: 480 }]
+		});
+		const fill = (
+			entries: Entry[],
+			employers = [g1],
+			r = scopedReceiver(),
+			list = [a1, internal]
+		) => {
+			const s = suggestPeriod({
+				receiver: r,
+				from: '2026-12-14',
+				to: '2026-12-20',
+				assignments: list,
+				employers,
+				days: daysOf(list, entries),
+				freeDays: none,
+				mode: 'fillNorm'
+			});
+			return periodReport(s, r, []).byAssignment;
+		};
+		const day = (customer: string, own: string) => [
+			on('a1', workFor('2026-12-14', customer, 'c1')),
+			on('int', workFor('2026-12-14', own, 'i1'))
+		];
+
+		it('reports internal time beside an assignment at half time, up to the employment’s norm', () => {
+			expect(fill(day('4:00', '4:00'))).toEqual({ a1: 240, int: 240 });
+			// 4:00 + 5:00 against 8:00: the code with the most time gives way.
+			expect(fill(day('4:00', '5:00'))).toEqual({ a1: 240, int: 240 });
+			// Seven minutes short of eight hours is eight hours to the quarter.
+			expect(fill(day('4:00', '3:53'))).toEqual({ a1: 240, int: 240 });
+		});
+
+		it('fills a day below the norm to the assignments’ norm only', () => {
+			expect(fill([on('a1', workFor('2026-12-14', '3:00', 'c1'))])).toEqual({ a1: 240, int: 0 });
+			expect(fill([on('a1', workFor('2026-12-14', '4:00', 'c1'))])).toEqual({ a1: 240, int: 0 });
+		});
+
+		it('reports nothing on a day off, and fills as before for an employer without periods', () => {
+			expect(fill([on('int', workFor('2026-12-19', '2:00', 'i1'))])).toEqual({ a1: 0, int: 0 });
+			expect(fill(day('4:00', '4:00'), [employer()])).toEqual({ a1: 0, int: 240 });
+		});
+
+		it('does not change the customer’s report', () => {
+			const customer = scopedReceiver({ scope: { kind: 'customer', id: 'k1' } });
+			expect(fill(day('6:00', '2:00'), [g1], customer)).toEqual({ a1: 240 });
+		});
 	});
 
 	it('reports nothing on a weekend in fill mode, and the time in actual mode', () => {
@@ -241,6 +294,7 @@ describe('suggestPeriod', () => {
 				from: '2026-12-14',
 				to: '2026-12-20',
 				assignments: [single],
+				employers: [],
 				days: new Map([[single.id, days]]),
 				freeDays: none,
 				mode

@@ -115,3 +115,17 @@ internal: boolean; // the employer's built-in assignment for internal work
 - `receivers`, det nya rapportformatet och `internal` ska in i reglerna, kodarna, fixturen,
   JSON-exporten, återställningen, tömningen (0020) och rundturen (skill `datasakerhet`).
 - Mellanhanden finns kvar som räckvidden `assignment` men byggs sist; den har låg prioritet.
+
+## Tillägg 2027-01-01: intern tid i arbetsgivarens rapport
+
+Intern tid har ingen egen norm, och därför räknades den fel på två ställen (issue 216, ägarens ok
+2027-01-01). Formlerna med räknade exempel står i skillen `tidsregler`.
+
+- **Flexen mot anställningen:** i en period som är skickad till arbetsgivaren minskas den otäckta
+  normen (0021) med det som rapporterats utöver uppdragens norm, lägst till 0. Annars dras samma tid
+  två gånger, som rapporterad och som otäckt norm. Det räknas över perioden och inte dag för dag, så
+  att ojämna dagar ger samma saldo före och efter att rapporten skickas.
+- **Förslaget till arbetsgivaren** med `fillNorm` fylls mot det största av uppdragens normer och
+  dagens tid, den senare högst anställningens norm. Kunder och andra mottagare fylls som förut.
+- Saldot för redan skickade perioder med intern tid räknas om, eftersom flexen alltid räknas fram.
+  Inget sparat ändras.
