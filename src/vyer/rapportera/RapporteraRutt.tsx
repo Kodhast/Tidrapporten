@@ -291,7 +291,14 @@ export function RapporteraRutt({ db, uid, receiverId, from, online }: Rapportera
 		const name = assignment?.name ?? assignmentId;
 		return customer ? `${name} · ${customer.name}` : name;
 	};
-	const groups = tableGroups(receiver, report, sources, groupTitle, stored?.snapshot?.rowNames);
+	const groups = tableGroups(
+		receiver,
+		report,
+		sources,
+		groupTitle,
+		stored?.snapshot?.rowNames,
+		closed
+	);
 	const allCodes = Object.values(known.codes).flat();
 	// What has time in the period but no row in the receiver's report.
 	const missing = closed

@@ -77,7 +77,8 @@ skrivs räknas på de sparade (`storedOnly`).
 - Annan frånvaro bredvid sjuktiden (`leaveEffects` i `sjukplats.ts`, beslut 0027) ändras lika mycket som
   sjuktiden: heldag semester och ny sjuktid 2 h ger 6 h semester, en höjning till 4 h sjuk ger 4 h, och
   utan sjukskrivning blir den heldag igen. Dagens tid är oförändrad. Ny frånvaro resten av dagen räknas
-  med `partSickOn` och `restOfDay` på poster där sjukskrivningen är med.
+  med `partSickOn` och `restOfDay` på poster där sjukskrivningen är med, och delas så att inget uppdrag får mer än
+  det har kvar medan ett annat har plats (`shareWithin`).
 - Arbete utöver schemat (`overSchedule`): sjuk 4 h och arbete 5 h av 8 h ger +1 h i flexen och en
   varning. Annan frånvaro räknas också bort: sjuk 2 h, semester 6 h och arbete 1 h ger 1 h.
 - Arbetstiden på Idag (`sickDay` i `sjukdag.ts`): normen minus all frånvaro. 8 h med 2 h sjuk ger 6 h; efter
@@ -121,7 +122,7 @@ uppdraget arbetsgivare, läggs frånvaron på det valda uppdraget.
   otäckta normen räknas bara för dagarna inom anställningen.
 - **Totalen på startsidan** = anställningarnas saldon + saldot för varje uppdrag utan arbetsgivare,
   vars arbetsgivare saknar perioder eller vars anställning inte börjat än + uppdragens veckor efter
-  anställningens sista vecka.
+  anställningens sista vecka, när anställningen har slutat.
 - Har en annan skickad rapport samma vecka en annan summa visar appen en varning
   (`reportsWithOtherSum`); flexen följer ändå den första mottagaren.
 
@@ -202,7 +203,7 @@ så att alla mottagare med samma läge får samma summa.
 - **Påminnelsen** går på periodens sista arbetsdag i mottagarens räckvidd: 30 september för
   perioden 28–30 september, fredagen för en period som slutar på söndagen, och onsdag 30 december
   för 28–31 december (nyårsafton är ledig). En period som inte skickats den dagen påminns om
-  igen när nästa period slutar. Utan mottagare på toppnivå går påminnelsen på fredagen som förut.
+  igen när nästa period slutar. En upplåst rapport räknas som inte skickad. Utan mottagare på toppnivå går påminnelsen på fredagen som förut.
 
 ## Luckor, överlapp och glömd timer (`intervall.ts`)
 

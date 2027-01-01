@@ -16,6 +16,7 @@ import { runReminders, sendTest } from './paminnelser.ts';
 import { noticeChanged, sendTimerState } from './timerlage.ts';
 import { timerEffects } from './timerlage-effekter.ts';
 import { settingsCodec } from '../../src/data/dokument.ts';
+import { WARNING_PERCENT } from '../../src/domain/budget.ts';
 import { deleteAssignment, deletePart, emptyAccount, readPart, RefusedDelete } from './radering.ts';
 
 initializeApp();
@@ -23,6 +24,10 @@ initializeApp();
 const REGION = 'europe-west1';
 
 const budgetEffects: BudgetEffects = {
+	warned: async () => {
+		const percent: unknown = (await getFirestore().doc('system/budget').get()).get('percent');
+		return typeof percent === 'number' && percent >= WARNING_PERCENT;
+	},
 	writeStatus: async (status) => {
 		await getFirestore()
 			.doc('system/budget')
@@ -60,6 +65,14 @@ const restoreEffects: RestoreEffects = {
 	existing: async (uid, paths) => {
 		const snapshots = await getFirestore().getAll(...paths.map((p) => userDoc(uid, p)));
 		return new Set(paths.filter((_, i) => snapshots[i]!.exists));
+	},
+	hasTime: async (uid) => {
+		const first = await Promise.all(
+			['entries', 'breaks'].map((c) =>
+				getFirestore().collection(`users/${uid}/${c}`).limit(1).get()
+			)
+		);
+		return first.some((snapshot) => !snapshot.empty);
 	},
 	create: async (uid, documents, logEntry) => {
 		const db = getFirestore();

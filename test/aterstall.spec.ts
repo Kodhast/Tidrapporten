@@ -26,6 +26,8 @@ const database = (initial: Record<string, object> = {}) => {
 	const effects: RestoreEffects = {
 		makeTime: (s, n) => new Time(s, n),
 		existing: async (uid, paths) => new Set(paths.filter((p) => docs.has(`users/${uid}/${p}`))),
+		hasTime: async (uid) =>
+			[...docs.keys()].some((p) => /^(entries|breaks)\//.test(p.replace(`users/${uid}/`, ''))),
 		create: async (uid, documents, entry) => {
 			for (const { path } of documents) {
 				if (docs.has(`users/${uid}/${path}`)) throw new Error(`exists: users/${uid}/${path}`);
@@ -107,6 +109,51 @@ describe('restoreMissing', () => {
 		expect(docs.get('users/testperson-1/entries/e2')).toEqual({ note: 'raderad' });
 		expect(docs.get('users/annan/entries/e2')).toEqual({ note: 'annan' });
 		expect(logs).toHaveLength(1);
+	});
+
+	it.each([
+		['an entry in the file', 'entries/e0'],
+		['an entry made after the export', 'entries/timer-1795000000000'],
+		['a pause', 'breaks/p0']
+	])('does not bring back a timer where the account still has time: %s', async (_, there) => {
+		const { docs, effects } = database({ [`users/testperson-1/${there}`]: { n: 1 } });
+		const result = await restoreMissing(
+			'testperson-1',
+			file({
+				'entries/e0': { n: 1 },
+				'entries/e1': { n: 1 },
+				'breaks/p0': { n: 1 },
+				'state/timer': { start: new Time(1_795_000_000, 0) }
+			}),
+			effects
+		);
+		expect(result.restored).toBe(there.includes('timer') ? 3 : 2);
+		expect(docs.has('users/testperson-1/entries/e1')).toBe(true);
+		expect(docs.has('users/testperson-1/state/timer')).toBe(false);
+	});
+
+	it('puts the timer in the first batch, so that a second try finds it', async () => {
+		const { docs, effects } = database();
+		const many = Object.fromEntries(
+			Array.from({ length: 600 }, (_, i) => [`entries/e${i}`, { n: i }])
+		);
+		const input = file({ ...many, 'state/timer': { start: new Time(1_795_000_000, 0) } });
+		const create = effects.create;
+		effects.create = async (uid, documents, entry) => {
+			if (docs.size > 0) throw new Error('nätet');
+			await create(uid, documents, entry);
+		};
+		await expect(restoreMissing('testperson-1', input, effects)).rejects.toThrow('nätet');
+		effects.create = create;
+		await restoreMissing('testperson-1', input, effects);
+		expect(docs.size).toBe(601);
+	});
+
+	it('restores a running timer that has no entry, as to an empty account', async () => {
+		const { docs, effects } = database();
+		const start = new Time(1_795_000_000, 0);
+		await restoreMissing('testperson-1', file({ 'state/timer': { start } }), effects);
+		expect(docs.get('users/testperson-1/state/timer')).toEqual({ start });
 	});
 
 	it('writes and logs nothing when everything is there', async () => {

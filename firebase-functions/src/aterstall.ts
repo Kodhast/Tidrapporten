@@ -1,9 +1,10 @@
 // The restore from a JSON export (issue 57). The app sends the file; the function writes, for the
 // signed-in user only, the documents of the file that do not exist, with their times exact (the
 // rules let the app itself write times only as the server's now). Nothing is overwritten and
-// nothing is deleted (Mats 2026-11-26: "Lägg tillbaka det som saknas"). Each batch carries its own
-// changeLog entry with the paths it restored, so a restore that stops halfway leaves every written
-// document in the log. Firestore is injected (index.ts), so that this runs in Vitest.
+// nothing is deleted (Mats 2026-11-26: "Lägg tillbaka det som saknas"). The timer comes back only
+// with the time: in an account that still has some it has been stopped since. Each batch carries its
+// own changeLog entry with the paths it restored, so a restore that stops halfway leaves every
+// written document in the log. Firestore is injected (index.ts), so that this runs in Vitest.
 import {
 	fromJson,
 	parseExportFile,
@@ -15,6 +16,8 @@ export interface RestoreEffects {
 	makeTime: MakeTime;
 	/** Which of the paths below the user exist. */
 	existing(uid: string, paths: readonly string[]): Promise<Set<string>>;
+	/** Whether the user has any time entry or pause. */
+	hasTime(uid: string): Promise<boolean>;
 	/**
 	 * Creates the documents below the user and adds the entry to the user's changeLog, with the
 	 * server's time, in one batch: all or nothing. Fails if any of the documents exists.
@@ -34,6 +37,8 @@ export interface RestoreResult {
 
 /** A file the function refuses; the message is shown to the user. */
 export class RefusedFile extends Error {}
+
+const TIMER = 'state/timer';
 
 /** Firestore takes at most 500 writes in a batch; one of them is the log entry. */
 const CHUNK = 499;
@@ -55,15 +60,19 @@ export async function restoreMissing(
 	} catch {
 		throw new RefusedFile('Filen har ett värde appen inte kan läsa.');
 	}
+	const found = new Set<string>();
+	const paths = decoded.map((doc) => doc.path);
+	for (let i = 0; i < paths.length; i += CHUNK) {
+		for (const path of await effects.existing(uid, paths.slice(i, i + CHUNK))) found.add(path);
+	}
+	const lost = decoded.filter((doc) => !found.has(doc.path) && doc.path !== TIMER);
+	// A missing timer is a stopped one and no lost document, unless the time is gone with it. It goes
+	// in the first batch, so that it is there should a later one fail.
+	const timer = decoded.find((doc) => doc.path === TIMER);
+	if (timer && !found.has(TIMER) && !(await effects.hasTime(uid))) lost.unshift(timer);
 	let restored = 0;
-	for (let i = 0; i < decoded.length; i += CHUNK) {
-		const chunk = decoded.slice(i, i + CHUNK);
-		const found = await effects.existing(
-			uid,
-			chunk.map((doc) => doc.path)
-		);
-		const missing = chunk.filter((doc) => !found.has(doc.path));
-		if (missing.length === 0) continue;
+	for (let i = 0; i < lost.length; i += CHUNK) {
+		const missing = lost.slice(i, i + CHUNK);
 		await effects.create(uid, missing, {
 			path: '*',
 			action: 'restore',

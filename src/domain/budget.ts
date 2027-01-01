@@ -1,5 +1,5 @@
 // The cloud budget (decision 0010, issue 28): the function in firebase-functions/src/budget.ts
-// writes the status from 90 %, and the app warns from it. Both count from here.
+// writes the status from 90 %, and once when it is under again, and the app warns from it. Both count from here.
 import { dateOf } from './tid.ts';
 import type { UtcMillis } from './types.ts';
 

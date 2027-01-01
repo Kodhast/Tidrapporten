@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { assignmentFlex } from './flex.ts';
 import { freeDaysByDate } from './helgdagar.ts';
-import { absenceInMinutes, restOfDay, shareByNorm, employedTogether } from './sjuk.ts';
+import { absenceInMinutes, restOfDay, shareByNorm, shareWithin, employedTogether } from './sjuk.ts';
 import { absentAllDay, absentBetween, assignment, at, work } from './testdata.ts';
 import type { Assignment, Entry } from './types.ts';
 
@@ -55,6 +55,22 @@ describe('shareByNorm', () => {
 		[10, [240, 240], [10, 0]]
 	])('%i over %j is %j', (minutes, norms, shares) => {
 		expect(shareByNorm(minutes, norms)).toEqual(shares);
+		expect(shares.reduce((s, m) => s + m, 0)).toBe(minutes);
+	});
+});
+
+describe('shareWithin', () => {
+	it.each([
+		// As shareByNorm while everyone has room.
+		[293, [240, 240], [158, 135]],
+		[119, [60, 60], [60, 59]],
+		[435, [150, 150, 150], [150, 150, 135]],
+		// Everything that is left, also to the minute.
+		[113, [53, 60], [53, 60]],
+		// More than everyone has left still adds up.
+		[300, [120, 150], [120, 180]]
+	])('%i over %j is %j', (minutes, rests, shares) => {
+		expect(shareWithin(minutes, rests)).toEqual(shares);
 		expect(shares.reduce((s, m) => s + m, 0)).toBe(minutes);
 	});
 });

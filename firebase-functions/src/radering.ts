@@ -88,9 +88,14 @@ export async function deleteAssignment(uid: string, assignmentId: string): Promi
 	writer.onWriteResult(() => {
 		deleted += 1;
 	});
-	for (const doc of [...entries.docs, ...reports.docs]) void writer.delete(doc.ref);
-	if (timer.get('assignmentId') === assignmentId) void writer.delete(timer.ref);
-	await db.recursiveDelete(assignment, writer);
+	const own = [...entries.docs, ...reports.docs].map((doc) => doc.ref);
+	if (timer.get('assignmentId') === assignmentId) own.push(timer.ref);
+	// The assignment goes last, after its codes and receivers: should one of the others fail, it is
+	// still there to delete again. recursiveDelete on it would delete it also when they fail.
+	const deletes = own.map((ref) => writer.delete(ref));
+	await Promise.all([...deletes, writer.flush()]);
+	for (const below of await assignment.listCollections()) await db.recursiveDelete(below, writer);
+	await Promise.all([writer.delete(assignment), writer.close()]);
 	return deleted;
 }
 

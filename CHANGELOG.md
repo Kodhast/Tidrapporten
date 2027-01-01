@@ -3,6 +3,19 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
+## 2.12.1
+
+- En period som är skickad för en kommande vecka räknas inte i totalen på Idag förrän veckan kommer, så att
+  totalen stämmer med anställningens saldo.
+- Påminnelsen om rapporten kommer också när rapporten är upplåst och inte skickad igen.
+- En skickad rapport visar radernas namn som de var när den skickades, även om en rad bytt namn sedan dess.
+- Semester och annan frånvaro bredvid en sjukskrivning ger inget uppdrag mer än det har kvar av dagen, så
+  länge frånvaron ryms i de andra.
+- Återställ från fil startar inte en gammal timer i ett konto som redan har tid. I ett tomt konto kommer den
+  tillbaka som förut.
+- Går något fel när ett uppdrag raderas ligger uppdraget kvar, så att det går att radera igen.
+- Varningen om molnbudgeten försvinner när budgeten höjts.
+
 ## 2.12.0
 
 - Lägg till paus på Idag och Dagen (issue 210): välj Lunch, Ärende eller Paus och tiderna, också en dag utan

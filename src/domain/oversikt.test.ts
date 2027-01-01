@@ -290,6 +290,35 @@ describe('overview with receivers on the top level (ADR 0024)', () => {
 		expect(result.perAssignment[0]!.balance).toBe(hm('1:30'));
 	});
 
+	it('leaves a period sent for a later week out of the total while the employment runs', () => {
+		// Seen at the end of week 47, worked to the norm; week 48 is sent with 5 h over.
+		const days = (first: number, hours: string) =>
+			[0, 1, 2, 3, 4].map((i) => work(`2026-11-${first + i}`, '08:00', hours));
+		const terms = [{ from: '2026-11-16', scopePercent: 100, workdayMinutes: 480 }];
+		const at47 = (endDate: string | null) =>
+			overview(
+				periods({
+					employers: [employer({ terms, endDate })],
+					entries: [...days(16, '16:00'), ...days(23, '17:00')],
+					periodReports: [
+						receiverReport('2026-11-16', '2026-11-22', 'sent', {
+							byAssignment: { a1: hm('40:00') }
+						}),
+						receiverReport('2026-11-23', '2026-11-29', 'sent', {
+							byAssignment: { a1: hm('40:00') }
+						})
+					],
+					timer: null,
+					now: at('2026-11-22', '23:59')
+				})
+			);
+		const running = at47(null);
+		expect(running.employments[0]!.balance).toBe(0);
+		expect(running.total).toBe(0);
+		// An end that is still ahead is no end yet.
+		expect(at47('2026-12-31').total).toBe(0);
+	});
+
 	it('begins with this week before the receiver’s first sent report', () => {
 		expect(overview(periods({ periodReports: [] })).unsent).toBe(0);
 	});

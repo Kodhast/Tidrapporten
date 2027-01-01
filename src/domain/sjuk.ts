@@ -43,7 +43,7 @@ export const restOfDay = (
 
 /**
  * The minutes shared by the norms in whole quarters; what is left over goes to the one with the
- * largest norm, the first of equals. All to the first when none has a norm.
+ * largest norm, the first of equals (ADR 0025). All to the first when none has a norm.
  */
 export const shareByNorm = (minutes: Minutes, norms: readonly Minutes[]): Minutes[] => {
 	const total = norms.reduce((sum, n) => sum + n, 0);
@@ -52,6 +52,23 @@ export const shareByNorm = (minutes: Minutes, norms: readonly Minutes[]): Minute
 	);
 	const largest = norms.indexOf(Math.max(...norms));
 	shares[largest]! += minutes - shares.reduce((sum, s) => sum + s, 0);
+	return shares;
+};
+
+/**
+ * The minutes shared as shareByNorm does it, but none gets more than it has left while another has
+ * room: what is over goes on to the next. What no one has room for stays with the largest.
+ */
+export const shareWithin = (minutes: Minutes, rests: readonly Minutes[]): Minutes[] => {
+	const shares = shareByNorm(minutes, rests);
+	const largest = rests.indexOf(Math.max(...rests));
+	let over = Math.max(0, shares[largest]! - rests[largest]!);
+	rests.forEach((rest, i) => {
+		const moved = Math.min(over, Math.max(0, rest - shares[i]!));
+		shares[i]! += moved;
+		shares[largest]! -= moved;
+		over -= moved;
+	});
 	return shares;
 };
 
@@ -103,9 +120,7 @@ export const absenceInMinutes = ({
 	const rests = targets.map((a) => restOfDay([a], entries, date, freeDays));
 	const shares =
 		byRest && open.length > 0
-			? minutes === rests.reduce((sum, r) => sum + r, 0)
-				? rests
-				: shareByNorm(minutes, rests)
+			? shareWithin(minutes, rests)
 			: shareByNorm(
 					minutes,
 					targets.map((a) => normMinutes(a, date, freeDays))

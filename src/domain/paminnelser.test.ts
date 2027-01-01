@@ -293,6 +293,30 @@ describe('reminderNotice', () => {
 			);
 		});
 
+		it('reminds of a period that was unlocked and is not sent again', () => {
+			const unlocked = [receiverReport('2026-09-28', '2026-09-30', 'unlocked')];
+			expect(notice(withReceivers('2026-09-29', { periodReports: unlocked }))).toBeNull();
+			expect(notice(withReceivers('2026-09-30', { periodReports: unlocked }))?.body).toBe(
+				'1 mottagare väntar.'
+			);
+			// The next period's last workday reminds of the receiver once, also when that one is sent.
+			const next = receiverReport('2026-10-01', '2026-10-04', 'sent');
+			for (const periodReports of [unlocked, [...unlocked, next]]) {
+				expect(notice(withReceivers('2026-10-02', { periodReports }))?.body).toBe(
+					'1 mottagare väntar.'
+				);
+			}
+		});
+
+		it('does not remind ahead of an unlocked period that has not come yet', () => {
+			const periodReports = [
+				receiverReport('2026-09-28', '2026-09-30', 'sent'),
+				receiverReport('2026-10-01', '2026-10-04', 'unlocked')
+			];
+			expect(notice(withReceivers('2026-09-30', { periodReports }))).toBeNull();
+			expect(notice(withReceivers('2026-10-02', { periodReports }))).not.toBeNull();
+		});
+
 		it('follows the week for a receiver that does not break at the month’s end', () => {
 			const weekly = { scopedReceivers: [scopedReceiver({ breakAtMonthEnd: false })] };
 			expect(notice(withReceivers('2026-09-30', weekly))).toBeNull();
