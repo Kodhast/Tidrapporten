@@ -207,6 +207,9 @@ export function useStart(
 	const receivers = useReceivers(db, uid, assignmentIds);
 	const groups = timerCodeGroups(assignments, codes, today);
 	const { locks: reports, periodData } = useLocks(db, uid, weekReports, loadedAssignments, failed);
+	const locks = reports ?? [];
+	const stored = entries ?? [];
+	const free = freeDays && freeDaysByDate(freeDays);
 	// Until the timer, the assignments and their codes have come, nothing is offered: no empty
 	// state that is not true, and no start with the wrong code.
 	const loading =
@@ -215,8 +218,8 @@ export function useStart(
 		reports === null ||
 		entries === null ||
 		assignments.some((a) => codes[a.id] === undefined);
-	const front = frontCodes(groups, entries ?? [], startOfDay(addDays(today, -FRONT_DAYS)));
-	const next = picked && choiceNames(groups, picked) ? picked : startChoice(groups, entries ?? []);
+	const front = frontCodes(groups, stored, startOfDay(addDays(today, -FRONT_DAYS)));
+	const next = picked && choiceNames(groups, picked) ? picked : startChoice(groups, stored);
 
 	const write = (save: () => Promise<unknown>) => {
 		setProblem(null);
@@ -225,7 +228,7 @@ export function useStart(
 	};
 
 	const blocked = (running: Timer, end: UtcMillis) => {
-		if (!stopBlockedOffline(running, end, reports ?? [], online)) return false;
+		if (!stopBlockedOffline(running, end, locks, online)) return false;
 		setProblem('blocked');
 		return true;
 	};
@@ -248,7 +251,7 @@ export function useStart(
 				: { id: timerEntry(running, end).id, end: timerEnd(running, end) }
 		);
 		write(() =>
-			stopTimerAt(running, end, reports ?? []).catch((error: unknown) => {
+			stopTimerAt(running, end, locks).catch((error: unknown) => {
 				// A refused stop wrote no interval to change.
 				setStopped(null);
 				throw error;
@@ -259,7 +262,7 @@ export function useStart(
 	// A change in a sent week or period waits for the network, so that its log entry goes with it.
 	const sickBlocked = ({ timer: running, at, sick }: SickStop) => {
 		if (blocked(running, at)) return true;
-		if (online || !sick.some((e) => entryChange(null, e, reports ?? []).logged)) return false;
+		if (online || !sick.some((e) => entryChange(null, e, locks).logged)) return false;
 		setProblem('blocked');
 		return true;
 	};
@@ -268,9 +271,9 @@ export function useStart(
 	const goHomeSick = (running: Timer, chosen: Assignment, free: FreeDays, at: UtcMillis) => {
 		// The day the work began: a timer over midnight fills the day before, not the new one.
 		const date = dateOf(Math.min(running.start, at));
-		const own = employedTogether(chosen, employmentOf(reports ?? [], assignments));
+		const own = employedTogether(chosen, employmentOf(locks, assignments));
 		const worked = stopsWithoutEntry(running, at) ? [] : [timerEntry(running, at)];
-		const known = [...(entries ?? []), ...worked];
+		const known = [...stored, ...worked];
 		const sick = absenceInMinutes({
 			template: { subject: { kind: 'absence', absenceTypeId: SICK_TYPE_ID }, note: '' },
 			minutes: restOfDay(own, known, date, free),
@@ -287,7 +290,7 @@ export function useStart(
 		setPicked(null);
 		setStopped({ sick: stop });
 		write(() =>
-			stopSick(db, uid, stop, reports ?? [], timerMark).catch((error: unknown) => {
+			stopSick(db, uid, stop, locks, timerMark).catch((error: unknown) => {
 				// Nothing was written, so there is nothing to take back.
 				setStopped(null);
 				throw error;
@@ -297,13 +300,7 @@ export function useStart(
 
 	const start = (choice: CodeChoice) => {
 		setPicked(null);
-		write(() =>
-			startTimer(db, uid, {
-				assignmentId: choice.assignmentId,
-				subject: { kind: 'code', codeId: choice.codeId },
-				start: Date.now()
-			})
-		);
+		write(() => startTimer(db, uid, { ...codeOf(choice), start: Date.now() }));
 	};
 
 	const choose = (choice: CodeChoice, from: UtcMillis | null = null) => {
@@ -312,16 +309,7 @@ export function useStart(
 		if (isTimerForgotten(timer, Date.now())) return setDismissed(null);
 		const at = from ?? Date.now();
 		if (blocked(timer, at)) return;
-		write(() =>
-			switchTimer(
-				db,
-				uid,
-				timer,
-				{ assignmentId: choice.assignmentId, subject: { kind: 'code', codeId: choice.codeId } },
-				at,
-				reports ?? []
-			)
-		);
+		write(() => switchTimer(db, uid, timer, codeOf(choice), at, locks));
 	};
 
 	const canBeSick = (absenceTypes ?? []).some((t) => t.id === SICK_TYPE_ID && !t.archived);
@@ -342,7 +330,7 @@ export function useStart(
 	// The pause of its own the timer is in (a pause with an end, ADR 0022): shown at the top, not
 	// among the day's rows.
 	const currentBreak = timer && paused ? timerBreak(timer.start, pauses.breaks) : null;
-	const beforePause = timer && paused ? entryBefore(timer, entries ?? []) : null;
+	const beforePause = timer && paused ? entryBefore(timer, stored) : null;
 	const pauseFrom = openPause
 		? timer!.start
 		: beforePause?.time.kind === 'interval'
@@ -352,16 +340,16 @@ export function useStart(
 				: now;
 	// The sick leaves' days count as entries everywhere time is summed or shown (ADR 0025); what is
 	// written is worked out from the stored ones.
-	const sickContext = { assignments, freeDays: freeDaysByDate(freeDays ?? []) };
+	const sickContext = { assignments, freeDays: free ?? freeDaysByDate([]) };
 	const counted =
-		leaves !== null && freeDays !== null
-			? withSickLeaves(entries ?? [], leaves, sickContext, addDays(today, SICK_LEAVE_AHEAD))
-			: (entries ?? []);
+		leaves !== null && free
+			? withSickLeaves(stored, leaves, sickContext, addDays(today, SICK_LEAVE_AHEAD))
+			: stored;
 	const withTimer = [...counted, ...(runningEntry ? [runningEntry] : [])];
 	const known =
 		!loading &&
 		absenceTypes !== null &&
-		freeDays !== null &&
+		free !== null &&
 		leaves !== null &&
 		employers !== null &&
 		assignments.every((a) => receivers[a.id] !== undefined);
@@ -375,7 +363,7 @@ export function useStart(
 			reports: weekReports ?? [],
 			scopedReceivers: periodData?.receivers,
 			periodReports: periodData?.reports,
-			freeDays: freeDaysByDate(freeDays),
+			freeDays: free,
 			countings: absenceCountings(absenceTypes),
 			timer: timer ?? null,
 			now
@@ -452,10 +440,7 @@ export function useStart(
 				describe: (entry) => entryName(entry, assignments, codes, absenceTypes ?? []),
 				accent: (entry) => `accent-kod-${colourOf(entry)}`
 			};
-	const chipColour = timer
-		? colourOf(timer)
-		: next &&
-			colourOf({ assignmentId: next.assignmentId, subject: { kind: 'code', codeId: next.codeId } });
+	const chipColour = timer ? colourOf(timer) : next && colourOf(codeOf(next));
 
 	// The shortcut does what the main button would do, once: it is marked done, so that neither a
 	// rerender, StrictMode's second effect run nor a new sign-in in the same tab does it again. A forgotten timer is not stopped; its question shows as on any start. A
@@ -471,9 +456,7 @@ export function useStart(
 		shortcut.done();
 		let save: (() => Promise<unknown>) | null = null;
 		if (action === 'starta' && !timer && next) {
-			const { assignmentId, codeId } = next;
-			save = () =>
-				startTimer(db, uid, { assignmentId, subject: { kind: 'code', codeId }, start: at });
+			save = () => startTimer(db, uid, { ...codeOf(next), start: at });
 		}
 		if (action === 'stoppa' && timer && (isOpenPause(timer) || !isTimerForgotten(timer, at))) {
 			save = () =>
@@ -483,8 +466,7 @@ export function useStart(
 		}
 		// The timer notice's buttons (issue 169): what the pause's Tillbaka and the Lunch button do.
 		if (action === 'tillbaka' && timer && isPaused(timer, at)) {
-			const back = Math.max(at, timer.pausedSince ?? 0);
-			save = () => moveTimerStart(db, uid, timer, back, currentBreak, timerMark);
+			save = () => moveTimerStart(db, uid, timer, backAt(timer, at), currentBreak, timerMark);
 		}
 		if (action === 'lunch' && timer && !isPaused(timer, at) && !isTimerForgotten(timer, at)) {
 			// Outside lunchtime the sheet asks when, opened after the effect like a write's result.
@@ -496,6 +478,7 @@ export function useStart(
 	}, [db, uid, shortcut, loading, timer, next, reports, online, currentBreak, timerMark]);
 
 	const code = names?.code ?? '';
+	const timerName = names ? [names.assignment, names.code].filter(Boolean).join(' · ') : '';
 	const pauseArc =
 		timer && paused
 			? spanArc(
@@ -513,13 +496,13 @@ export function useStart(
 		const at = Date.now();
 		if (!pausesAtOnce(kind, at)) return setPausing(kind);
 		if (blocked(running, at)) return;
-		write(() => startOpenPause(db, uid, running, kind, at, reports ?? []));
+		write(() => startOpenPause(db, uid, running, kind, at, locks));
 	};
 
 	const sheetInput = {
 		db,
 		uid,
-		reports: reports ?? [],
+		reports: locks,
 		online,
 		write
 	};
@@ -542,7 +525,7 @@ export function useStart(
 			// The code of the interval before the gap, as the day view does.
 			startChoice(
 				groups,
-				(entries ?? []).filter((e) => e.time.kind === 'interval' && e.time.end <= gap.start)
+				stored.filter((e) => e.time.kind === 'interval' && e.time.end <= gap.start)
 			),
 			true
 		);
@@ -557,7 +540,7 @@ export function useStart(
 		...sheetInput,
 		describe: (entry) => entryName(entry, assignments, codes, absenceTypes ?? []),
 		timer: timer ?? null,
-		entries: entries ?? [],
+		entries: stored,
 		day: pauseDay,
 		timerBreak: currentBreak
 	});
@@ -628,8 +611,8 @@ export function useStart(
 				}
 				onAddPause={dayPauses?.date === today ? addPause.open : null}
 				onSick={
-					timer && !forgotten && timerAssignment && freeDays && canBeSick
-						? () => goHomeSick(timer, timerAssignment, freeDaysByDate(freeDays), Date.now())
+					timer && !forgotten && timerAssignment && free && canBeSick
+						? () => goHomeSick(timer, timerAssignment, free, Date.now())
 						: null
 				}
 				stopped={
@@ -643,14 +626,14 @@ export function useStart(
 										const { sick } = stopped;
 										if (sickBlocked(sick)) return;
 										setStopped(null);
-										write(() => undoStopSick(db, uid, sick, reports ?? []));
+										write(() => undoStopSick(db, uid, sick, locks));
 									}
 								}
 							: {
 									text: `Timern stoppad ${clockOf(stopped.end)}`,
 									action: 'Ändra sluttid',
 									onAction: () => {
-										const entry = (entries ?? []).find((e) => e.id === stopped.id);
+										const entry = stored.find((e) => e.id === stopped.id);
 										setStopped(null);
 										if (entry) intervalSheet.open(today, entry);
 									}
@@ -676,14 +659,13 @@ export function useStart(
 								counting: openPause,
 								arc: pauseArc,
 								online,
-								// Not before where the pause began, which a press in the timer's first minute puts ahead.
 								onResume: () =>
 									write(() =>
 										moveTimerStart(
 											db,
 											uid,
 											timer,
-											Math.max(Date.now(), timer.pausedSince ?? 0),
+											backAt(timer, Date.now()),
 											currentBreak,
 											timerMark
 										)
@@ -713,16 +695,14 @@ export function useStart(
 										beforePause,
 										from,
 										until,
-										reports ?? [],
+										locks,
 										currentBreak,
 										timerMark
 									)
 								)
 							}
 							onDelete={
-								pauseSplit(timer, entries ?? [])
-									? () => radera.ask({ kind: 'timerPause' })
-									: undefined
+								pauseSplit(timer, stored) ? () => radera.ask({ kind: 'timerPause' }) : undefined
 							}
 							onClose={() => setPausing(null)}
 						/>
@@ -738,7 +718,7 @@ export function useStart(
 								const kind = pausing;
 								const marked =
 									dateOf(pause.from) === today ? markedDay(todays, pauses, today, null) : null;
-								write(() => pauseTimer(db, uid, timer, pause, kind, reports ?? [], marked));
+								write(() => pauseTimer(db, uid, timer, pause, kind, locks, marked));
 							}}
 							onClose={() => setPausing(null)}
 						/>
@@ -746,9 +726,9 @@ export function useStart(
 						<AndraStart
 							timer={timer}
 							now={now}
-							name={names ? [names.assignment, names.code].filter(Boolean).join(' · ') : ''}
-							suggestion={suggestStart(timer, entries ?? [])}
-							entries={entries ?? []}
+							name={timerName}
+							suggestion={suggestStart(timer, stored)}
+							entries={stored}
 							online={online}
 							onSave={(start) => write(() => moveTimerStart(db, uid, timer, start))}
 							onClose={() => setMoving(null)}
@@ -779,7 +759,7 @@ export function useStart(
 									onDismiss: () => setDismissed(timer.start)
 								}
 							: {
-									name: names ? [names.assignment, names.code].filter(Boolean).join(' · ') : '',
+									name: timerName,
 									suggestion: timerAssignment
 										? suggestTimerEnd(timer, timerAssignment, now)
 										: Math.min(timer.start + workday * MINUTE, now),
@@ -793,6 +773,18 @@ export function useStart(
 		)
 	};
 }
+
+/** The choice as the timer stores it. */
+const codeOf = ({ assignmentId, codeId }: CodeChoice): Pick<Timer, 'assignmentId' | 'subject'> => ({
+	assignmentId,
+	subject: { kind: 'code', codeId }
+});
+
+/**
+ * When the timer goes on after a pause ended at `at`: not before where the pause began, which a
+ * press in the timer's first minute puts ahead.
+ */
+const backAt = (timer: Timer, at: UtcMillis): UtcMillis => Math.max(at, timer.pausedSince ?? 0);
 
 /** What going home sick did: "Timern stoppad, 5 h sjuk". */
 const sickNotice = ({ sick }: SickStop): string => {

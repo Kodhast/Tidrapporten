@@ -227,7 +227,7 @@ export const saveEntries = async (
 ): Promise<void> => {
 	const batch = writeBatch(db);
 	for (const [before, after] of changes) writeEntry(db, uid, batch, before, after, reports, reason);
-	if (pause) writePause(db, uid, batch, pause);
+	writePause(db, uid, batch, pause);
 	await batch.commit();
 };
 
@@ -249,8 +249,9 @@ export interface PauseWrite {
 	marked?: MarkedDay | null;
 }
 
-/** Puts a pause's change, and the end of the day's mark, into the batch or transaction. */
-const writePause = (db: Firestore, uid: Id, writes: Writes, change: PauseWrite): void => {
+/** Puts a pause's change, if any, and the end of the day's mark, into the batch or transaction. */
+const writePause = (db: Firestore, uid: Id, writes: Writes, change: PauseWrite | null): void => {
+	if (!change) return;
 	const { before, after, marked } = change;
 	const ref = (id: Id) => userDoc(db, uid, userPath('breaks', id));
 	// A pause from the timer is named by its start, so a moved start is a new document. Two devices
@@ -420,31 +421,18 @@ const addTimerEntry = (
 	note = ''
 ): Entry => {
 	const entry = timerEntry(timer, end, note);
-	batch.set(userDoc(db, uid, userPath('entries', entry.id)), {
-		...entryCodec.toData(entry),
-		...createMeta()
-	});
-	const change = entryChange(null, entry, reports);
-	if (change.logged) {
-		batch.set(
-			doc(collection(db, 'users', uid, 'changeLog')),
-			logData({
-				path: userPath('entries', entry.id),
-				action: 'create',
-				week: change.week,
-				...change.period,
-				before: null,
-				after: entryCodec.toData(entry),
-				reason: ''
-			})
-		);
-	}
+	writeEntry(db, uid, batch, null, entry, reports);
 	return entry;
 };
 
 const timerPath = userPath('state', 'timer');
 
 const MINUTE = 60_000;
+
+/** Puts the running timer's new state into the batch or transaction. */
+const updateTimer = (db: Firestore, uid: Id, writes: Writes, timer: Timer): void => {
+	writes.update(userDoc(db, uid, timerPath), { ...timerCodec.toData(timer), ...updateMeta() });
+};
 
 /**
  * Starts the timer. A plain write, so it works offline and syncs later. When another device has
@@ -493,8 +481,7 @@ export const stopPausedTimer = async (
 ): Promise<void> => {
 	const batch = writeBatch(db);
 	batch.delete(userDoc(db, uid, timerPath));
-	const pause = endedPause(timer, at, current);
-	if (pause) writePause(db, uid, batch, { ...pause, marked });
+	writePause(db, uid, batch, endedPause(timer, at, current, marked));
 	await batch.commit();
 };
 
@@ -523,8 +510,7 @@ export const stopSick = async (
 ): Promise<void> => {
 	const batch = writeBatch(db);
 	if (stopsWithoutEntry(timer, at)) {
-		const pause = endedPause(timer, at, current);
-		if (pause) writePause(db, uid, batch, { ...pause, marked });
+		writePause(db, uid, batch, endedPause(timer, at, current, marked));
 	} else {
 		addTimerEntry(db, uid, batch, timer, at, reports);
 	}
@@ -563,7 +549,12 @@ export const undoStopSick = async (
  * where it began, a pause with an end that comes later is cut at `at`. Null when nothing changes,
  * or when an open pause would be shorter than a minute.
  */
-const endedPause = (timer: Timer, at: UtcMillis, current: Break | null): PauseWrite | null => {
+const endedPause = (
+	timer: Timer,
+	at: UtcMillis,
+	current: Break | null,
+	marked: MarkedDay | null = null
+): PauseWrite | null => {
 	const since = timer.pausedSince;
 	if (since !== undefined && since !== null) {
 		if (at < since + MINUTE) return null;
@@ -574,10 +565,10 @@ const endedPause = (timer: Timer, at: UtcMillis, current: Break | null): PauseWr
 			end: Math.min(at, startOfDay(addDays(dateOf(since), 1))),
 			kind: timer.pauseKind ?? 'other'
 		};
-		return { before: null, after };
+		return { before: null, after, marked };
 	}
 	if (!current || at >= current.end) return null;
-	return { before: current, after: at > current.start ? { ...current, end: at } : null };
+	return { before: current, after: at > current.start ? { ...current, end: at } : null, marked };
 };
 
 /**
@@ -598,7 +589,7 @@ export const pauseTimer = async (
 	const batch = writeBatch(db);
 	addTimerEntry(db, uid, batch, timer, pause.from, reports);
 	const next: Timer = { ...timer, start: pause.until };
-	batch.update(userDoc(db, uid, timerPath), { ...timerCodec.toData(next), ...updateMeta() });
+	updateTimer(db, uid, batch, next);
 	const after: Break = { id: timerBreakId(pause.from), start: pause.from, end: pause.until, kind };
 	writePause(db, uid, batch, { before: null, after, marked });
 	await batch.commit();
@@ -627,10 +618,7 @@ export const switchTimer = async (
 		addTimerEntry(db, uid, batch, timer, at, reports);
 		nextTimer = { ...next, start: timerEnd(timer, at) };
 	}
-	batch.update(userDoc(db, uid, timerPath), {
-		...timerCodec.toData(nextTimer),
-		...updateMeta()
-	});
+	updateTimer(db, uid, batch, nextTimer);
 	await batch.commit();
 	return nextTimer;
 };
@@ -653,16 +641,15 @@ const withTimer = (
 	db: Firestore,
 	uid: Id,
 	timer: Timer,
-	change: (transaction: Transaction, ref: DocumentReference) => void
+	change: (transaction: Transaction) => void
 ) =>
 	runTransaction(db, async (transaction) => {
-		const ref = userDoc(db, uid, timerPath);
-		const stored = await transaction.get(ref);
+		const stored = await transaction.get(userDoc(db, uid, timerPath));
 		const current = stored.exists() ? timerCodec.fromData(stored.id, stored.data()) : null;
 		if (!sameTimer(current, timer)) {
 			throw new TimerChangedError('The timer changed on another device');
 		}
-		change(transaction, ref);
+		change(transaction);
 	});
 
 /**
@@ -681,25 +668,26 @@ export const moveTimerStart = (
 	current: Break | null = null,
 	marked: MarkedDay | null = null
 ) =>
-	withTimer(db, uid, timer, (transaction, ref) => {
-		transaction.update(ref, {
-			...timerCodec.toData({ ...timer, start, pausedSince: null }),
-			...updateMeta()
-		});
-		const pause = movedPauseEnd(timer, start, current);
-		if (pause) writePause(db, uid, transaction, { ...pause, marked });
+	withTimer(db, uid, timer, (transaction) => {
+		updateTimer(db, uid, transaction, { ...timer, start, pausedSince: null });
+		writePause(db, uid, transaction, movedPauseEnd(timer, start, current, marked));
 	});
 
 /** The pause's change when the timer starts again at `start` (see moveTimerStart). */
 const movedPauseEnd = (
 	timer: Timer,
 	start: UtcMillis,
-	current: Break | null
+	current: Break | null,
+	marked: MarkedDay | null
 ): PauseWrite | null => {
-	const opened = endedPause(timer, start, null);
+	const opened = endedPause(timer, start, null, marked);
 	if (opened) return opened;
 	if (!current || current.end === start) return null;
-	return { before: current, after: start > current.start ? { ...current, end: start } : null };
+	return {
+		before: current,
+		after: start > current.start ? { ...current, end: start } : null,
+		marked
+	};
 };
 
 /**
@@ -720,7 +708,7 @@ export const startOpenPause = async (
 	const batch = writeBatch(db);
 	addTimerEntry(db, uid, batch, timer, from, reports);
 	const next: Timer = { ...timer, start: from, pausedSince: from, pauseKind: kind };
-	batch.update(userDoc(db, uid, timerPath), { ...timerCodec.toData(next), ...updateMeta() });
+	updateTimer(db, uid, batch, next);
 	await batch.commit();
 	return next;
 };
@@ -743,7 +731,7 @@ export const savePause = (
 	current: Break | null = null,
 	marked: MarkedDay | null = null
 ) =>
-	withTimer(db, uid, timer, (transaction, ref) => {
+	withTimer(db, uid, timer, (transaction) => {
 		if (before?.time.kind === 'interval' && before.time.end !== from) {
 			const moved: Entry = { ...before, time: { ...before.time, end: from } };
 			writeEntry(db, uid, transaction, before, moved, reports);
@@ -754,7 +742,7 @@ export const savePause = (
 			until === null
 				? { ...timer, start: from, pausedSince: from, pauseKind: openKind }
 				: { ...timer, start: until, pausedSince: null };
-		transaction.update(ref, { ...timerCodec.toData(next), ...updateMeta() });
+		updateTimer(db, uid, transaction, next);
 		const after: Break | null =
 			until === null ? null : { id: timerBreakId(from), start: from, end: until, kind };
 		if (current || after) writePause(db, uid, transaction, { before: current, after, marked });
@@ -777,7 +765,7 @@ export const deleteTimerPause = (
 	/** The pause of its own the timer is in, which goes too (ADR 0022). */
 	current: Break | null = null
 ) =>
-	withTimer(db, uid, timer, (transaction, ref) => {
+	withTimer(db, uid, timer, (transaction) => {
 		if (before.time.kind !== 'interval') throw new Error('A pause follows an interval');
 		writeEntry(db, uid, transaction, before, null, reports, reason);
 		if (current) writePause(db, uid, transaction, { before: current, after: null });
@@ -786,7 +774,7 @@ export const deleteTimerPause = (
 			start: before.time.start,
 			pausedSince: null
 		};
-		transaction.update(ref, { ...timerCodec.toData(next), ...updateMeta() });
+		updateTimer(db, uid, transaction, next);
 	});
 
 /**
@@ -812,13 +800,10 @@ export const movePause = async (
 	}
 	const movedBefore: Entry = { ...before, time: { ...before.time, end: from } };
 	if (timer && after.id === timerEntryId(timer)) {
-		await withTimer(db, uid, timer, (transaction, ref) => {
+		await withTimer(db, uid, timer, (transaction) => {
 			writeEntry(db, uid, transaction, before, movedBefore, reports, reason);
-			transaction.update(ref, {
-				...timerCodec.toData({ ...timer, start: until, pausedSince: null }),
-				...updateMeta()
-			});
-			if (pause) writePause(db, uid, transaction, pause);
+			updateTimer(db, uid, transaction, { ...timer, start: until, pausedSince: null });
+			writePause(db, uid, transaction, pause);
 		});
 		return;
 	}
@@ -826,6 +811,6 @@ export const movePause = async (
 	writeEntry(db, uid, batch, before, movedBefore, reports, reason);
 	const movedAfter: Entry = { ...after, time: { ...after.time, start: until } };
 	writeEntry(db, uid, batch, after, movedAfter, reports, reason);
-	if (pause) writePause(db, uid, batch, pause);
+	writePause(db, uid, batch, pause);
 	await batch.commit();
 };
