@@ -299,10 +299,13 @@ describe('reminderNotice', () => {
 			expect(notice(withReceivers('2026-09-30', { periodReports: unlocked }))?.body).toBe(
 				'1 mottagare väntar.'
 			);
-			// The next period's last workday reminds of the receiver once, not once per period.
-			expect(notice(withReceivers('2026-10-02', { periodReports: unlocked }))?.body).toBe(
-				'1 mottagare väntar.'
-			);
+			// The next period's last workday reminds of the receiver once, also when that one is sent.
+			const next = receiverReport('2026-10-01', '2026-10-04', 'sent');
+			for (const periodReports of [unlocked, [...unlocked, next]]) {
+				expect(notice(withReceivers('2026-10-02', { periodReports }))?.body).toBe(
+					'1 mottagare väntar.'
+				);
+			}
 		});
 
 		it('follows the week for a receiver that does not break at the month’s end', () => {

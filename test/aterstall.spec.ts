@@ -110,19 +110,42 @@ describe('restoreMissing', () => {
 	});
 
 	it.each([
-		['its entry', 'entries'],
-		['its pause', 'breaks']
-	])('does not bring back a timer that has been stopped since: %s is there', async (_, where) => {
-		const start = new Time(1_795_000_000, 0);
-		const stopped = `users/testperson-1/${where}/timer-${start.toMillis()}`;
-		const { docs, effects } = database({ [stopped]: { n: 1 } });
+		['its own entry', `entries/timer-1795000000000`],
+		// Its start was moved, or it was stopped in a pause: nothing is named by its start.
+		['other time', 'entries/e0'],
+		['a pause', 'breaks/p0']
+	])('does not bring back a timer where the account still has time: %s', async (_, there) => {
+		const { docs, effects } = database({ [`users/testperson-1/${there}`]: { n: 1 } });
 		const result = await restoreMissing(
 			'testperson-1',
-			file({ 'entries/e1': { n: 1 }, 'state/timer': { start }, 'state/settings': { n: 1 } }),
+			file({
+				'entries/e0': { n: 1 },
+				'entries/e1': { n: 1 },
+				'breaks/p0': { n: 1 },
+				'state/timer': { start: new Time(1_795_000_000, 0) }
+			}),
 			effects
 		);
-		expect(result).toEqual({ restored: 2, existed: 1 });
+		expect(result.restored).toBe(there.includes('timer') ? 3 : 2);
+		expect(docs.has('users/testperson-1/entries/e1')).toBe(true);
 		expect(docs.has('users/testperson-1/state/timer')).toBe(false);
+	});
+
+	it('puts the timer in the first batch, so that a second try finds it', async () => {
+		const { docs, effects } = database();
+		const many = Object.fromEntries(
+			Array.from({ length: 600 }, (_, i) => [`entries/e${i}`, { n: i }])
+		);
+		const input = file({ ...many, 'state/timer': { start: new Time(1_795_000_000, 0) } });
+		const create = effects.create;
+		effects.create = async (uid, documents, entry) => {
+			if (docs.size > 0) throw new Error('nätet');
+			await create(uid, documents, entry);
+		};
+		await expect(restoreMissing('testperson-1', input, effects)).rejects.toThrow('nätet');
+		effects.create = create;
+		await restoreMissing('testperson-1', input, effects);
+		expect(docs.size).toBe(601);
 	});
 
 	it('restores a running timer that has no entry, as to an empty account', async () => {

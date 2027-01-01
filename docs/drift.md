@@ -258,7 +258,7 @@ Cloud Billing ──(var 20–30 min)──▶ Pub/Sub-ämnet budget (drift)
 - **`tidrapporten-budget`** har bara rollen Cloud Datastore User.
 - **Fördröjning:** budgetdatan kommer flera timmar sent (Google: ibland över ett dygn).
 - Banderollen visas från 90 % så länge `month` i dokumentet är innevarande månad i svensk tid.
-  Funktionen skriver inget under 90 %, så ett gammalt dokument blir liggande men syns inte.
+  Under 90 % skriver funktionen bara när dokumentet fortfarande varnar, som när budgeten höjts.
 
 **Loggar** (beslut 0008): `budget: statusen kunde inte skrivas` och `budget: okänt meddelande`
 (error). Meddelanden under 90 % loggas inte.

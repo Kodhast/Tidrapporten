@@ -74,22 +74,28 @@ describe('emptyAccount', () => {
 });
 
 describe('deleteAssignment', () => {
-	it('keeps the assignment when an entry is not deleted, so that it can be run again', async () => {
-		await seed(ME);
-		const writer = db().bulkWriter();
-		const real = writer.delete.bind(writer);
-		vi.spyOn(writer, 'delete').mockImplementation((ref, ...rest) =>
-			ref.path.endsWith('/entries/e1')
-				? Promise.reject(new Error('UNAVAILABLE'))
-				: real(ref, ...rest)
-		);
-		const made = vi.spyOn(db(), 'bulkWriter').mockReturnValueOnce(writer);
-		await expect(deleteAssignment(ME, 'a1')).rejects.toThrow('UNAVAILABLE');
-		made.mockRestore();
-		expect(await paths(ME)).toEqual(expect.arrayContaining(['assignments/a1', 'entries/e1']));
-		await deleteAssignment(ME, 'a1');
-		expect(await paths(ME)).not.toContain('entries/e1');
-	});
+	it.each([
+		['an entry', 'entries/e1'],
+		['a code', 'assignments/a1/codes/c1']
+	])(
+		'keeps the assignment when %s is not deleted, so that it can be run again',
+		async (_, path) => {
+			await seed(ME);
+			const writer = db().bulkWriter();
+			const real = writer.delete.bind(writer);
+			vi.spyOn(writer, 'delete').mockImplementation((ref, ...rest) =>
+				ref.path.endsWith(`/${path}`)
+					? Promise.reject(new Error('UNAVAILABLE'))
+					: real(ref, ...rest)
+			);
+			const made = vi.spyOn(db(), 'bulkWriter').mockReturnValueOnce(writer);
+			await expect(deleteAssignment(ME, 'a1')).rejects.toThrow();
+			made.mockRestore();
+			expect(await paths(ME)).toEqual(expect.arrayContaining(['assignments/a1', path]));
+			await deleteAssignment(ME, 'a1');
+			expect(await paths(ME)).not.toContain(path);
+		}
+	);
 
 	it("deletes the assignment's own documents and logs it", async () => {
 		await seed(ME);

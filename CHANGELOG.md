@@ -9,8 +9,10 @@ Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör �
   totalen stämmer med anställningens saldo.
 - Påminnelsen om rapporten kommer också när rapporten är upplåst och inte skickad igen.
 - En skickad rapport visar radernas namn som de var när den skickades, även om en rad bytt namn sedan dess.
-- Frånvaro som delas mellan flera uppdrag ger inget uppdrag mer än dess norm, så länge den ryms i de andra.
-- Återställ från fil startar inte en timer som har stoppats sedan filen sparades.
+- Semester och annan frånvaro bredvid en sjukskrivning ger inget uppdrag mer än det har kvar av dagen, så
+  länge frånvaron ryms i de andra.
+- Återställ från fil startar inte en gammal timer i ett konto som redan har tid. I ett tomt konto kommer den
+  tillbaka som förut.
 - Går något fel när ett uppdrag raderas ligger uppdraget kvar, så att det går att radera igen.
 - Varningen om molnbudgeten försvinner när budgeten höjts.
 

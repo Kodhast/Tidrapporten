@@ -61,8 +61,7 @@ klockslag: den överlappar inget och ger ingen lucka.
 
 **Gå hem sjuk** (`sjuk.ts`): sjuktiden = dagens norm över arbetsgivarens uppdrag − all tid som redan
 ligger på dagen, också komptid, minst 0. Den är på minuten, så att flexen blir 0. Den delas mellan
-uppdragen efter deras norm i hela kvartar, och resten går till det med störst norm,
-högst upp till normen, sedan till nästa (`shareByNorm`);
+uppdragen efter deras norm i hela kvartar, och resten går till det med störst norm (`shareByNorm`);
 ett uppdrag vars norm redan är fylld den dagen får ingen. Går timern över midnatt fylls dagen den
 startade.
 Exempel: arbete 08:00–11:00 av 8 h ger 5 h sjuk; 4:53 över två uppdrag på 50 % ger 2:38 och 2:15.
@@ -78,7 +77,8 @@ skrivs räknas på de sparade (`storedOnly`).
 - Annan frånvaro bredvid sjuktiden (`leaveEffects` i `sjukplats.ts`, beslut 0027) ändras lika mycket som
   sjuktiden: heldag semester och ny sjuktid 2 h ger 6 h semester, en höjning till 4 h sjuk ger 4 h, och
   utan sjukskrivning blir den heldag igen. Dagens tid är oförändrad. Ny frånvaro resten av dagen räknas
-  med `partSickOn` och `restOfDay` på poster där sjukskrivningen är med.
+  med `partSickOn` och `restOfDay` på poster där sjukskrivningen är med, och delas så att inget uppdrag får mer än
+  det har kvar medan ett annat har plats (`shareWithin`).
 - Arbete utöver schemat (`overSchedule`): sjuk 4 h och arbete 5 h av 8 h ger +1 h i flexen och en
   varning. Annan frånvaro räknas också bort: sjuk 2 h, semester 6 h och arbete 1 h ger 1 h.
 - Arbetstiden på Idag (`sickDay` i `sjukdag.ts`): normen minus all frånvaro. 8 h med 2 h sjuk ger 6 h; efter
