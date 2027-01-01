@@ -2022,6 +2022,30 @@ describe('the settings’ writes pass the rules (issue 17)', () => {
 		expect(await logCount(db)).toBe(1);
 	});
 
+	it('gives one set of default absence types from two devices, and a deleted one stays gone', async () => {
+		const db = owner();
+		const results = await Promise.allSettled([
+			ensureDefaultAbsenceTypes(db, OWNER),
+			ensureDefaultAbsenceTypes(owner(), OWNER)
+		]);
+		// The second one either reads the first one's set or is denied when it commits, since its
+		// create is an update by then. It writes nothing in both cases.
+		const outcomes = results.map((r) =>
+			r.status === 'fulfilled' ? r.value : (r.reason as { code: string }).code
+		);
+		expect(outcomes).toContain(6);
+		expect([0, 'permission-denied']).toContain(outcomes.find((o) => o !== 6));
+		const ids = async () =>
+			(await getDocs(collection(db, 'users', OWNER, 'absenceTypes'))).docs.map((d) => d.id);
+		expect(await ids()).toHaveLength(6);
+
+		await env.withSecurityRulesDisabled(async (admin) => {
+			await deleteDoc(doc(admin.firestore(), 'users', OWNER, 'absenceTypes', 'banktid'));
+		});
+		await expect(ensureDefaultAbsenceTypes(db, OWNER)).resolves.toBe(0);
+		expect(await ids()).not.toContain('banktid');
+	});
+
 	it('saveFreeDay creates, renames, moves and removes a day, logging each', async () => {
 		const db = owner();
 		const day = { date: '2027-05-07', free: true, name: 'Klämdag' };

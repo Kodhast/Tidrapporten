@@ -419,8 +419,9 @@ export const saveFreeDay = (
 	});
 
 /**
- * Creates the default absence types that are missing, by their fixed ids, so that the first
- * sign-in on two devices gives one set. A type the owner renamed is kept as it is.
+ * Creates the default absence types in an account that has none of them, by their fixed ids, so
+ * that the first sign-in on two devices gives one set. With any of them left nothing is written:
+ * a missing one is one the owner deleted (issue 219).
  */
 export const ensureDefaultAbsenceTypes = (db: Firestore, uid: Id): Promise<number> =>
 	runTransaction(db, async (tx) => {
@@ -428,11 +429,9 @@ export const ensureDefaultAbsenceTypes = (db: Firestore, uid: Id): Promise<numbe
 			userDoc(db, uid, userPath(absenceTypesPath, t.id))
 		);
 		const snapshots = await Promise.all(refs.map((ref) => tx.get(ref)));
-		let created = 0;
-		snapshots.forEach((snapshot, i) => {
-			if (snapshot.exists()) return;
-			tx.set(refs[i]!, { ...absenceTypeCodec.toData(DEFAULT_ABSENCE_TYPES[i]!), ...createMeta() });
-			created += 1;
-		});
-		return created;
+		if (snapshots.some((snapshot) => snapshot.exists())) return 0;
+		refs.forEach((ref, i) =>
+			tx.set(ref, { ...absenceTypeCodec.toData(DEFAULT_ABSENCE_TYPES[i]!), ...createMeta() })
+		);
+		return refs.length;
 	});
