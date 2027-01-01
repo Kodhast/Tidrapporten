@@ -178,14 +178,21 @@ describe('saveFreeDay', () => {
 });
 
 describe('ensureDefaultAbsenceTypes', () => {
-	it('creates only the default types that are missing', async () => {
-		recorded.existing = new Set([`${U}/absenceTypes/semester`, `${U}/absenceTypes/komptid`]);
-		expect(await ensureDefaultAbsenceTypes(db, 'testperson-1')).toBe(4);
+	it('creates all six in an account without any', async () => {
+		expect(await ensureDefaultAbsenceTypes(db, 'testperson-1')).toBe(6);
 		expect(paths()).toEqual([
+			'set absenceTypes/semester',
 			'set absenceTypes/sjukdom',
 			'set absenceTypes/tjanstledighet',
 			'set absenceTypes/banktid',
+			'set absenceTypes/komptid',
 			'set absenceTypes/utbildning'
 		]);
+	});
+
+	it('writes nothing when one is left, so that a deleted type stays deleted', async () => {
+		recorded.existing = new Set([`${U}/absenceTypes/utbildning`]);
+		expect(await ensureDefaultAbsenceTypes(db, 'testperson-1')).toBe(0);
+		expect(paths()).toEqual([]);
 	});
 });

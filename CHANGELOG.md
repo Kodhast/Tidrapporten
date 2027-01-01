@@ -21,6 +21,7 @@ Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör �
   vecka utan kunduppdrag. En lång dag på ett deltidsuppdrag kommer med på samma sätt.
 - Underlag visar ändringarna i en skickad period (issue 218): upplåsningen med skälet, det som ändrats och den
   nya sändningen, i varje vecka som perioden rör.
+- En raderad frånvarotyp kommer inte tillbaka när appen startas om (issue 219).
 
 ## 2.12.0
 
