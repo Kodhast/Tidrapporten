@@ -26,6 +26,8 @@ const database = (initial: Record<string, object> = {}) => {
 	const effects: RestoreEffects = {
 		makeTime: (s, n) => new Time(s, n),
 		existing: async (uid, paths) => new Set(paths.filter((p) => docs.has(`users/${uid}/${p}`))),
+		hasTime: async (uid) =>
+			[...docs.keys()].some((p) => /^(entries|breaks)\//.test(p.replace(`users/${uid}/`, ''))),
 		create: async (uid, documents, entry) => {
 			for (const { path } of documents) {
 				if (docs.has(`users/${uid}/${path}`)) throw new Error(`exists: users/${uid}/${path}`);
@@ -110,9 +112,8 @@ describe('restoreMissing', () => {
 	});
 
 	it.each([
-		['its own entry', `entries/timer-1795000000000`],
-		// Its start was moved, or it was stopped in a pause: nothing is named by its start.
-		['other time', 'entries/e0'],
+		['an entry in the file', 'entries/e0'],
+		['an entry made after the export', 'entries/timer-1795000000000'],
 		['a pause', 'breaks/p0']
 	])('does not bring back a timer where the account still has time: %s', async (_, there) => {
 		const { docs, effects } = database({ [`users/testperson-1/${there}`]: { n: 1 } });

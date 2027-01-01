@@ -212,7 +212,8 @@ const dueToday = (data: ReminderData, today: IsoDate): number => {
 		const closed = own.find((r) => r.from <= today && today <= r.to);
 		const period = closed ?? openPeriods(receiver, reports, today).at(-1);
 		if (!period || periodDates(addDays(today, 1), period.to).some(works)) continue;
-		if (closed?.status !== 'sent' || own.some((r) => r.status === 'unlocked')) count += 1;
+		if (closed?.status !== 'sent' || own.some((r) => r.status === 'unlocked' && r.from <= today))
+			count += 1;
 	}
 	return count;
 };

@@ -308,6 +308,15 @@ describe('reminderNotice', () => {
 			}
 		});
 
+		it('does not remind ahead of an unlocked period that has not come yet', () => {
+			const periodReports = [
+				receiverReport('2026-09-28', '2026-09-30', 'sent'),
+				receiverReport('2026-10-01', '2026-10-04', 'unlocked')
+			];
+			expect(notice(withReceivers('2026-09-30', { periodReports }))).toBeNull();
+			expect(notice(withReceivers('2026-10-02', { periodReports }))).not.toBeNull();
+		});
+
 		it('follows the week for a receiver that does not break at the month’s end', () => {
 			const weekly = { scopedReceivers: [scopedReceiver({ breakAtMonthEnd: false })] };
 			expect(notice(withReceivers('2026-09-30', weekly))).toBeNull();

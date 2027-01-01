@@ -1,11 +1,10 @@
 // The restore from a JSON export (issue 57). The app sends the file; the function writes, for the
 // signed-in user only, the documents of the file that do not exist, with their times exact (the
 // rules let the app itself write times only as the server's now). Nothing is overwritten and
-// nothing is deleted (Mats 2026-11-26: "Lägg tillbaka det som saknas"). The timer comes
-// back only with the time: in an account that still has some it has been stopped since. Each batch carries its own
-// changeLog entry with the paths it restored, so a restore that stops halfway leaves every written
-// document in the log. Firestore is injected (index.ts), so that this runs in Vitest.
-import { timerBreakId } from '../../src/domain/pauser.ts';
+// nothing is deleted (Mats 2026-11-26: "Lägg tillbaka det som saknas"). The timer comes back only
+// with the time: in an account that still has some it has been stopped since. Each batch carries its
+// own changeLog entry with the paths it restored, so a restore that stops halfway leaves every
+// written document in the log. Firestore is injected (index.ts), so that this runs in Vitest.
 import {
 	fromJson,
 	parseExportFile,
@@ -17,6 +16,8 @@ export interface RestoreEffects {
 	makeTime: MakeTime;
 	/** Which of the paths below the user exist. */
 	existing(uid: string, paths: readonly string[]): Promise<Set<string>>;
+	/** Whether the user has any time entry or pause. */
+	hasTime(uid: string): Promise<boolean>;
 	/**
 	 * Creates the documents below the user and adds the entry to the user's changeLog, with the
 	 * server's time, in one batch: all or nothing. Fails if any of the documents exists.
@@ -39,12 +40,6 @@ export class RefusedFile extends Error {}
 
 const TIMER = 'state/timer';
 
-/** The entry a timer becomes when it stops, named by its start. */
-const stoppedAs = (timer: object): string[] => {
-	const { start } = timer as { start?: { toMillis?: () => number } };
-	return typeof start?.toMillis === 'function' ? [`entries/${timerBreakId(start.toMillis())}`] : [];
-};
-
 /** Firestore takes at most 500 writes in a batch; one of them is the log entry. */
 const CHUNK = 499;
 
@@ -66,17 +61,15 @@ export async function restoreMissing(
 		throw new RefusedFile('Filen har ett värde appen inte kan läsa.');
 	}
 	const found = new Set<string>();
-	const timer = decoded.find((doc) => doc.path === TIMER);
-	const paths = [...(timer ? stoppedAs(timer.data) : []), ...decoded.map((doc) => doc.path)];
+	const paths = decoded.map((doc) => doc.path);
 	for (let i = 0; i < paths.length; i += CHUNK) {
 		for (const path of await effects.existing(uid, paths.slice(i, i + CHUNK))) found.add(path);
 	}
-	// A missing timer is a stopped one and no lost document, unless the time is gone with it: its
-	// stop need not leave anything named by it, so any time that is still there counts.
-	const inUse = [...found].some((path) => /^(entries|breaks)\//.test(path));
 	const lost = decoded.filter((doc) => !found.has(doc.path) && doc.path !== TIMER);
-	// The timer goes in the first batch, so that it is there should a later one fail.
-	if (timer && !found.has(TIMER) && !inUse) lost.unshift(timer);
+	// A missing timer is a stopped one and no lost document, unless the time is gone with it. It goes
+	// in the first batch, so that it is there should a later one fail.
+	const timer = decoded.find((doc) => doc.path === TIMER);
+	if (timer && !found.has(TIMER) && !(await effects.hasTime(uid))) lost.unshift(timer);
 	let restored = 0;
 	for (let i = 0; i < lost.length; i += CHUNK) {
 		const missing = lost.slice(i, i + CHUNK);

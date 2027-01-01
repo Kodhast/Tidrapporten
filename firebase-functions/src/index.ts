@@ -66,6 +66,14 @@ const restoreEffects: RestoreEffects = {
 		const snapshots = await getFirestore().getAll(...paths.map((p) => userDoc(uid, p)));
 		return new Set(paths.filter((_, i) => snapshots[i]!.exists));
 	},
+	hasTime: async (uid) => {
+		const first = await Promise.all(
+			['entries', 'breaks'].map((c) =>
+				getFirestore().collection(`users/${uid}/${c}`).limit(1).get()
+			)
+		);
+		return first.some((snapshot) => !snapshot.empty);
+	},
 	create: async (uid, documents, logEntry) => {
 		const db = getFirestore();
 		const batch = db.batch();
