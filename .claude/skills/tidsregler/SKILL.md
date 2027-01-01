@@ -61,7 +61,8 @@ klockslag: den överlappar inget och ger ingen lucka.
 
 **Gå hem sjuk** (`sjuk.ts`): sjuktiden = dagens norm över arbetsgivarens uppdrag − all tid som redan
 ligger på dagen, också komptid, minst 0. Den är på minuten, så att flexen blir 0. Den delas mellan
-uppdragen efter deras norm i hela kvartar, och resten går till det med störst norm (`shareByNorm`);
+uppdragen efter deras norm i hela kvartar, och resten går till det med störst norm,
+högst upp till normen, sedan till nästa (`shareByNorm`);
 ett uppdrag vars norm redan är fylld den dagen får ingen. Går timern över midnatt fylls dagen den
 startade.
 Exempel: arbete 08:00–11:00 av 8 h ger 5 h sjuk; 4:53 över två uppdrag på 50 % ger 2:38 och 2:15.
@@ -121,7 +122,7 @@ uppdraget arbetsgivare, läggs frånvaron på det valda uppdraget.
   otäckta normen räknas bara för dagarna inom anställningen.
 - **Totalen på startsidan** = anställningarnas saldon + saldot för varje uppdrag utan arbetsgivare,
   vars arbetsgivare saknar perioder eller vars anställning inte börjat än + uppdragens veckor efter
-  anställningens sista vecka.
+  anställningens sista vecka, när anställningen har slutat.
 - Har en annan skickad rapport samma vecka en annan summa visar appen en varning
   (`reportsWithOtherSum`); flexen följer ändå den första mottagaren.
 
@@ -202,7 +203,7 @@ så att alla mottagare med samma läge får samma summa.
 - **Påminnelsen** går på periodens sista arbetsdag i mottagarens räckvidd: 30 september för
   perioden 28–30 september, fredagen för en period som slutar på söndagen, och onsdag 30 december
   för 28–31 december (nyårsafton är ledig). En period som inte skickats den dagen påminns om
-  igen när nästa period slutar. Utan mottagare på toppnivå går påminnelsen på fredagen som förut.
+  igen när nästa period slutar. En upplåst rapport räknas som inte skickad. Utan mottagare på toppnivå går påminnelsen på fredagen som förut.
 
 ## Luckor, överlapp och glömd timer (`intervall.ts`)
 

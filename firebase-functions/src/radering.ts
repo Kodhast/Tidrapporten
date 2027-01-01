@@ -88,8 +88,11 @@ export async function deleteAssignment(uid: string, assignmentId: string): Promi
 	writer.onWriteResult(() => {
 		deleted += 1;
 	});
-	for (const doc of [...entries.docs, ...reports.docs]) void writer.delete(doc.ref);
-	if (timer.get('assignmentId') === assignmentId) void writer.delete(timer.ref);
+	const own = [...entries.docs, ...reports.docs].map((doc) => doc.ref);
+	if (timer.get('assignmentId') === assignmentId) own.push(timer.ref);
+	// The assignment goes last: should one of these fail, it is still there to delete again.
+	const deletes = own.map((ref) => writer.delete(ref));
+	await Promise.all([...deletes, writer.flush()]);
 	await db.recursiveDelete(assignment, writer);
 	return deleted;
 }

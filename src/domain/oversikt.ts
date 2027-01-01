@@ -207,7 +207,9 @@ export const overview = (input: OverviewInput): Overview => {
 		if (!flex || flex.byWeek.size === 0) continue;
 		for (const a of own) byEmployment.add(a.id);
 		const lastWeek = [...flex.byWeek.keys()].at(-1)!;
-		for (const a of own) {
+		// A period sent for a later week is not the employment's end: its flex comes with its week.
+		const ended = employer.endDate !== null && employer.endDate < today;
+		for (const a of ended ? own : []) {
 			for (const [w, f] of counted.get(a.id)!.byWeek) if (w > lastWeek) afterEnd += f;
 		}
 		if (employer.archived && flex.balance === 0) continue;

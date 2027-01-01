@@ -52,7 +52,12 @@ describe('shareByNorm', () => {
 		[293, [240, 240], [158, 135]],
 		[100, [96, 384], [15, 85]],
 		[60, [0, 0], [60, 0]],
-		[10, [240, 240], [10, 0]]
+		[10, [240, 240], [10, 0]],
+		// What is left over never takes one past its norm: the next one with room gets it.
+		[119, [60, 60], [60, 59]],
+		[435, [150, 150, 150], [150, 150, 135]],
+		// More than every norm together still adds up; the largest gets what is over.
+		[300, [120, 150], [120, 180]]
 	])('%i over %j is %j', (minutes, norms, shares) => {
 		expect(shareByNorm(minutes, norms)).toEqual(shares);
 		expect(shares.reduce((s, m) => s + m, 0)).toBe(minutes);

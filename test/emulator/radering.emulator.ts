@@ -3,7 +3,7 @@
 // its own, keeps the changeLog with a new entry, and refuses an assignment with a sent week.
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	deleteAssignment,
 	deletePart,
@@ -74,6 +74,23 @@ describe('emptyAccount', () => {
 });
 
 describe('deleteAssignment', () => {
+	it('keeps the assignment when an entry is not deleted, so that it can be run again', async () => {
+		await seed(ME);
+		const writer = db().bulkWriter();
+		const real = writer.delete.bind(writer);
+		vi.spyOn(writer, 'delete').mockImplementation((ref, ...rest) =>
+			ref.path.endsWith('/entries/e1')
+				? Promise.reject(new Error('UNAVAILABLE'))
+				: real(ref, ...rest)
+		);
+		const made = vi.spyOn(db(), 'bulkWriter').mockReturnValueOnce(writer);
+		await expect(deleteAssignment(ME, 'a1')).rejects.toThrow('UNAVAILABLE');
+		made.mockRestore();
+		expect(await paths(ME)).toEqual(expect.arrayContaining(['assignments/a1', 'entries/e1']));
+		await deleteAssignment(ME, 'a1');
+		expect(await paths(ME)).not.toContain('entries/e1');
+	});
+
 	it("deletes the assignment's own documents and logs it", async () => {
 		await seed(ME);
 		expect(await deleteAssignment(ME, 'a1')).toBe(6);

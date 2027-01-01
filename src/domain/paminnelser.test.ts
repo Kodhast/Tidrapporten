@@ -293,6 +293,18 @@ describe('reminderNotice', () => {
 			);
 		});
 
+		it('reminds of a period that was unlocked and is not sent again', () => {
+			const unlocked = [receiverReport('2026-09-28', '2026-09-30', 'unlocked')];
+			expect(notice(withReceivers('2026-09-29', { periodReports: unlocked }))).toBeNull();
+			expect(notice(withReceivers('2026-09-30', { periodReports: unlocked }))?.body).toBe(
+				'1 mottagare väntar.'
+			);
+			// The next period's last workday reminds of the receiver once, not once per period.
+			expect(notice(withReceivers('2026-10-02', { periodReports: unlocked }))?.body).toBe(
+				'1 mottagare väntar.'
+			);
+		});
+
 		it('follows the week for a receiver that does not break at the month’s end', () => {
 			const weekly = { scopedReceivers: [scopedReceiver({ breakAtMonthEnd: false })] };
 			expect(notice(withReceivers('2026-09-30', weekly))).toBeNull();

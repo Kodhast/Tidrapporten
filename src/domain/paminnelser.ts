@@ -198,16 +198,26 @@ const unsentThisWeek = (data: ReminderData, today: IsoDate): number => {
  * The receivers on the top level (ADR 0024) whose period ends its work today and is not sent:
  * today is a workday in the receiver's scope and the last one of the period it lies in. So a
  * period that ends on the month's last day is reminded of that day, and one that ends on Sunday
- * on its Friday.
+ * on its Friday. An unlocked report is being changed and must be sent again, so its period counts
+ * as not sent.
  */
 const dueToday = (data: ReminderData, today: IsoDate): number => {
 	let count = 0;
 	for (const receiver of (data.scopedReceivers ?? []).filter((r) => !r.archived)) {
 		const assignments = scopeAssignments(receiver.scope, data.assignments);
 		const works = (date: IsoDate) => isWorkday({ ...data, assignments }, date);
-		const period = openPeriods(receiver, data.periodReports ?? [], today).at(-1);
-		if (!period || !works(today)) continue;
-		if (!periodDates(addDays(today, 1), period.to).some(works)) count += 1;
+		if (!works(today)) continue;
+		const reports = data.periodReports ?? [];
+		// Today lies in at most one of them: the open periods begin after the last closed report.
+		const period =
+			reports.find(
+				(r) =>
+					r.receiverId === receiver.id &&
+					r.status === 'unlocked' &&
+					r.from <= today &&
+					today <= r.to
+			) ?? openPeriods(receiver, reports, today).at(-1);
+		if (period && !periodDates(addDays(today, 1), period.to).some(works)) count += 1;
 	}
 	return count;
 };

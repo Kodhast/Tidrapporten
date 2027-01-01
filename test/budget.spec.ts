@@ -19,6 +19,7 @@ const message = (costAmount: number, overrides: Record<string, unknown> = {}) =>
 
 const effects = (overrides: Partial<BudgetEffects> = {}) => {
 	const fake = {
+		warned: vi.fn(async () => false),
 		writeStatus: vi.fn(async () => {}),
 		error: vi.fn(),
 		...overrides
@@ -55,6 +56,22 @@ describe('handleBudget', () => {
 		const fx = effects();
 		expect(await handleBudget(message(89.99), fx)).toBe('none');
 		expect(fx.writeStatus).not.toHaveBeenCalled();
+	});
+
+	it('takes the warning back under 90 %, as when the budget is raised', async () => {
+		const fx = effects({ warned: vi.fn(async () => true) });
+		expect(await handleBudget(message(95, { budgetAmount: 200 }), fx)).toBe('cleared');
+		expect(fx.writeStatus).toHaveBeenCalledWith(
+			expect.objectContaining({ percent: 47.5, budget: 200 })
+		);
+	});
+
+	it('logs a stored status it could not read', async () => {
+		const fx = effects({ warned: vi.fn().mockRejectedValue(new Error('UNAVAILABLE')) });
+		expect(await handleBudget(message(10), fx)).toBe('failed');
+		expect(fx.error).toHaveBeenCalledWith('budget: statusen kunde inte skrivas', {
+			reason: 'UNAVAILABLE'
+		});
 	});
 
 	it('writes the status from 90 %', async () => {

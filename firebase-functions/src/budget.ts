@@ -1,6 +1,7 @@
 // The budget function (issue 28, decisions 0010 and 0028). Cloud Billing publishes the status of the
 // budget "Tidrapporten 100 kr" on the Pub/Sub topic `budget` in the drift project every half hour
-// or so. From 90 % the status is written for the app's warning. Nothing is ever stopped.
+// or so. From 90 % the status is written for the app's warning, and once more when it is under 90 %
+// again (the budget was raised), so that the warning goes. Nothing is ever stopped.
 // The Google clients are injected (index.ts), so that this file runs in Vitest without them.
 import {
 	budgetPercent,
@@ -19,6 +20,8 @@ export interface BudgetMessage {
 }
 
 export interface BudgetEffects {
+	/** Whether the stored status is one the app warns of. */
+	warned(): Promise<boolean>;
 	writeStatus(status: BudgetStatus): Promise<void>;
 	error(message: string, fields: Record<string, unknown>): void;
 }
@@ -40,7 +43,7 @@ export function parseBudgetMessage(json: unknown): BudgetMessage | null {
 	return { costAmount, budgetAmount, currencyCode, costIntervalStart };
 }
 
-export type BudgetAction = 'none' | 'warned' | 'failed';
+export type BudgetAction = 'none' | 'warned' | 'cleared' | 'failed';
 
 /** Handles one notification; never throws, every failure is logged. */
 export async function handleBudget(json: unknown, effects: BudgetEffects): Promise<BudgetAction> {
@@ -50,8 +53,9 @@ export async function handleBudget(json: unknown, effects: BudgetEffects): Promi
 		return 'none';
 	}
 	const percent = budgetPercent(message.costAmount, message.budgetAmount);
-	if (percent < WARNING_PERCENT) return 'none';
+	const over = percent >= WARNING_PERCENT;
 	try {
+		if (!over && !(await effects.warned())) return 'none';
 		await effects.writeStatus({
 			percent,
 			cost: message.costAmount,
@@ -59,7 +63,7 @@ export async function handleBudget(json: unknown, effects: BudgetEffects): Promi
 			currency: message.currencyCode,
 			month: monthOf(Date.parse(message.costIntervalStart))
 		});
-		return 'warned';
+		return over ? 'warned' : 'cleared';
 	} catch (e) {
 		effects.error('budget: statusen kunde inte skrivas', {
 			reason: e instanceof Error ? e.message : String(e)

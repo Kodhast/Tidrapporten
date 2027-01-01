@@ -485,6 +485,17 @@ describe('the table', () => {
 		]);
 	});
 
+	it('shows a sent report with the names its rows were sent with', () => {
+		const names = { 'R-arbete': 'Arbete (då)' };
+		const nameOf = (sent: boolean) =>
+			tableGroups(receiver, report, sources, title, names, sent)
+				.flatMap((g) => g.rows)
+				.find((r) => r.rowId === 'R-arbete')?.name;
+		expect(nameOf(true)).toBe('Arbete (då)');
+		// An unlocked one is being changed and is sent with the names as they are now.
+		expect(nameOf(false)).toBe('Arbete');
+	});
+
 	it('is one group for other receivers, and keeps the name of a row that is gone', () => {
 		const groups = tableGroups(
 			{ ...receiver, scope: { kind: 'customer', id: 'k1' }, rows: receiver.rows.slice(1) },

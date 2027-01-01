@@ -43,15 +43,23 @@ export const restOfDay = (
 
 /**
  * The minutes shared by the norms in whole quarters; what is left over goes to the one with the
- * largest norm, the first of equals. All to the first when none has a norm.
+ * largest norm, the first of equals, up to its norm and then to the next. What is over every norm
+ * goes to the largest. All to the first when none has a norm.
  */
 export const shareByNorm = (minutes: Minutes, norms: readonly Minutes[]): Minutes[] => {
 	const total = norms.reduce((sum, n) => sum + n, 0);
 	const shares = norms.map((n) =>
 		total === 0 ? 0 : Math.floor((minutes * n) / total / QUARTER) * QUARTER
 	);
-	const largest = norms.indexOf(Math.max(...norms));
-	shares[largest]! += minutes - shares.reduce((sum, s) => sum + s, 0);
+	let left = minutes - shares.reduce((sum, s) => sum + s, 0);
+	// The sort is stable, so equal norms keep their order.
+	const order = norms.map((_, i) => i).sort((a, b) => norms[b]! - norms[a]!);
+	for (const i of order) {
+		const taken = Math.min(left, Math.max(0, norms[i]! - shares[i]!));
+		shares[i]! += taken;
+		left -= taken;
+	}
+	shares[order[0]!]! += left;
 	return shares;
 };
 

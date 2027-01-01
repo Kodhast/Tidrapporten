@@ -109,6 +109,29 @@ describe('restoreMissing', () => {
 		expect(logs).toHaveLength(1);
 	});
 
+	it.each([
+		['its entry', 'entries'],
+		['its pause', 'breaks']
+	])('does not bring back a timer that has been stopped since: %s is there', async (_, where) => {
+		const start = new Time(1_795_000_000, 0);
+		const stopped = `users/testperson-1/${where}/timer-${start.toMillis()}`;
+		const { docs, effects } = database({ [stopped]: { n: 1 } });
+		const result = await restoreMissing(
+			'testperson-1',
+			file({ 'entries/e1': { n: 1 }, 'state/timer': { start }, 'state/settings': { n: 1 } }),
+			effects
+		);
+		expect(result).toEqual({ restored: 2, existed: 1 });
+		expect(docs.has('users/testperson-1/state/timer')).toBe(false);
+	});
+
+	it('restores a running timer that has no entry, as to an empty account', async () => {
+		const { docs, effects } = database();
+		const start = new Time(1_795_000_000, 0);
+		await restoreMissing('testperson-1', file({ 'state/timer': { start } }), effects);
+		expect(docs.get('users/testperson-1/state/timer')).toEqual({ start });
+	});
+
 	it('writes and logs nothing when everything is there', async () => {
 		const { logs, effects } = database({ 'users/testperson-1/entries/e1': { n: 1 } });
 		expect(await restoreMissing('testperson-1', file({ 'entries/e1': { n: 1 } }), effects)).toEqual(

@@ -370,8 +370,9 @@ export interface TableGroup {
  * The report's rows in groups, as the employer's table shows them: a row goes under the
  * assignment all its time codes belong to (the internal one too, under its name), or under
  * Frånvaro for absence types. A row with sources of several kinds, or with none left, comes first
- * without a heading. The groups follow the receiver's order of rows. `grouped` false gives one
- * group. `assignmentTitle` names an assignment's group from its id.
+ * without a heading. The groups follow the receiver's order of rows. Other receivers get one
+ * group. `assignmentTitle` names an assignment's group from its id. `rowNames` are the names the
+ * report was sent with: they name a row that is gone, and every row while the report is `sent`.
  */
 export const tableGroups = (
 	receiver: Receiver,
@@ -379,8 +380,9 @@ export const tableGroups = (
 	sources: readonly RowSource[],
 	assignmentTitle: (assignmentId: Id) => string,
 	rowNames: Readonly<Record<Id, string>> = {},
-	grouped = receiver.scope.kind === 'employer'
+	sent = false
 ): (TableGroup & { key: string })[] => {
+	const grouped = receiver.scope.kind === 'employer';
 	const groups: (TableGroup & { key: string })[] = [];
 	for (const line of report.lines) {
 		const from = sourcesOfRow(receiver, line.rowId, sources);
@@ -388,10 +390,11 @@ export const tableGroups = (
 		const kinds = new Set(from.map((s) => (s.absence ? 'absence:' : (s.assignmentId ?? ''))));
 		const key = grouped && kinds.size === 1 ? [...kinds][0]! : '';
 		const title = key === '' ? '' : key === 'absence:' ? ABSENCE_GROUP : assignmentTitle(key);
+		const now = receiver.rows.find((r) => r.id === line.rowId)?.name;
+		const then = rowNames[line.rowId];
 		const row: TableRow = {
 			rowId: line.rowId,
-			name:
-				receiver.rows.find((r) => r.id === line.rowId)?.name ?? rowNames[line.rowId] ?? line.rowId,
+			name: (sent ? [then, now] : [now, then]).find((name) => name !== undefined) ?? line.rowId,
 			minutes: line.minutesPerDay
 		};
 		const group = groups.find((g) => g.key === key);
