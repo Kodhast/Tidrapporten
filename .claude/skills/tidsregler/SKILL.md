@@ -120,6 +120,12 @@ uppdraget arbetsgivare, läggs frånvaron på det valda uppdraget.
   uppdragens ingående saldon ingår inte. Uppdragens flex räknas i hela veckor, också den första
   och den sista, så `openingFlex` är saldot i början av veckan då första perioden börjar; den
   otäckta normen räknas bara för dagarna inom anställningen.
+- **Otäckt norm i en period som är skickad till arbetsgivaren** (`coverReported`, issue 216) minskas med
+  det som rapporterats utöver uppdragens norm, räknat över hela perioden och lägst till 0: den tiden är
+  redan avdragen som rapporterad. Otäckt norm under noll lämnas, och dagar efter i dag eller utanför
+  anställningen räknas inte. Exempel, anställning 100 % och en vecka: uppdrag 50 % 20 h och internt 20 h,
+  allt rapporterat, ger 0; bara internt 40 h ger 0, också som 10 + 6 + 8 + 8 + 8; 38 h ger −2 h; 42 h
+  rapporterat som 42 h ger 0 och som 40 h +2 h. En gammal veckorapport (före 0024) räknas som förut.
 - **Totalen på startsidan** = anställningarnas saldon + saldot för varje uppdrag utan arbetsgivare,
   vars arbetsgivare saknar perioder eller vars anställning inte börjat än + uppdragens veckor efter
   anställningens sista vecka, när anställningen har slutat.
@@ -160,11 +166,14 @@ så att alla mottagare med samma läge får samma summa.
 - **Räckvidd:** arbetsgivaren får tiden i alla sina uppdrag, kunden i sina, en annan mottagare i
   ett uppdrag (`inScope`).
 - **Dagen räknas i ett stycke över räckvidden:** varje uppdrags tid per tidkod och frånvarotyp
-  avrundas till kvart som i veckoförslaget, och med `fillNorm` görs dagen lika med **summan av
-  uppdragens normer** den dagen, genom att den tidkod som har mest tid ändras. Två uppdrag på 50 %
-  med 4:15 och 3:15 och en timme intern tid (norm 0) ger 8:30 mot 8:00: koden med 4:15 blir 3:45.
-  Intern tid en dag utan annat arbete fylls alltså mot anställningens dag. För ett uppdrag och en
-  hel vecka är förslaget detsamma som veckoförslaget (prov).
+  avrundas till kvart som i veckoförslaget, och med `fillNorm` görs dagen lika med dagens mål, genom
+  att den tidkod som har mest tid ändras. Målet är **summan av uppdragens normer** den dagen. Till
+  arbetsgivaren är det **minst dagens tid, högst anställningens norm**, eftersom intern tid inte har
+  någon egen norm (issue 216); dagens tid är den avrundade tiden med frånvaro. Exempel, anställning 100 %:
+  två uppdrag på 50 % med 4:15 och 3:15 och 1:00 internt ger 8:30 mot 8:00, så koden med 4:15 blir 3:45;
+  ett uppdrag på 50 % med 4 h och 4 h internt ger 8 h; bara internt 8 h ger 8 h; 4 h för ett uppdrag på
+  50 % och inget annat ger 4 h, inte 8. För ett uppdrag med anställningens omfattning och en hel vecka är
+  förslaget detsamma som veckoförslaget (prov).
 - En tidkod eller frånvarotyp utan rad, eller med en rad mottagaren inte längre har, rapporteras
   inte och listas i `unmapped`.
 - **Ändrade celler** (`overrides`) ligger ovanpå förslaget; övriga celler följer förslaget tills

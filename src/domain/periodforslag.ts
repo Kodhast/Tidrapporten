@@ -3,10 +3,12 @@
 // changed by hand on top of it.
 import type { DayTime, SubjectTime } from './flex.ts';
 import type { FreeDays } from './helgdagar.ts';
-import { normMinutes } from './norm.ts';
+import { normMinutes, roundToQuarter } from './norm.ts';
+import { periodsNorm } from './perioder.ts';
 import { periodDates } from './rapportperiod.ts';
 import type {
 	Assignment,
+	Employer,
 	Id,
 	IsoDate,
 	Minutes,
@@ -54,6 +56,8 @@ export interface PeriodSuggestionInput {
 	from: IsoDate;
 	to: IsoDate;
 	assignments: readonly Assignment[];
+	/** The employers; the receiver's own gives the employment's norm (ADR 0021). */
+	employers: readonly Employer[];
 	/** Each assignment's time per day (timeByDay), by assignment id. */
 	days: ReadonlyMap<Id, ReadonlyMap<IsoDate, DayTime>>;
 	freeDays: FreeDays;
@@ -78,20 +82,26 @@ const SEPARATOR = '|';
 /**
  * The period's suggestion. Each day is taken as a whole over the scope: every assignment's time
  * per time code and absence type is rounded to quarters and, when the mode fills the norm, made
- * to equal the sum of the assignments' norms that day by changing the codes with the most time.
- * So a day with a customer assignment and internal time is filled against the employment's day,
- * not assignment by assignment. Then each code and absence type goes to its row.
+ * to equal the day's target by changing the codes with the most time. The target is the sum of the
+ * assignments' norms that day. To the employer it is at least the day's time, up to the
+ * employment's norm: internal time has no norm of its own and would otherwise give way or not be
+ * reported. Then each code and absence type goes to its row.
  */
 export const suggestPeriod = ({
 	receiver,
 	from,
 	to,
 	assignments,
+	employers,
 	days,
 	freeDays,
 	mode = receiver.suggestionMode
 }: PeriodSuggestionInput): PeriodSuggestion => {
 	const scope = scopeAssignments(receiver.scope, assignments);
+	const employer =
+		receiver.scope.kind === 'employer'
+			? employers.find((e) => e.id === receiver.scope.id)
+			: undefined;
 	const dates = periodDates(from, to);
 	const parts: CellPart[] = [];
 	const unmapped = new Set<Id>();
@@ -110,7 +120,10 @@ export const suggestPeriod = ({
 			}
 		}
 		norm += dayNorm;
-		for (const [key, minutes] of suggestDay(day, mode, dayNorm)) {
+		const time = [...day.values()].reduce((s, t) => s + t.wholeDay + roundToQuarter(t.clocked), 0);
+		const employment = employer ? periodsNorm(employer, date, freeDays) : 0;
+		const target = Math.max(dayNorm, Math.min(time, employment));
+		for (const [key, minutes] of suggestDay(day, mode, target)) {
 			if (minutes === 0) continue;
 			const [assignmentId, subject] = key.split(SEPARATOR) as [Id, Id];
 			const rowId = receiver.mapping[subject];

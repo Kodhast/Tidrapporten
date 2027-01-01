@@ -200,6 +200,7 @@ export const overview = (input: OverviewInput): Overview => {
 		const flex = employmentFlex({
 			employer,
 			assignments: own.map((a) => counted.get(a.id)!),
+			periodReports: flexReports({ employerId: employer.id }, scoped, periodReports),
 			freeDays,
 			now
 		});

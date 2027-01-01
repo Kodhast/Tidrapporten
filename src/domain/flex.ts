@@ -186,7 +186,7 @@ export interface FlexInput {
  * and comes first, so that no day's time is counted twice.
  */
 export const flexReports = (
-	assignment: Assignment,
+	assignment: Pick<Assignment, 'employerId'>,
 	receivers: readonly Receiver[],
 	reports: readonly Report[]
 ): Report[] => {

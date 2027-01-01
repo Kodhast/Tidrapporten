@@ -4,8 +4,6 @@
 import { ConfirmDialog, Notice, TopBar } from '@kodhast/web-ui-react';
 import type { Firestore } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
-import { employerCodec } from '../../data/dokument.ts';
-import { employersPath, watchCollection } from '../../data/installningar.ts';
 import {
 	PeriodTakenError,
 	saveDraft,
@@ -40,7 +38,6 @@ import { isClosed, openPeriods, periodDates, periodLabel } from '../../domain/ra
 import { SICK_LEAVE_AHEAD, withSickLeaves } from '../../domain/sjukskrivning.ts';
 import { addDays, dateOf, isoWeekOf } from '../../domain/tid.ts';
 import type {
-	Employer,
 	Entry,
 	Id,
 	IsoDate,
@@ -81,25 +78,23 @@ function useBalance(
 ) {
 	const [entries, setEntries] = useState<Entry[] | null>(null);
 	const [reports, setReports] = useState<LegacyReport[] | null>(null);
-	const [employers, setEmployers] = useState<Employer[] | null>(null);
 	useEffect(() => {
 		if (!wanted) return;
 		const stops = [
 			watchEntries(db, uid, setEntries, () => undefined),
-			watchReports(db, uid, setReports, () => undefined),
-			watchCollection(db, uid, employersPath, employerCodec, setEmployers)
+			watchReports(db, uid, setReports, () => undefined)
 		];
 		return () => stops.forEach((stop) => stop());
 	}, [db, uid, wanted]);
 	const ids = wanted && data ? data.assignments.map((a) => a.id) : [];
 	const receivers = useReceivers(db, uid, ids);
-	if (!data || !entries || !reports || !employers) return null;
+	if (!data || !entries || !reports) return null;
 	if (!ids.every((id) => receivers[id] !== undefined)) return null;
 	return overview({
 		scopedReceivers: data.receivers,
 		periodReports: data.reports,
 		assignments: data.assignments,
-		employers,
+		employers: data.employers,
 		receivers,
 		entries: withSickLeaves(
 			entries,
@@ -272,6 +267,7 @@ export function RapporteraRutt({ db, uid, receiverId, from, online }: Rapportera
 		from,
 		to,
 		assignments: known.assignments,
+		employers: known.employers,
 		days: new Map(scope.map((a) => [a.id, timeByDay(a, known.entries, known.freeDays, countings)])),
 		freeDays: known.freeDays,
 		mode
