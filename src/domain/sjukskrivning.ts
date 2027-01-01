@@ -174,6 +174,34 @@ export const withSickLeaves = (
 	return [...entries, ...derived];
 };
 
+/**
+ * The leaves' days on the assignment up to and including `to`, for its last day (issue 217):
+ * `own` as entries, the days only it carries, and the last day it may share with another
+ * assignment in the scope, not archived and with a norm that day. A shared day says nothing about
+ * whether this assignment was still running.
+ */
+export const sickDaysOf = (
+	assignment: Assignment,
+	leaves: readonly SickLeave[],
+	{ assignments, freeDays }: SickLeaveContext,
+	to: IsoDate
+): { own: Entry[]; sharedTo: IsoDate | null } => {
+	const others = assignments.filter((a) => a.id !== assignment.id && !a.archived);
+	const own: Entry[] = [];
+	let sharedTo: IsoDate | null = null;
+	for (const leave of leaves) {
+		const sharing = others.filter((a) => inLeaveScope(leave, a));
+		const days = withSickLeaves([], [leave], { assignments: [assignment], freeDays }, to);
+		for (const entry of days) {
+			if (entry.time.kind === 'interval') continue;
+			const { date } = entry.time;
+			if (!sharing.some((a) => normMinutes(a, date, freeDays) > 0)) own.push(entry);
+			else if (sharedTo === null || date > sharedTo) sharedTo = date;
+		}
+	}
+	return { own, sharedTo };
+};
+
 /** The norm of an ordinary workday over the scope's assignments that are running on the date. */
 export const workdayNorm = (
 	scope: SickLeaveScope,

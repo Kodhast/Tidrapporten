@@ -3,6 +3,7 @@
 import {
 	Button,
 	buttonClass,
+	Notice,
 	Pill,
 	Row,
 	SwitchRow,
@@ -13,6 +14,7 @@ import { useState } from 'react';
 import {
 	assignmentAfter,
 	assignmentForm,
+	fullDate,
 	newId,
 	plural,
 	readAssignmentForm,
@@ -39,7 +41,9 @@ import type {
 } from '../../domain/types.ts';
 import type { CodeChange } from '../../data/installningar.ts';
 import type { ReceiverChange } from '../../data/periodrapporter.ts';
+import { InfoIcon, WarningIcon } from '../ikoner';
 import { goBackTo, href } from '../rutter.ts';
+import { ArkiveraArk, type LastDay } from './ArkiveraArk';
 import { ArchiveDelete, ChoiceRow, OfflineNotice, SaveFailed, useSave } from './delar';
 import {
 	codeFromSheet,
@@ -85,6 +89,8 @@ export interface UppdragVyProps {
 		receivers: LegacyReceiver[],
 		scoped: ReceiverChange[]
 	) => Promise<void>;
+	/** The last day with time on the assignment, suggested as its end. */
+	onLastDay: (assignment: Assignment) => Promise<LastDay>;
 	/** Deletes the assignment and all of it; gives the reason when it may not be deleted. */
 	onDelete: (id: Id) => Promise<string | null>;
 	/** Deletes a saved code that nothing uses (issue 80); gives the reason when it may not. */
@@ -109,6 +115,7 @@ export function UppdragVy({
 	today,
 	online,
 	onSave,
+	onLastDay,
 	onDelete,
 	onDeleteCode
 }: UppdragVyProps) {
@@ -295,6 +302,30 @@ export function UppdragVy({
 		}
 		return refused;
 	};
+	// Archiving gives the assignment an end when it has none (issue 217). The internal assignment
+	// follows its employer.
+	const needsEnd = assignment !== null && !assignment.internal && assignment.endDate === null;
+	const [endSheet, setEndSheet] = useState<{ last: LastDay | null } | null>(null);
+	const [readingLastDay, setReadingLastDay] = useState(false);
+	const openEndSheet = async (ending: Assignment) => {
+		setReadingLastDay(true);
+		// Without the last day the owner chooses one; nothing is suggested in its place.
+		const last = await onLastDay(ending).catch(() => null);
+		setReadingLastDay(false);
+		setEndSheet({ last });
+	};
+	const saveEnd = (before: Assignment, endDate: IsoDate) => {
+		setEndSheet(null);
+		void save
+			.run(() => onSave(before, { ...before, archived: true, endDate }, [], [], []))
+			// Periods changed but not saved would take the end away again at the next save.
+			.then((saved) => saved && setPeriods({ terms: before.terms, endDate }));
+	};
+	const ended =
+		assignment !== null &&
+		!assignment.archived &&
+		assignment.endDate !== null &&
+		assignment.endDate < today;
 	// Archived ones too, so that they can be restored; the first still counts for flex.
 	const sortedReceivers = [...receivers].sort((a, b) => a.position - b.position);
 
@@ -318,6 +349,32 @@ export function UppdragVy({
 			<div className="innehall">
 				<OfflineNotice online={online} />
 				<SaveFailed failed={save.failed} />
+				{needsEnd && assignment.archived && (
+					<Notice
+						tone="ton-varning"
+						icon={<WarningIcon />}
+						title="Slutdatum saknas"
+						detail="Det arkiverade uppdraget räknas fortfarande in i normen, rapporten och sjuktiden."
+						action={
+							<Button
+								variant="text"
+								isDisabled={!online || save.pending}
+								isPending={readingLastDay}
+								onPress={() => void openEndSheet(assignment)}
+							>
+								Sätt slutdatum
+							</Button>
+						}
+					/>
+				)}
+				{ended && (
+					<Notice
+						tone="ton-las"
+						icon={<InfoIcon />}
+						title={`Uppdraget slutade ${fullDate(assignment.endDate!)}`}
+						detail="Det går inte att välja för tid efter den dagen. Ändra slutet under Omfattning."
+					/>
+				)}
 				<section className="sektion">
 					<TextField
 						label="Namn"
@@ -527,20 +584,43 @@ export function UppdragVy({
 							hint={
 								assignment.archived
 									? 'Arkiverat: uppdraget går inte att välja för ny tid.'
-									: 'Ett arkiverat uppdrag går inte att välja för ny tid. Tiden och rapporterna finns kvar.'
+									: needsEnd
+										? 'Ett arkiverat uppdrag får ett slutdatum och går inte att välja för ny tid. Tiden och rapporterna finns kvar.'
+										: 'Ett arkiverat uppdrag går inte att välja för ny tid. Tiden och rapporterna finns kvar.'
 							}
 							confirmText="Uppdraget raderas med sina tidkoder, mottagare, tider och rapportutkast. Det går inte att ångra. Ett uppdrag med skickade veckor kan bara arkiveras."
 							enabled={online && !save.pending}
+							archiving={readingLastDay}
 							onArchive={() =>
-								void save.run(() =>
-									onSave(assignment, { ...assignment, archived: !assignment.archived }, [], [], [])
-								)
+								needsEnd && !assignment.archived
+									? void openEndSheet(assignment)
+									: void save.run(() =>
+											onSave(
+												assignment,
+												{ ...assignment, archived: !assignment.archived },
+												[],
+												[],
+												[]
+											)
+										)
 							}
 							onDelete={() => onDelete(assignment.id)}
 						/>
 					</section>
 				)}
 			</div>
+
+			{assignment && endSheet && (
+				<ArkiveraArk
+					assignment={assignment}
+					last={endSheet.last}
+					today={today}
+					unsavedPeriods={periodsChanged}
+					enabled={online && !save.pending}
+					onClose={() => setEndSheet(null)}
+					onEnd={(endDate) => saveEnd(assignment, endDate)}
+				/>
+			)}
 
 			<KodArk
 				sheet={codeSheet}

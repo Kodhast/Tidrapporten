@@ -3,8 +3,13 @@
 Det användaren märker, en rad per ändring. Versionen höjs i PR:en som gör ändringen (se
 `.claude/skills/release/SKILL.md`).
 
-## 2.12.1
+## 2.13.0
 
+- Ett uppdrag som arkiveras får ett slutdatum (issue 217). Appen föreslår senaste dagen med tid, och det går att
+  ändra innan du arkiverar. Från dagen efter räknas uppdraget inte längre in i normen, rapporten eller sjuktiden.
+- Ett uppdrag som redan är arkiverat utan slutdatum säger det och har knappen Sätt slutdatum. Inget ändras av sig
+  självt.
+- Ett uppdrag vars slutdatum passerat, till exempel ett återställt, säger när det slutade.
 - En period som är skickad för en kommande vecka räknas inte i totalen på Idag förrän veckan kommer, så att
   totalen stämmer med anställningens saldo.
 - Påminnelsen om rapporten kommer också när rapporten är upplåst och inte skickad igen.

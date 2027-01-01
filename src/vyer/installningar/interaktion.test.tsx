@@ -53,6 +53,7 @@ describe('UppdragVy', () => {
 		nextOrder: 2,
 		today: '2026-11-26',
 		online: true,
+		onLastDay: vi.fn().mockResolvedValue({ day: '2026-11-20', sharedSickTo: null }),
 		onDelete: vi.fn(),
 		onDeleteCode: vi.fn()
 	};
@@ -184,8 +185,138 @@ describe('UppdragVy', () => {
 		]);
 
 		await user.click(screen.getByRole('button', { name: 'Arkivera uppdraget' }));
+		await screen.findByLabelText('Sista dag');
+		await user.click(within(sheet()).getByRole('button', { name: 'Arkivera' }));
 		await waitFor(() => expect(screen.queryByText('Det gick inte att spara')).toBeNull());
-		expect(onSave.mock.calls[1]).toEqual([a, { ...a, archived: true }, [], [], []]);
+		expect(onSave.mock.calls[1]).toEqual([
+			a,
+			{ ...a, archived: true, endDate: '2026-11-20' },
+			[],
+			[],
+			[]
+		]);
+	});
+
+	describe('archiving gives the assignment an end (issue 217)', () => {
+		const a = assignment({
+			terms: [{ from: '2026-09-01', scopePercent: 100, workdayMinutes: 480 }]
+		});
+		const archive = { name: 'Arkivera uppdraget' };
+		const lastDay = () => screen.getByLabelText<HTMLInputElement>('Sista dag');
+		const confirm = () =>
+			within(sheet()).getByRole<HTMLButtonElement>('button', { name: 'Arkivera' });
+
+		it('suggests the last day with time, and refuses a day before the last period', async () => {
+			const user = userEvent.setup();
+			const onSave = vi.fn().mockResolvedValue(undefined);
+			render(<UppdragVy {...base} assignment={a} onSave={onSave} />);
+			await user.click(screen.getByRole('button', archive));
+			expect((await screen.findByLabelText<HTMLInputElement>('Sista dag')).value).toBe(
+				'2026-11-20'
+			);
+			expect(screen.getByText('Senaste dagen med tid på uppdraget.')).toBeTruthy();
+			expect(onSave).not.toHaveBeenCalled();
+			await user.clear(lastDay());
+			expect(confirm().disabled).toBe(true);
+			await user.type(lastDay(), '2026-08-31');
+			expect(screen.getByText('Tidigast 1 september 2026, då sista perioden börjar.')).toBeTruthy();
+			expect(confirm().disabled).toBe(true);
+			await user.clear(lastDay());
+			await user.type(lastDay(), '2026-10-30');
+			await user.click(confirm());
+			expect(onSave).toHaveBeenCalledExactlyOnceWith(
+				a,
+				{ ...a, archived: true, endDate: '2026-10-30' },
+				[],
+				[],
+				[]
+			);
+			expect(screen.queryByRole('dialog')).toBeNull();
+		});
+
+		it('suggests nothing when the last day cannot be read', async () => {
+			const user = userEvent.setup();
+			const onLastDay = vi.fn().mockRejectedValue(new Error('offline'));
+			render(<UppdragVy {...base} assignment={a} onSave={vi.fn()} onLastDay={onLastDay} />);
+			await user.click(screen.getByRole('button', archive));
+			expect((await screen.findByLabelText<HTMLInputElement>('Sista dag')).value).toBe('');
+			expect(
+				screen.getByText('Senaste dagen med tid gick inte att läsa. Välj datum.')
+			).toBeTruthy();
+			expect(confirm().disabled).toBe(true);
+		});
+
+		it('says when later sick days are shared with another assignment', async () => {
+			const user = userEvent.setup();
+			const onLastDay = vi
+				.fn()
+				.mockResolvedValue({ day: '2026-11-13', sharedSickTo: '2026-11-20' });
+			render(<UppdragVy {...base} assignment={a} onSave={vi.fn()} onLastDay={onLastDay} />);
+			await user.click(screen.getByRole('button', archive));
+			expect((await screen.findByLabelText<HTMLInputElement>('Sista dag')).value).toBe(
+				'2026-11-13'
+			);
+			expect(screen.getByText(/till och med 20 november 2026 delas med ett annat/)).toBeTruthy();
+		});
+
+		it('archives one that has an end, and an internal one, as they are', async () => {
+			const user = userEvent.setup();
+			const onSave = vi.fn().mockResolvedValue(undefined);
+			for (const own of [assignment({ endDate: '2026-12-31' }), assignment({ internal: true })]) {
+				render(<UppdragVy {...base} assignment={own} onSave={onSave} />);
+				await user.click(screen.getByRole('button', archive));
+				expect(onSave).toHaveBeenLastCalledWith(own, { ...own, archived: true }, [], [], []);
+				cleanup();
+			}
+		});
+
+		it('says that unsaved periods are dropped, so that they cannot take the end away', async () => {
+			const user = userEvent.setup();
+			const onSave = vi.fn().mockResolvedValue(undefined);
+			const { rerender } = render(<UppdragVy {...base} assignment={a} onSave={onSave} />);
+			await user.click(screen.getByRole('button', { name: /tills vidare/ }));
+			await user.clear(within(sheet()).getByLabelText('Omfattning'));
+			await user.type(within(sheet()).getByLabelText('Omfattning'), '50');
+			await user.click(within(sheet()).getByRole('button', { name: 'Klar' }));
+			await user.click(screen.getByRole('button', archive));
+			await screen.findByLabelText('Sista dag');
+			expect(
+				screen.getByText('Ändringarna du inte sparat under Omfattning försvinner.')
+			).toBeTruthy();
+			await user.click(confirm());
+			const saved = onSave.mock.calls[0]![1];
+			rerender(<UppdragVy {...base} assignment={saved} onSave={onSave} />);
+			await waitFor(() =>
+				expect(screen.getByRole('button', { name: /– 20 nov 2026/ })).toBeTruthy()
+			);
+			expect((spara() as HTMLButtonElement).disabled).toBe(true);
+		});
+
+		it('says that an archived one has no end, and sets it without restoring it', async () => {
+			const user = userEvent.setup();
+			const onSave = vi.fn().mockResolvedValue(undefined);
+			const archived = { ...a, archived: true };
+			render(<UppdragVy {...base} assignment={archived} onSave={onSave} />);
+			expect(screen.getByText('Slutdatum saknas')).toBeTruthy();
+			await user.click(screen.getByRole('button', { name: 'Sätt slutdatum' }));
+			await screen.findByLabelText('Sista dag');
+			await user.click(within(sheet()).getByRole('button', { name: 'Spara' }));
+			expect(onSave).toHaveBeenCalledExactlyOnceWith(
+				archived,
+				{ ...archived, endDate: '2026-11-20' },
+				[],
+				[],
+				[]
+			);
+		});
+
+		it('says that a restored one still has its end', () => {
+			const restored = { ...a, endDate: '2026-11-20' };
+			const { rerender } = render(<UppdragVy {...base} assignment={restored} onSave={vi.fn()} />);
+			expect(screen.getByText('Uppdraget slutade 20 november 2026')).toBeTruthy();
+			rerender(<UppdragVy {...base} assignment={{ ...a, endDate: base.today }} onSave={vi.fn()} />);
+			expect(screen.queryByText(/^Uppdraget slutade/)).toBeNull();
+		});
 	});
 
 	it('adds a period from a chosen day and ends the last one (ADR 0021)', async () => {
@@ -1117,6 +1248,7 @@ describe('archiving and deleting what was added (#80)', () => {
 			.mockResolvedValue(null);
 		render(
 			<UppdragVy
+				onLastDay={vi.fn()}
 				{...assignmentProps}
 				assignment={assignment()}
 				codes={codes}
@@ -1144,6 +1276,7 @@ describe('archiving and deleting what was added (#80)', () => {
 		const archived: LegacyReceiver = { ...kund, archived: true };
 		render(
 			<UppdragVy
+				onLastDay={vi.fn()}
 				{...assignmentProps}
 				assignment={assignment()}
 				codes={codes}

@@ -10,6 +10,7 @@ import {
 	internalOf,
 	cleanMapping,
 	DEFAULT_ABSENCE_TYPES,
+	endError,
 	evesOf,
 	formatHours,
 	freeDayErrors,
@@ -18,17 +19,19 @@ import {
 	receiversForNewAssignment,
 	isEve,
 	isIsoDate,
+	lastDayWithTime,
 	longDate,
 	nameError,
 	newId,
 	nextNumber,
 	parseHours,
 	readAssignmentForm,
+	suggestedEnd,
 	termsAfter,
 	unmappedCodes,
 	type AssignmentValues
 } from './installningar.ts';
-import { assignment, code, employer } from './testdata.ts';
+import { absentAllDay, assignment, at, code, employer, work } from './testdata.ts';
 
 describe('the default absence types', () => {
 	it('are the interview’s six, counted as ADR 0012 says, with fixed ids', () => {
@@ -656,5 +659,57 @@ describe('the employer’s internal assignment (ADR 0024)', () => {
 		expect(internalOf([bench, internal], 'g1')).toBe(internal);
 		expect(internalOf([bench, internal], 'g2')).toBeUndefined();
 		expect(internalOf([bench], 'g1')).toBeUndefined();
+	});
+});
+
+describe('the end of an archived assignment (issue 217)', () => {
+	const a = assignment({
+		terms: [
+			{ from: '2026-01-01', scopePercent: 100, workdayMinutes: 480 },
+			{ from: '2026-09-01', scopePercent: 50, workdayMinutes: 480 }
+		]
+	});
+
+	it('finds the last day with time: an interval over midnight, absence and the running timer', () => {
+		const today = '2026-12-31';
+		const until = (end: number) => ({
+			...work('2026-12-17', '22:00', '23:00'),
+			time: { kind: 'interval' as const, start: at('2026-12-17', '22:00'), end }
+		});
+		// Midnight itself belongs to the day before.
+		const entries = [until(at('2026-12-18', '00:00')), absentAllDay('2026-12-15', 'semester')];
+		expect(lastDayWithTime('a1', entries, null, today)).toBe('2026-12-17');
+		expect(lastDayWithTime('a1', [until(at('2026-12-18', '01:00'))], null, today)).toBe(
+			'2026-12-18'
+		);
+		expect(lastDayWithTime('a1', [absentAllDay('2026-12-23', 'semester')], null, today)).toBe(
+			'2026-12-23'
+		);
+		expect(lastDayWithTime('a1', entries, { assignmentId: 'a1' }, today)).toBe(today);
+		expect(lastDayWithTime('a1', entries, { assignmentId: 'a2' }, today)).toBe('2026-12-17');
+		expect(lastDayWithTime('a2', entries, null, today)).toBeNull();
+	});
+
+	it('suggests it, else today, never before the last period starts', () => {
+		expect(suggestedEnd(a, '2026-12-18', '2026-12-31')).toEqual({
+			date: '2026-12-18',
+			from: 'time'
+		});
+		expect(suggestedEnd(a, null, '2026-12-31')).toEqual({ date: '2026-12-31', from: 'today' });
+		expect(suggestedEnd(a, '2026-08-14', '2026-12-31')).toEqual({
+			date: '2026-09-01',
+			from: 'period'
+		});
+		const later = assignment({
+			startDate: '2027-02-01',
+			terms: [{ from: '2027-02-01', scopePercent: 100, workdayMinutes: 480 }]
+		});
+		expect(suggestedEnd(later, null, '2026-12-31')).toEqual({ date: '2027-02-01', from: 'period' });
+	});
+
+	it('refuses a day before the last period and what is no day', () => {
+		expect(endError(a, '2026-08-31')).toBe('Tidigast 1 september 2026, då sista perioden börjar.');
+		expect(endError(a, '')).toBe('Välj ett datum');
+		expect(endError(a, '2026-09-01')).toBeNull();
 	});
 });

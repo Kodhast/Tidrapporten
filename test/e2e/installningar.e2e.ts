@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
-import { seed, seedAssignment, signIn, stored, uid } from './hjalp.ts';
+import { atLocalTime } from '../../src/domain/tid.ts';
+import { meta, seed, seedAssignment, signIn, stored, uid } from './hjalp.ts';
 
 // The settings against the emulators (issue 17). Made-up names only; every test signs in as a
 // user of its own so that the tests do not see each other's data.
@@ -146,6 +147,64 @@ test('a period from a day in the past with an end, and a renamed code, logged (#
 	]);
 	const log = await stored(request, user, 'changeLog');
 	expect(log.map((e) => e.fields.path)).toContainEqual({ stringValue: 'assignments/a1' });
+});
+
+test('archiving an assignment gives it its last day with time as the end, logged (issue 217)', async ({
+	page,
+	request
+}) => {
+	const user = uid('arkivera');
+	await signIn(page, user);
+	await seedAssignment(request, user, ['Utveckling']);
+	for (const date of ['2026-12-17', '2026-12-18']) {
+		await seed(request, user, `entries/${date}`, {
+			assignmentId: 'a1',
+			subject: { kind: 'code', codeId: 'c1' },
+			time: {
+				kind: 'interval',
+				start: new Date(atLocalTime(date, '08:00')),
+				end: new Date(atLocalTime(date, '16:00'))
+			},
+			note: '',
+			...meta()
+		});
+	}
+	// The leave's days are not stored as entries, but the assignment still ran on them (ADR 0025).
+	await seed(request, user, 'sickLeaves/s1', {
+		employerId: null,
+		assignmentId: 'a1',
+		absenceTypeId: 'sjukdom',
+		from: '2026-12-21',
+		to: '2026-12-22',
+		steps: [{ from: '2026-12-21', percent: 100, weekdays: [null, null, null, null, null] }],
+		exceptDates: [],
+		lastChangeId: null,
+		...meta()
+	});
+	await page.goto('/#/installningar/uppdrag/a1');
+	await expect(page.getByRole('heading', { level: 1, name: 'Exempeluppdraget' })).toBeVisible();
+	await page.getByRole('button', { name: 'Arkivera uppdraget' }).click();
+	const sheet = page.getByRole('dialog');
+	await expect(sheet.getByLabel('Sista dag')).toHaveValue('2026-12-22');
+	await sheet.getByRole('button', { name: 'Arkivera', exact: true }).click();
+	await expect(sheet).toBeHidden();
+
+	await expect(page.getByRole('button', { name: 'Återställ uppdraget' })).toBeVisible();
+	await expect(page.getByRole('button', { name: /22 dec 2026/ })).toBeVisible();
+	await expect(page.getByText('Slutdatum saknas')).toBeHidden();
+	const fields = async () => (await stored(request, user, 'assignments'))[0]!.fields;
+	expect(await fields()).toMatchObject({
+		archived: { booleanValue: true },
+		endDate: { stringValue: '2026-12-22' }
+	});
+	expect((await stored(request, user, 'changeLog')).map((e) => e.fields.path)).toEqual([
+		{ stringValue: 'assignments/a1' }
+	]);
+
+	// Restored it keeps its end, and the view says so.
+	await page.getByRole('button', { name: 'Återställ uppdraget' }).click();
+	await expect(page.getByText('Uppdraget slutade 22 december 2026')).toBeVisible();
+	expect((await fields()).endDate).toEqual({ stringValue: '2026-12-22' });
 });
 
 test('the default absence types are there at the first sign-in', async ({ page }) => {
